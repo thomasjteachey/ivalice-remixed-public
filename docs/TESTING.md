@@ -302,6 +302,11 @@ posts a key to the game's own window; before each key in a menu, `wait world dep
 The remaster's own scenes log no lines to wait on, so `advance world every=1.5 shots=1` frames one before each press
 instead (`advance-NNNN.png` in the case's folder, tenths of a second in): `tests/quick/lionel-in-sight.txt` starts the
 remaster's chapter 2 scene of Agrias and Ovelia with Lionel in sight (scenario 0x95) and frames it to the world map.
+The lines the mod adds to one of the remaster's own scenes are the exception: each logs "tall menus: added line N
+shown" as its box opens (ids from 0x4FF00), so a case can wait for ReMixed's question in the remaster's opening of the
+duel with Wiegraf and answer it with a key (`tests/quick/wiegraf-duel-refused.txt`, Enter on the first answer;
+`wiegraf-duel-accepted.txt`, Down first). Those two start the battle directly (`scenario 0x11D event=0x11D`, with
+`setvar 0x27 0x11D` as its opening plays, as `final-battle-altima.txt` does).
 Set state rather than play to it: `send poke` writes a roster record as a scene would leave it
 (`tests/quick/party-looks.txt`, 17.5 s), `scenario N noted` starts a scene-first battle at its battle
 (`araguay-battle.txt`), `defeat` downs the enemies, `expect roster name_id=N` checks a recruit joined. A recruit's

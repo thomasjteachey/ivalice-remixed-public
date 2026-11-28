@@ -19,8 +19,13 @@ namespace IvaliceRemixed.Patches;
 /// shows no join screen: that's display state 7's (<see cref="BattleEnd.JoinScreenPending"/>), whose writes of the
 /// units it shows are logged here.</para>
 /// <para>A story character who'd join a second time (<see cref="KeepOutRepeats"/>): before either join, a unit made
-/// afresh from its battle data (not loaded from the roster, +6 &amp; 0x08) that would join (+6 &amp; 0x10) under a story
-/// name of its own (a name id under 0x100; a generated one is 0x100 and up) the roster already has, doesn't. The
+/// afresh from its battle data (its roster slot, +2, 0xFF: the unit setup 0x27612C's) that would join (+6 &amp; 0x10)
+/// under a story name of its own (a name id under 0x100; a generated one is 0x100 and up) the roster already has,
+/// doesn't. A unit loaded from the roster isn't one: its +2 is the slot it came from, and its +6 doesn't keep the data's
+/// 0x08 (the guest load 0x2766C8 takes +6 from the record and only the data's 0x11 from the flags). Telling them apart by
+/// 0x08 alone kept the guest Beowulf out of his join at the Gollund colliery's end (entry 0x1D3, flags 0x98: he matched
+/// his own guest record, lost his save bit and so his guest slot; a player on 0.9.44, 2026-11-28), and Mustadio's at
+/// 0x19C the same way. The
 /// remaster's own skip by sprite set misses the Lionsguard knights (generics), and a joiner that saves its formation (+6
 /// &amp; 1, the chapter-2 guest Agrias) is written in with no check at all, so after side chapter 1-A the remaster's
 /// chapter-2 opening (event 117, battle entry 0x11B) made a second Agrias, Alicia and Lavian, each with her own gear (a
@@ -40,6 +45,8 @@ internal static unsafe class RosterGuard
         "48 89 5C 24 08 48 89 6C 24 18 56 57 41 56 48 83 EC 20 44 8A F1 48 8D 2D ?? ?? ?? ?? 33 DB 83 FB 14";
     internal const uint NotWritten = 0xFFFFFFFF;
     internal const byte JoinsFlag = 0x10, LoadsFormation = 0x08, SavesFormation = 0x01;
+    /// <summary>A battle unit's roster slot (+2) when it was made from its battle data, not loaded from the roster.</summary>
+    internal const byte NotFromRoster = 0xFF;
     /// <summary>A battle unit's name id (+0x1FC) and a roster record's (+0x230). A story name is under 0xFF: the battle
     /// data's 0xFF asks for a random one, and a generated name is 0x100 and up.</summary>
     internal const int UnitName = 0x1FC, RosterName = 0x230, RandomName = 0xFF;
@@ -99,7 +106,8 @@ internal static unsafe class RosterGuard
         for (var k = 0; k < Battle.UnitCount; k++)
         {
             var unit = units + k * Battle.UnitSize;
-            if (unit[1] == 0xFF || (unit[6] & JoinsFlag) == 0 || (unit[6] & LoadsFormation) != 0)
+            if (unit[1] == 0xFF || (unit[6] & JoinsFlag) == 0 || (unit[6] & LoadsFormation) != 0
+                || unit[2] != NotFromRoster)
                 continue;
             var name = *(int*)(unit + UnitName);
             if (name is <= 0 or >= RandomName)

@@ -274,14 +274,25 @@ def expect_record(kind: str, wanted: dict[str, int], case: str, line: int, items
 
 
 def wait_record(kind: str, wanted: dict[str, int], timeout: float, case: str, line: int,
-                press: str | None = None, every: float = 1.0) -> list[dict]:
-    deadline = time.monotonic() + timeout
-    next_press = time.monotonic() + every
+                press: str | None = None, every: float = 1.0, film: Path | None = None,
+                film_every: float = 1.0) -> list[dict]:
+    """Wait for a unit or entry record that matches, pressing `press` every `every` seconds meanwhile; with `film`,
+    a frame every `film_every` seconds as wait_log_pressing takes them (a remaster scene, which logs nothing, framed
+    up to its battle's first turn: tests/quick/wiegraf-duel-refused.txt)."""
+    began = time.monotonic()
+    deadline = began + timeout
+    next_press = began + every
+    next_frame = began
     while time.monotonic() < deadline:
         items = records(kind)
         if find(kind, wanted, items):
             print(f"PASS {case}: {kind} appeared ({describe(wanted)})")
             return items
+        if film is not None and time.monotonic() >= next_frame:
+            tenths = round((time.monotonic() - began) * 10)
+            harness.shot(argparse.Namespace(file=film.with_name(f"{film.name}-{tenths:04d}.png")))
+            next_frame = time.monotonic() + film_every
+            continue
         if press and time.monotonic() >= next_press:
             harness.send(f"key {press}")
             next_press = time.monotonic() + every
@@ -422,7 +433,7 @@ def run_case(path: Path) -> None:
                 kind = args[0].lower()
                 if kind in ("unit", "entry"):
                     wanted = {}
-                    timeout, press, every = 20.0, None, 1.0
+                    timeout, press, every, film, film_every = 20.0, None, 1.0, None, 1.0
                     for arg in args[1:]:
                         key, value = arg.split("=", 1)
                         key = key.replace("-", "_")
@@ -432,9 +443,14 @@ def run_case(path: Path) -> None:
                             press = value
                         elif key == "every":
                             every = float(value)
+                        elif key == "film":
+                            film = SHOTS / path_name(case_file) / value
+                        elif key == "film_every":
+                            film_every = float(value)
                         else:
                             wanted[key] = number(value)
-                    snapshots[kind] = wait_record(kind, wanted, timeout, case, line_number, press, every)
+                    snapshots[kind] = wait_record(kind, wanted, timeout, case, line_number, press, every, film,
+                                                  film_every)
                 elif kind == "log":
                     # wait log PATTERN [timeout=S] [press=KEY every=S] [film=NAME [film_every=S]]: with film, frames
                     # NAME-NNNN.png in the case's folder while waiting (tenths of a second in), the last one just

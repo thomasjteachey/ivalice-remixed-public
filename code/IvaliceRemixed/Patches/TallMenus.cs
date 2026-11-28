@@ -186,8 +186,15 @@ internal static unsafe class TallMenus
         var window = *(int*)(record + RecordWindow * 4);
         if (window is 0 or 1)
             Plain[window] = RemixedText.PlainLines.Contains(line);
+        if (line is >= AddedLinesFirst and <= AddedLinesLast)
+            _log.Info($"tall menus: added line {line} shown in window {window}");
         return text;
     }
+
+    /// <summary>The line ids the build gives lines it adds to the remaster's own scenes (build_mod.py
+    /// REMASTER_ADDED_LINES_FIRST: ReMixed's question before the duel with Wiegraf), logged as their boxes open, since the
+    /// remaster's scenes log nothing else a test can wait on.</summary>
+    private const int AddedLinesFirst = 0x4FF00, AddedLinesLast = 0x4FFFF;
 
     /// <summary>A frameless line's box goes on as if pressed: its text shows whole and it's done at once, so the event's
     /// wait for it ends as on the PS1 (its style keeps it open: the Treasure Wheel's top and bottom lines).</summary>

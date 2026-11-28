@@ -1,0 +1,26 @@
+# Beowulf joins at the Gollund colliery's end (the remaster's 482-483, "Thank you", battle entry 0x1D3, where his data
+# is 0x98: loaded from his guest slot, joins). A player on 0.9.44 (2026-11-28) got only Reis's join screen and lost
+# Beowulf from the guests: the guest load leaves his +6 without 0x08, so RosterGuard.KeepOutRepeats took him for a second
+# Beowulf beside his own guest record and cleared his join and save bits, and the write-back then emptied his guest
+# slot. The harness's save has no Beowulf, so the case puts a guest copy in place 50 first, starts the scene, and
+# accepts each join screen (Beowulf and the dragon Reis). Then Beowulf is in the roster once, out of the guest slots.
+# Scenario 0x1E2 (map 39, entry 0x1D3) is started with its own event, 483: asked for with event=0x1E2 it loaded 482
+# instead, which put up a formation and a battle on another map. Seen passing on 2026-11-28 (about 200 s).
+#   python -I tools/quick_test.py --restart tests/quick/gollund-end-beowulf-joins.txt
+name Beowulf joins at the Gollund colliery's end
+wait world depth=1 state=0 timeout=20
+copy roster 0 50 sprites=0x1F job=0x1F name_id=31
+expect roster name_id=31
+scenario 0x1E2
+wait log "to the join screen" press=RETURN every=2 timeout=300
+wait seconds 5
+shot join-screen
+key RETURN
+wait log "join screen: battle id" timeout=30
+wait seconds 3
+key RETURN
+wait seconds 3
+shot joined
+advance world timeout=240
+expect roster name_id=31
+expect roster name_id=0x48

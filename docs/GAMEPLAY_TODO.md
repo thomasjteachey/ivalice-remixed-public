@@ -5,7 +5,7 @@ is, and what it waits on. The technical details (what ReMixed's code does, where
 [MECHANICS.md](MECHANICS.md) and [REMASTER.md](REMASTER.md); data held back is in
 [the build report](generated/mod-build.md).
 
-**Progress: 94% of gameplay** (106 done, 7 open: 4 small, 3 medium, 0 large). Worked out from this list by
+**Progress: 95% of gameplay** (106 done, 6 open: 4 small, 2 medium, 0 large). Worked out from this list by
 `python -I tools/todo_progress.py`, open items weighted by size (small 1, medium 3, large 15) and done ones at 2 each,
 and updated with every change to the list. Everything outside the story and display ports is ported or settled
 (the formulas ReMixed rewrote in place were the last, 2026-11-12; ReMixed's own battles writing their units back,
@@ -200,6 +200,15 @@ What the events need:
 - [x] The Treasure Wheel's cash-in on a pad (2026-11-15): the port accepts Triangle, the Wheel's existing paid-upgrade
   button, as cash-in too. Start remains the remaster's Pause/scene-skip button, so the event no longer competes for it;
   Space on the keyboard still cashes in. Not yet exercised on the Deck. *medium*
+- [x] The Treasure Wheel's label for the chest in front (2026-11-28): the line along the bottom that names its kind
+  ("Weapon", "Rare Armor", ...) and, once opened, its prize, had gone since 2026-11-15, when the build took its two
+  lines out as an empty line. They're back. Seen on the PC beside ReMixed on the PS1 (`tests/quick/treasure-wheel-label.txt`,
+  the Wheel started straight from the world map): "Weapon" under the chest in front as the ring turns, then the
+  prize's name once it's opened, as on the PS1.
+- [ ] The Treasure Wheel's top line ("N left. / Start: Cash In") goes while the label along the bottom is up (seen on
+  the PC, 2026-11-28); on the PS1 both stay up together. The event doesn't close it there: the port's box for it, which
+  goes on as if pressed (`Patches/TallMenus.cs`), closes once the bottom box opens. It comes back with the next "N
+  left." after a prize. *small*
 - [x] The rounds of the missions fought in rounds (2026-11-07): each round's battle conditions start the next
   round's event, which the mod didn't have, so The Shrine Knights and Brave Story stopped after their first round.
   Seen on the PC: The Shrine Knights' four rounds, the scene between the first two, and back to the world map.
@@ -572,22 +581,33 @@ the Lionel scene's event art and Two Shots have sessions of their own):
   crime of murdering a son of House Beoulve...") and its credits roll (ReMixed's and The Lion War's credits, in the
   Depths of Murond). Each needs to stay up as long as ReMixed's does, as the Rendezvous notice does now, rather than
   wait for a press. Found reading the scenes (2026-11-26), not seen in the game. *small*
-- [ ] ReMixed's choice before the duel with Wiegraf inside Riovanes Castle ("Reject duel" or "Accept duel", so the
-  fight needn't be fought alone) isn't in the port: the remaster's scene and its solo fight play (the same tester
-  remembered it rightly). Looked into (2026-11-26), not built: it is story-port work, bigger than the three fixes
-  above together. ReMixed asks after Wiegraf's "Draw your sword". Refused, Ramza tells him to change into his true
-  self, Wiegraf answers ("Very well. If you're so eager to die, I'll oblige you."), Belias and his demons come in at
-  once, and the party, which never left the field, fights from the start. Accepted, everything goes on as in the
-  remaster. By the port's rules the remaster's scene, lines and voices stay, and only the choice and the two new
-  lines come over with ReMixed's text. What that takes:
-  - The remaster's opening scene of that battle has to become one the upgrade runs, since only those can ask a
-    question and branch. No scene of the remaster's own has been converted that way yet.
-  - Three new lines (the choice, Ramza's refusal, Wiegraf's answer) added to that scene's text, without voices.
-  - The refusal's staging written in the remaster's terms: what its "Wiegraf changes" scene does from Belias's
-    arrival on, without the party walking in again.
-  - The battle's own conditions told that the duel is over, so the mid-duel talk and the change don't fire later
-    (ReMixed sets two of its variables for this; the remaster's conditions for this battle haven't been read yet).
-  - Both answers played in the hidden PC game, and frames checked beside ReMixed on the PS1. *medium*
+- [x] ReMixed's choice before the duel with Wiegraf inside Riovanes Castle ("Reject duel" or "Accept duel", so the
+  fight needn't be fought alone), which the port didn't have (a tester, 2026-11-26). Ported (2026-11-28,
+  `tools/build_mod.py` WIEGRAF_DUEL): the remaster's opening of that battle (event 285) asks after Wiegraf's "Draw your
+  sword, Ramza." in ReMixed's words ("1. Not this time. (Reject duel.) / 2. ... (Accept duel.)"). Its event carries
+  the PSP script's lines too ("Nay, Wiegraf"), but its code shows the PSX script's whatever the script setting: on
+  the PS1 it asked "Not this time" with flag 0xB2 set. Found on the way:
+  - No conversion to an upgrade event was needed: the remaster's interpreter asks and branches as vanilla's did (a
+    `<cursor>` line puts the answer in var 0x18; vanilla's EQ and JumpForwardIfZero branch), and the remaster's own
+    instructions in 285 and 287 (0xC6, 0xE9, 0xED and more) don't fit the upgrade's lengths (docs/REMASTER.md, "A
+    question and a branch in the remaster's own scene").
+  - Accepted, the remaster's scene goes on, its lines and voices ("Not in the mood? ..."), to the duel.
+  - Refused, Ramza's refusal (two pages) and Wiegraf's "Very well. If you're so eager to die, I'll oblige you.", no
+    voices; then the remaster's change (event 287) from Belias's arrival on, Belias's lines with their voices, the
+    redrawn map's blue light, the party at the door, the demons and "Defeat Belias!". The battle's conditions
+    (battle 89) read vars 0x7D (the talk at 75%) and 0x7E (the change at 25%); the refusal sets both, as ReMixed's
+    does, and the stage 287 sets (1250).
+  - An event reads one text file, so the lines it borrows from 287 went into 285's (scenario 1250's rows into 1240):
+    they showed as empty boxes first. Every build now checks the remaster's own scripts' lines against their text
+    (`check_remaster_text`: 343 scripts, 3230 lines, all there).
+  - A later page of one of the new lines closes the box and opens it on the page, as ReMixed's long lines do: a
+    ChangeDialog to it closed the box with no second page.
+  Seen in the hidden PC game both ways (`tests/quick/wiegraf-duel-refused.txt`, `wiegraf-duel-accepted.txt`): the
+  question, the refusal's pages and the answer with Ramza's and Wiegraf's faces, the change, and the first turn with
+  Belias on the field and vars 0x7D and 0x7E 1; accepted, the remaster's lines, the duel's first turn with Wiegraf
+  and no Belias, both vars 0. Beside ReMixed on the PS1 (`work/psx/run/shots`, wgb-, wgc-, wpf-, wpg-): the same
+  question and lines, Belias coming in at once, the party standing by the door, the demons and "Defeat Velius!";
+  accepted, "What's wrong? If you don't, I will." and on to "Defeat Wiegraf!". Not seen on a Deck yet.
 - [ ] Left from the same tester's 1-A (2026-11-21 and 2026-11-22), each with what was found (2026-11-25):
   - The dream's knight, reported with no sprite and no portrait on the Deck: on the PC he draws, under the name
     "Knight" with a knight's own face, not Orlandeau's (the dream is played on the way in
@@ -627,6 +647,17 @@ the Lionel scene's event art and Two Shots have sessions of their own):
   into the chapter-2 opening): 1-A's Agrias in guest slot 52, the opening's Alicia, Lavian and guest Agrias kept out
   of its join, Rad alone on the join screen, then the world map with chapter 2's objective; one of each of the three in
   the roster. The save repair is self-tested offline, not seen on a loaded save. *medium*
+- [x] Beowulf didn't join at the Gollund colliery's end and was gone from the guests, with only Reis's join screen (a
+  player on 0.9.44, 2026-11-28). The item above's rule was meant for units made afresh from battle data, and told them
+  apart by the data's "loaded from the roster" flag (0x08), but the guest load (0x2766C8) leaves that flag out of the
+  battle unit: its flags byte is the roster record's with only the data's join and save bits. So the guest Beowulf
+  (entry 0x1D3, data 0x98) matched his own guest record, lost his join and save bits, and the write-back then emptied
+  his guest slot, as the remaster does for any guest that isn't saved. The same was waiting for Mustadio's join at
+  entry 0x19C, the only other guest of the remaster's data that joins from the formation. A unit loaded from the
+  roster is now told by its roster slot (+2; 0xFF for one made from battle data, 0x27612C), and the self-test has a
+  loaded guest Beowulf who joins. A save that has already lost him doesn't get him back. Seen in the hidden PC game
+  (2026-11-28, `tests/quick/gollund-end-beowulf-joins.txt`): Beowulf's join screen, then the dragon Reis's, and each
+  into the party (roster slots 3 and 4), no unit kept out. *small*
 - [x] The road from the Zeklaus Desert to Dorter was drawn grey in side chapter 1-A, though the party walks it (a
   tester, 2026-11-22), and the objective's diamond stood on Dorter all through the chapter, whatever its objective line
   said. The remaster keeps its own count of the story, which only its own scenes move on. From it the world map takes

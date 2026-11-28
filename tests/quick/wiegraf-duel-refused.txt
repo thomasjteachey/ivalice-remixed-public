@@ -1,0 +1,56 @@
+# ReMixed's choice before the duel with Wiegraf inside Riovanes Castle, refused (tools/build_mod.py WIEGRAF_DUEL): the
+# remaster's opening (event 285, scenario 0x11D, battle 89) asks after "Draw your sword", and the refusal goes on with
+# Ramza's two pages and Wiegraf's answer (the lines added from 0x4FF00, which the code mod logs as they show), then the
+# remaster's change into Belias (event 287's from Belias's arrival on: the map's blue light, the party at the door,
+# the demons) and the second half's conditions. The duel's own conditions are over: var 0x7D (the talk in the middle
+# of the duel) and var 0x7E (the change) are 1, so neither scene comes back. The question's cursor starts on the first
+# answer, the refusal: Enter takes it.
+# The harness starts a stock battle as scenario 2, the game's own carrier, with var 0x27 set to 0x11D as its opening
+# plays: that pass of the opening is scenario 2's, after which the game starts scenario 0x11D's battle with its opening
+# again (in the game it plays once), on the field the first pass left. The first pass is accepted, which leaves the
+# field as the duel has it (a refusal there left Belias, the demons and the blue light on it for the second); the
+# frames and the checks are the second pass's. Only the first group is placed (Ramza and one more): the formation helper doesn't reach this
+# battle's second group's tiles. The opening runs at x5 to the second question, then at the game's own speed, as x5
+# runs boxes on by themselves.
+# The harness's save is chapter 1's, whose Ramza is battle unit 0x01; chapter 3's scenes move and speak as unit 0x02,
+# the Ramza of chapters 2 and 3 (sprite set and job 0x02). Without him the scene has no Ramza on the map and his boxes
+# no face, so the save's Ramza is made that one first.
+# About 10 minutes. Run with
+#   python -I tools/quick_test.py --restart tests/quick/wiegraf-duel-refused.txt
+name Wiegraf's duel refused
+wait world depth=1 state=0 timeout=20
+copy roster 0 0 sprites=0x02 job=0x02
+send speed 5
+scenario 0x11D event=0x11D
+wait log "formation: screen open" press=RETURN every=1 timeout=150
+formation units=1
+wait log "loaded event 285" timeout=120
+setvar 0x27 0x11D
+wait log "added line 327424 shown" press=RETURN every=1.5 timeout=300
+wait seconds 2
+key DOWN wait=1
+key RETURN
+wait log "loading event 285" press=RETURN every=1.5 timeout=400
+wait log "added line 327424 shown" press=RETURN every=1.5 timeout=300 film=before film_every=3
+send speed off
+wait seconds 3
+shot question
+key RETURN
+wait log "added line 327425 shown" timeout=30
+wait seconds 14
+shot refusal-1
+key RETURN
+wait seconds 14
+shot refusal-2
+key RETURN
+wait log "added line 327427 shown" timeout=60
+wait seconds 12
+shot answer
+key RETURN
+wait unit present=1 turn=1 timeout=400 press=RETURN every=3 film=change film_every=3
+shot first-turn
+show units
+expect var 0x7D 1
+expect var 0x7E 1
+expect unit battle_id=0x3C present=1
+expect unit battle_id=0x28 present=1 count=0

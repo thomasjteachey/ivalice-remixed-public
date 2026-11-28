@@ -2747,12 +2747,11 @@ EVENT_CODE_PATCHES: dict[int, list[tuple[bytes, bytes]]] = {
 # turn's CT from whoever's turn it is (the conditions are checked as a turn comes): left out, as nothing gave the 100.
 # It ends by loading the battle's own conditions back (0xE6 40 01, 0xCE: preset var 0x3E - 1), which the menu had
 # replaced with 0x11C's; in the mod they're never replaced, and var 0x3E isn't the menu's note: left out.
-# The Treasure Wheel's unknown-loot-set DEFAULT opens message 10, an actually empty line, then waits for it before
-# returning to its picker. That produced a real empty box in the remaster (unlike the unreachable shadow messages
-# inserted only to size boxes). Leave out both the empty display and its message wait; the branch still does its
-# camera/reveal setup and returns to label 0, where the player can choose a loot set.
+# The Treasure Wheel's message 10 ("{eb}{eb}": "Rare " or nothing, then the chest's kind or, once opened, its prize)
+# is its line along the bottom, shown in its ring's loop as it turns and after a chest is opened; it is not empty and
+# not in the unknown-loot-set branch. Dropping its two MESSAGEs (from 2026-11-15) left the Wheel with no label for the
+# chest in front (the 2026-11-27 run's log never looked its line up), so the Wheel keeps them.
 EVENT_CODE_DROPS: dict[int, list[bytes | tuple[bytes, int]]] = {
-    WHEEL: [(bytes.fromhex("10 10 82 0a 00 90 00 00 00 00 5c 00 00 00 00 e5 01 00"), 2)],
     # At the river camp, each chocobo's UnitAddress puts its address in var 0, but the next SET_VAR replaced it with
     # the chosen reply's message number before the event read and changed the chocobo's teams. Leave the address for
     # the IF and the +5/+0x1BA writes. The same stray instruction is in ReMixed's PS1 event; the dialogue and the
@@ -4803,7 +4802,8 @@ def replace_nxd_rows(cfg: dict, file: str, table: str, rows: dict[int, list[dict
 # (1, 2, ...) onto them as they run. The speaker is a Speaker row's key (its English name). The game loads the files
 # the ScionFiles table lists (Key -> "nxd/text/scenario/scenarioNNNN.pzd", the language added), and a ScenarioId row's
 # third column (UnknownC to FF16Tools) is the ScionFiles key of its file: key 10's is 1000, scenario0010.pzd.
-PZD_FIRST_ID, PZD_LAST_ID, PZD_MESSAGE_OFFSET = 315160, 0x4FFFF, 0x40000
+# The ids from 0x4FF00 are kept for lines added to the remaster's own scenes (REMASTER_ADDED_LINES_FIRST).
+PZD_FIRST_ID, PZD_LAST_ID, PZD_MESSAGE_OFFSET = 315160, 0x4FEFF, 0x40000
 SCENARIO_TEXT_FIRST_KEY = 5015  # ReMixed's text files take the ScenarioId keys the remaster doesn't use from here
 SPEAKER_FIRST = 6990000  # new Speaker rows' keys (the remaster's run to 7000200)
 # Its font (EVENT/FONT.BIN, which ReMixed edited) has parentheses at 0x8D and 0x8E ("(We wear the same vestments...)";
@@ -6785,6 +6785,68 @@ def remaster_instruction_size(table: bytes, code: bytes, at: int) -> int:
     return table[op] + 1 + REMASTER_ENHANCED_LENGTHS.get(op, 0)
 
 
+def stock_scenario_ids(cfg: dict, name: str) -> set[int]:
+    """The line ids of the remaster's English text file nxd/text/scenario/<name> (scenarioNNNN.pzd), from its YAML,
+    made once into work/ (the whole pack 0004.en.pac is unpacked the first time)."""
+    extract = WORK / "remaster" / "extract" / "enhanced" / "nxd" / "text" / "scenario"
+    pzd = extract / name.replace(".pzd", ".en.pzd")
+    yaml = pzd.with_suffix(".yaml")
+    if not yaml.exists():
+        if not pzd.exists():
+            ff16tools(cfg, "unpack-all", "-i", Path(cfg["target"]["tic_dir"]) / "data" / "enhanced" / "0004.en.pac",
+                      "-o", WORK / "remaster" / "extract" / "enhanced")
+        subprocess.run([cfg["tools"]["ff16tools"], "pzd-conv", "-i", str(pzd)], check=True, capture_output=True)
+    return {int(i) for i in re.findall(r"^- Id: (\d+)$", yaml.read_text(encoding="utf-8"), re.M)}
+
+
+def check_remaster_text(cfg: dict) -> str:
+    """Every remaster script the game runs as the remaster's own (the mod's copy, or stock where it ships none) against
+    the text file its ScenarioId row gives it in the mod's tables: one file, holding every line the script shows
+    (DisplayMessage, ChangeDialog). A line missing there opens an empty box: Belias's lines in 285, which the refusal
+    of the duel borrows from 287's file, did (2026-11-28). ReMixed's own scripts have tools/check_event_dialogue.py.
+    Run after the text and the events are written. Exits with what's wrong. Returns a line for the report."""
+    table = remaster_length_table(cfg)
+    built = WORK / "remaster" / "build"
+    files = {key: name for key, _, name in sqlite3.connect(built / "scionfiles" / "table.sqlite").execute(
+        'select * from "ScionFiles"')}
+    owners: dict[int, list[str]] = {}
+    for _, _, events, key in sqlite3.connect(built / "scenarioid" / "table.sqlite").execute('select * from "ScenarioId"'):
+        for event in json.loads(events or "[]"):
+            owners.setdefault(event, []).append(files.get(key, f"ScionFiles key {key}"))
+    shipped_text = MOD_DIR / "FFTIVC" / "data" / "enhanced" / "nxd" / "text" / "scenario"
+    built_yaml = {path.name.replace(".en.yaml", ".pzd"): path
+                  for folder in ("pzd", "remaster-text") for path in (built / folder).glob("*.en.yaml")}
+    scripts = MOD_DIR / "FFTIVC" / "data" / "enhanced" / "script" / "enhanced"
+    wrong, checked, lines = [], 0, 0
+    for stock in stock_event_paths(cfg):
+        number, mine = int(stock.stem[5:]), scripts / stock.name
+        code = (mine if mine.exists() else stock).read_bytes()
+        if code.startswith(REMIXED_EVENT_MARK):
+            continue
+        named = named_lines(table, code)
+        if not named:
+            continue
+        checked, lines = checked + 1, lines + len(named)
+        text = owners.get(number, [])
+        if len(text) != 1:
+            wrong.append(f"event {number} shows {len(named)} line(s) and has {len(text)} text file(s) {text}")
+            continue
+        name = Path(text[0]).name
+        if (shipped_text / name.replace(".pzd", ".en.pzd")).exists():
+            if name not in built_yaml:
+                wrong.append(f"event {number}'s text {name} is shipped but wasn't built here")
+                continue
+            have = {int(i) for i in re.findall(r"^- Id: (\d+)$", built_yaml[name].read_text(encoding="utf-8"), re.M)}
+        else:
+            have = stock_scenario_ids(cfg, name)
+        missing = sorted(named - have)
+        if missing:
+            wrong.append(f"event {number} shows line(s) {missing[:6]} that its text {name} doesn't have")
+    if wrong:
+        sys.exit("the remaster's scripts' text: " + "; ".join(wrong))
+    return f"{checked} of the remaster's scripts as shipped or stock: {lines} lines, each in its one text file"
+
+
 def check_story_stages(cfg: dict) -> str:
     """The remaster's count of the story (the stage its events set with STAGE_OPCODE as they end) against the events
     the mod ships: a stock event the mod ships under the upgrade's mark is one of ReMixed's with the remaster's number,
@@ -6819,9 +6881,15 @@ def check_story_stages(cfg: dict) -> str:
         if not theirs or not mine.exists():
             continue
         code = mine.read_bytes()
+        shipped = stages(code, f"the mod's {path.name}")
+        for added in REMASTER_CHOICE_STAGES.get(path.name, []):  # a branch's own (write_wiegraf_duel_choice)
+            if added in shipped:
+                shipped.remove(added)
+            else:
+                wrong.append(f"the mod's {path.name} doesn't set the stage {added} its choice adds")
         if code.startswith(REMIXED_EVENT_MARK):
             lost |= {(int(path.stem[5:]), quest, stage) for quest, stage in theirs}
-        elif stages(code, f"the mod's {path.name}") != theirs:
+        elif shipped != theirs:
             wrong.append(f"the mod's {path.name} no longer sets the remaster's stage(s) {theirs}")
         else:
             kept += len(theirs)
@@ -7271,6 +7339,240 @@ def write_remaster_sprite_sets(cfg: dict) -> str:
             sys.exit(f"{path.name} still names a moved sprite set")
     return f"{len(done)} moved: " + ", ".join(done) + f"; {len(stripped)} earlier build's guard taken out: " \
            + ", ".join(stripped)
+
+
+# ReMixed's choice before the duel with Wiegraf inside Riovanes Castle (its event 0x04D, after "Draw your sword"): "Reject
+# duel" or "Accept duel". The port plays the remaster's own scenes of that battle (battle 89 of EnhancedBattleEvent: 285
+# the opening, 286 the talk in the middle of the duel once Wiegraf is down to 75%, 287 his change into Belias at 25%, 288
+# Belias's end, 810 and 811 Belias's talk), so the choice goes into the remaster's 285 itself, which stays the remaster's
+# own script (no upgrade mark): its interpreter already asks and branches as vanilla's did. A line whose text is a list
+# of answers (<cursor>...<cursorend><forced>) puts the answer in var 0x18 from 0 (event 16, Mandalia's choice), and
+# vanilla's ZERO, ADDVar, EQ and JumpForwardIfZero / JumpForward to a ForwardTarget (0xD0-0xD2, whose scan for the
+# target stops at the END, so the refusal can't end with one of its own) branch on it, as the remaster's event 27
+# does. Accepted, the scene goes on as the remaster's, its lines and voices. Refused (ReMixed's Else block), Ramza
+# refuses, Wiegraf's stand-in for the change (0x89, which 287 brings in) takes his place, Belias (0x3C) comes in, Wiegraf
+# answers, and then the remaster's 287 runs from Belias's arrival on: the change's effects, the party added at the door (ReMixed's refusal adds them there too, they
+# walk nowhere), Ramza walking up to (4, 4) as ReMixed's refusal has him (287 has him there already), the demons, and
+# the new conditions. ReMixed removes the duel's four bodies (0x80-0x83) there, which the remaster's 285 fades out
+# at its end, which the refusal never reaches. The battle's conditions read var 0x7D (286 sets it as it ends; 287 wants
+# it 1 and 0x7E 0) and 0x7E (287 sets it; 286 wants it 0; Belias's half wants it 1): the refusal sets both, as ReMixed's
+# does (with its flag 0x80, which the remaster's conditions want 0 in every set, so it isn't set here), and the
+# stage 287 sets (1250) instead of 285's (1240). 287's reload of the map's state after the change's effects
+# (REMASTER_RELOAD: the remaster's own 0xAE, 0xAD, 0xEA and vanilla's 0x27, then 0xCD for the redrawn map's eight
+# animations; vanilla's 0x11F has none of it) gives Belias's half the redrawn map's blue light, in the refusal too; the
+# bodies go just before it, where ReMixed's refusal takes them away. The three lines are the ones ReMixed shows: its event carries the PSP
+# script's too (messages 46-48: "Nay, Wiegraf", "So be it"), but its code names the PSX script's messages and nothing
+# in it adds the PSX script's count, so the PS1 asks "Not this time" with its Event Script Version on the PSP script
+# (flag 0xB2 set before the scenario, 2026-11-28). They go into the remaster's text file for 285 (scenario 1240, which
+# no other event names), English only and with no voices, at line ids of their own (REMASTER_ADDED_LINES_FIRST on).
+REMASTER_ADDED_LINES_FIRST = 0x4FF00  # PZD_LAST_ID stops ReMixed's own lines below these
+WIEGRAF_DUEL = {"event": 285, "change": 287, "remixed": 0x04D, "scenario": 1240, "change_scenario": 1250,
+                "draw_your_sword": 301399,      # the line the question comes after (its WaitForInstruction)
+                "why_would_i_run": 301412,      # 287's line before the change's effects, where the refusal goes on
+                "wiegraf_line": 301399, "ramza_line": 301401,  # whose Speaker rows the new lines take
+                "messages": (0x16, 0x17, 0x18),  # ReMixed's question, Ramza's refusal and Wiegraf's answer
+                "targets": (0x10, 0x11)}         # ForwardTarget ids: accepted, and the end
+REMASTER_RELOAD = bytes.fromhex("ae 12 00 00 00 0a 00 00 00 ad 0f 00 00 00 0a 00 00 00 ea 10 00 00 00 01 27") + \
+    b"".join(bytes([0xCD, n]) + bytes(7) for n in range(8))
+WIEGRAF_DUEL_STAGE = (0, 1250)  # the stage 287 sets, set by the refusal in its place (check_story_stages)
+REMASTER_CHOICE_STAGES = {f"event{WIEGRAF_DUEL['event']:03d}.e": [WIEGRAF_DUEL_STAGE]}
+MENU_SPEAKER_VALUE = 1  # the Speaker value of the remaster's own menu lines (Mandalia's in scenario 90 among them)
+
+
+def remaster_scenario_yaml(cfg: dict, key: int) -> str:
+    """The remaster's English text file scenarioNNNN.en.pzd (pack 0004.en.pac) as FF16Tools' YAML, extracted once."""
+    extract = WORK / "remaster" / "extract" / "enhanced"
+    pzd = extract / "nxd" / "text" / "scenario" / f"scenario{key:04d}.en.pzd"
+    if not pzd.exists():
+        ff16tools(cfg, "unpack", "-i", Path(cfg["target"]["tic_dir"]) / "data" / "enhanced" / "0004.en.pac",
+                  "-f", f"nxd/text/scenario/{pzd.name}", "-o", extract)
+    work = WORK / "remaster" / "build" / "remaster-text"
+    work.mkdir(parents=True, exist_ok=True)
+    shutil.copy(pzd, work / pzd.name)
+    subprocess.run([cfg["tools"]["ff16tools"], "pzd-conv", "-i", str(work / pzd.name)], check=True, capture_output=True)
+    return (work / pzd.name).with_suffix(".yaml").read_text(encoding="utf-8")
+
+
+def pzd_entry(line_id: int, text: str, speaker: int) -> str:
+    """A YAML row of a scenario text file, as write_scenario_texts writes them (no voice)."""
+    return (f"- Id: {line_id}\n  Line: {json.dumps(text)}\n  Speaker:\n    Type: 24\n    Value: {speaker}\n"
+            f"    TypeName: \n  VoiceSoundPath: ''\n  ShowType: Normal\n  ShortVoiceSoundPath: ''\n"
+            f"  IsShortened: false\n")
+
+
+def remaster_instructions(table: bytes, code: bytes) -> list[tuple[int, bytes]]:
+    """A remaster script's instructions to its END (included), as its interpreter reads them: (offset, bytes)."""
+    out, at = [], 0
+    while at < len(code):
+        size = remaster_instruction_size(table, code, at)
+        out.append((at, code[at:at + size]))
+        if code[at] == 0xDB:
+            return out
+        at += size
+    raise ValueError("a remaster script can't be read to its END")
+
+
+def line_at(instruction: bytes) -> int | None:
+    """The line id a DisplayMessage (0x10) names, else None."""
+    return int.from_bytes(instruction[3:7], "little") if instruction[0] == 0x10 else None
+
+
+def named_lines(table: bytes, code: bytes) -> set[int]:
+    """Every line id a remaster script shows: its DisplayMessages' and ChangeDialogs' (0x51; not 0xFFFFFFFF, none)."""
+    named = set()
+    for _, ins in remaster_instructions(table, code):
+        line = line_at(ins) if ins[0] == 0x10 else int.from_bytes(ins[2:6], "little") if ins[0] == 0x51 else None
+        if line is not None and line != 0xFFFFFFFF:
+            named.add(line)
+    return named
+
+
+def yaml_rows(yaml: str) -> dict[int, str]:
+    """A scenario text file's rows (FF16Tools' YAML) by line id, each as its text."""
+    return {int(m[1]): m[0] for m in re.finditer(r"^- Id: (\d+)\n(?:(?!- Id: ).*\n)*", yaml, re.M)}
+
+
+def write_wiegraf_duel_choice(cfg: dict, test_evt: bytes) -> str:
+    """The remaster's 285 with ReMixed's question before the duel and its refusal (WIEGRAF_DUEL), and its text file
+    with the three new lines, into the mod. Returns a line for the report."""
+    d = WIEGRAF_DUEL
+    table = remaster_length_table(cfg)
+    stock = remaster_event(cfg, d["event"])
+    change = remaster_event(cfg, d["change"])
+    opening, later = remaster_instructions(table, stock), remaster_instructions(table, change)
+
+    # ReMixed's lines, the messages its code names.
+    messages = remixed_messages(eiu_events.event_text(test_evt, d["remixed"]))
+    lines = [remixed_line(messages[n - 1]) for n in d["messages"]]
+    if [speaker for speaker, _ in lines] != ["Ramza", "Ramza", "Wiegraf"] or not lines[0][1].startswith(
+            '<speaker="Ramza"><cursor>'):
+        sys.exit(f"ReMixed's event 0x{d['remixed']:03X} no longer has its question, Ramza's refusal and Wiegraf's "
+                 f"answer at messages {', '.join(f'0x{n:X}' for n in d['messages'])}")
+    question, refusal, answer = (text for _, text in lines)
+    pages = split_pages(refusal)
+    first = REMASTER_ADDED_LINES_FIRST
+    ids = list(range(first, first + 2 + len(pages)))
+    question_id, page_ids, answer_id = ids[0], ids[1:-1], ids[-1]
+
+    def after(instructions: list[tuple[int, bytes]], line: int) -> int:
+        """The offset after a DisplayMessage of this line and the WaitForInstruction(1) that closes it."""
+        found = [k for k, (_, ins) in enumerate(instructions) if line_at(ins) == line]
+        if len(found) != 1 or instructions[found[0] + 1][1] != WAIT_FOR_MESSAGES:
+            sys.exit(f"the remaster's line {line} isn't shown once and waited for as the port expects")
+        at, ins = instructions[found[0] + 1]
+        return at + len(ins)
+
+    asked = after(opening, d["draw_your_sword"])
+    end = opening[-1][0]  # the opening's END: the refusal jumps to just before it (past 285's own ending)
+    go_on = after(later, d["why_would_i_run"])
+    rest = change[go_on:later[-1][0]]  # 287 from the change's effects to its END (not included)
+
+    # Into 287's part: the bodies taken away before the remaster's reload of the map's state (REMASTER_RELOAD),
+    # Ramza's walk up before he turns (from 287's own walk to (4, 4)), and var 0x7D with 0x7E.
+    turn = bytes.fromhex("2d 02 00 00 00 01 00")
+    walk = bytes.fromhex("28 02 00 04 04 00 00 0c 01 79 02 00 02 00 29 02 00")
+    seventh = bytes.fromhex("be 7e 00 b0 7e 00 01 00")
+    bodies = b"".join(bytes([0x3D, unit, 0]) for unit in range(0x80, 0x84))
+    for name, part in (("its reload", REMASTER_RELOAD), ("Ramza's turn", turn), ("its var 0x7E", seventh)):
+        if rest.count(part) != 1:
+            sys.exit(f"the remaster's {d['change']} no longer has {name} once after its line {d['why_would_i_run']}")
+    if change.count(walk) != 1:
+        sys.exit(f"the remaster's {d['change']} no longer walks Ramza to (4, 4) once")
+    rest = (rest.replace(REMASTER_RELOAD, bodies + REMASTER_RELOAD).replace(turn, walk + turn)
+            .replace(seventh, bytes.fromhex("be 7d 00 b0 7d 00 01 00") + seventh))
+    if [stage for _, ins in remaster_instructions(table, rest + b"\xdb") if ins[0] == STAGE_OPCODE
+            for stage in [(int.from_bytes(ins[1:5], "little"), int.from_bytes(ins[5:9], "little"))]] \
+            != [WIEGRAF_DUEL_STAGE]:
+        sys.exit(f"the remaster's {d['change']} no longer sets stage {WIEGRAF_DUEL_STAGE[1]} once at its end")
+
+    accepted, ended = d["targets"]
+    # A later page closes the box and opens it again on the page's line, as fitted_boxes does for ReMixed's own long
+    # lines: a ChangeDialog to a line of the mod's closed the box with no second page (seen in the hidden PC game,
+    # 2026-11-28), where the remaster's own ChangeDialogs name pages it voices.
+    pages_script = "".join(f"ChangeDialog(0x02, 0xFFFFFFFF, 0x00, 0x00)\n"
+                           f"DisplayMessage(0x10, 0x12, {page}, 0x02, 0x00, 0x00, 0, 0, 0, 0x02, 0x00)\n"
+                           f"WaitForInstruction(0x01, 0x00)\n" for page in page_ids[1:])
+    asking = eiu_events.assemble(f"""
+        DisplayMessage(0x10, 0x16, {question_id}, 0x02, 0x00, 0x00, 0, 0, 0, 0x00, 0x00)
+        WaitForInstruction(0x01, 0x00)
+        ZERO(0x0000)
+        ZERO(0x0001)
+        ADDVar(0x0000, 0x0018)  # the answer: 0 refused
+        EQ()                    # var 0 = var 0 == var 1 (0)
+        JumpForwardIfZero({accepted})
+        WarpUnit(0x89, 0x00, 4, 9, 0x00, 0x00)
+        AddUnit(0x89, 0x00, 0x01)
+        Wait(10)
+        DisplayMessage(0x10, 0x12, {page_ids[0]}, 0x02, 0x00, 0x00, 0, 0, 0, 0x02, 0x00)
+        WaitAddUnit()
+        UnitAnim(0x89, 0x00, 0x0002, 0x00)
+        Draw(0x89, 0x00)
+        Erase(0x28, 0x00)
+        RemoveUnit(0x28, 0x00)
+        WaitForInstruction(0x01, 0x00)
+        {pages_script}
+        ChangeDialog(0x02, 0xFFFFFFFF, 0x00, 0x00)
+        WaitForInstruction(0x01, 0x00)
+        Camera(504, -432, 1064, 302, 3584, 0, 4096, 48)
+        WaitForInstruction(0x04, 0x00)
+        WarpUnit(0x3C, 0x00, 4, 9, 0x00, 0x00)
+        AddUnit(0x3C, 0x00, 0x01)
+        Wait(10)
+        FadeSound(0x00, 120)
+        DisplayMessage(0x10, 0x11, {answer_id}, 0x89, 0x00, 0x00, 10, 0, 0, 0x12, 0x00)
+        Wait(60)
+        WaitForInstruction(0x01, 0x00)
+        WaitAddUnit()
+        UnitAnim(0x3C, 0x00, 0x0016, 0x00)
+        """.replace("\n        ", "\n"), marker=False)
+    code = (stock[:asked] + asking + rest + bytes([0xD1, ended, 0xD2, accepted]) + stock[asked:end]
+            + bytes([0xD2, ended]) + stock[end:])
+    # Proof: the remaster reads it to the END with every instruction of the stock script and 287's part whole (the
+    # assembler's lengths for the vanilla instructions added are the remaster's), the stock's stage last.
+    read = remaster_instructions(table, code)
+    starts = {at for at, _ in read}
+    inserted = len(asking)
+    stock_moved = [at if at < asked else at + inserted + len(rest) + 4 + (2 if at >= end else 0)
+                   for at, _ in opening]
+    if any(at not in starts for at in stock_moved) or read[-1][0] != stock_moved[-1]:
+        sys.exit(f"the port's event {d['event']} doesn't read as the remaster's script with the question put in")
+    if len(code) > 0x17FC:  # the remaster's unused events' size, which its loader takes
+        sys.exit(f"the port's event {d['event']} is {len(code)} bytes")
+    out = MOD_DIR / "FFTIVC" / "data" / "enhanced" / "script" / "enhanced" / f"event{d['event']:03d}.e"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(code)
+
+    # The text: the remaster's file for the scene with the new rows after its own.
+    yaml = remaster_scenario_yaml(cfg, d["scenario"])
+    taken = {int(i) for i in re.findall(r"^- Id: (\d+)$", yaml, re.M)}
+    speakers = {int(i): int(v) for i, v in re.findall(r"^- Id: (\d+)\n(?:  .*\n)*?    Value: (\d+)$", yaml, re.M)}
+    if taken & set(ids) or not {d["wiegraf_line"], d["ramza_line"]} <= set(speakers):
+        sys.exit(f"the remaster's scenario {d['scenario']} has changed: its rows or ids aren't as the port expects")
+    ramza, wiegraf = speakers[d["ramza_line"]], speakers[d["wiegraf_line"]]
+    rows = ([pzd_entry(question_id, question, MENU_SPEAKER_VALUE)]
+            + [pzd_entry(i, page, ramza) for i, page in zip(page_ids, pages)] + [pzd_entry(answer_id, answer, wiegraf)])
+    # 287's lines that the refusal shows (Belias's), with their voices: an event reads the one text file its
+    # ScenarioId row names, so in 285 they showed as empty boxes from 287's file (seen in the hidden PC game,
+    # 2026-11-28). Their rows go into 285's file as the remaster has them.
+    change_rows = yaml_rows(remaster_scenario_yaml(cfg, d["change_scenario"]))
+    named = named_lines(table, code)
+    borrowed = [change_rows[i] for i in sorted(named - taken - set(ids)) if i in change_rows]
+    missing = named - taken - set(ids) - set(change_rows)
+    if missing:
+        sys.exit(f"the port's event {d['event']} names line(s) {sorted(missing)} in neither scenario {d['scenario']} "
+                 f"nor {d['change_scenario']}")
+    rows = borrowed + rows
+    work = WORK / "remaster" / "build" / "remaster-text"
+    path = work / f"scenario{d['scenario']:04d}.en.yaml"
+    path.write_text(yaml + "".join(rows), encoding="utf-8")
+    subprocess.run([cfg["tools"]["ff16tools"], "pzd-conv", "-i", str(path)], check=True, capture_output=True)
+    text_out = MOD_DIR / "FFTIVC" / "data" / "enhanced" / "nxd" / "text" / "scenario"
+    text_out.mkdir(parents=True, exist_ok=True)
+    shutil.copy(path.with_suffix(".pzd"), text_out / path.with_suffix(".pzd").name)
+    return (f"event{d['event']:03d}.e: ReMixed's question after line {d['draw_your_sword']} ({len(asking)} bytes) and "
+            f"its refusal on into event {d['change']}'s change ({len(rest)} bytes), {len(code)} bytes; scenario "
+            f"{d['scenario']}: {len(rows) - len(borrowed)} line(s) from {first}, {len(borrowed)} of scenario "
+            f"{d['change_scenario']}'s")
 
 
 # The remaster's enhanced battle-unit overrides (nxd/overrideentrydata.nxd, OverrideEntryData: Key a battle entry, Key2
@@ -8709,7 +9011,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.44"
+RELEASE_VERSION = "0.9.45"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:
@@ -9103,6 +9405,7 @@ def main() -> None:
             presets = remixed_presets(patched)
         line, presets = write_remixed_scenarios(cfg, held, presets, entd.presets)
         print(f"  {'ReMixed scenarios':24} " + line)
+        print(f"  {'Wiegraf duel choice':24} " + write_wiegraf_duel_choice(cfg, test_evt))
         (MOD_DIR / REMIXED_PRESETS_FILE).write_bytes(presets)
         print(f"  {'ReMixed event presets':24} {REMIXED_PRESETS_FILE} ({REMIXED_PRESETS} events, {len(presets)} bytes)")
         print(f"  {'Names (English)':24} " + ", ".join(f"{len(n) if isinstance(n, (list, dict)) else n} {k}"
@@ -9140,6 +9443,7 @@ def main() -> None:
         print(f"  {'Dark Knight shapes':24} " + write_dark_knight_shapes(cfg))
         print(f"  {'Table list':24} " + update_root_nxl(cfg))
         print(f"  {'Story stages (offline)':24} " + check_story_stages(cfg))
+        print(f"  {'Remaster text (offline)':24} " + check_remaster_text(cfg))
 
     # Patches for the DLL: exe name -> patch name -> data (see code/IvaliceRemixed/Patcher.cs).
     # The DLL only ships once something needs it.

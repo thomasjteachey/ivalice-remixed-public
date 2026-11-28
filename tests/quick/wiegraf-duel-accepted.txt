@@ -1,0 +1,45 @@
+# ReMixed's choice before the duel with Wiegraf inside Riovanes Castle, accepted (tools/build_mod.py WIEGRAF_DUEL): the
+# remaster's opening (event 285) asks after "Draw your sword"; Down then Enter takes the second answer, and the scene
+# goes on as the remaster's own (its lines and voices: "Not in the mood?" and on), to its duel's conditions with the
+# party off the field. Wiegraf fights alone, and the duel's conditions are still to come: vars 0x7D and 0x7E are 0. 
+# The harness starts a stock battle as scenario 2, the game's own carrier, with var 0x27 set to 0x11D as its opening
+# plays: that pass of the opening is scenario 2's, after which the game starts scenario 0x11D's battle with its opening
+# again (in the game it plays once). The question is answered the same way both times; the frames and the checks are
+# the second pass's. Only the first group is placed (Ramza and one more): the formation helper doesn't reach this
+# battle's second group's tiles. The opening runs at x5 to the second question, then at the game's own speed, as x5
+# runs boxes on by themselves.
+# The harness's save is chapter 1's, whose Ramza is battle unit 0x01; chapter 3's scenes move and speak as unit 0x02,
+# the Ramza of chapters 2 and 3 (sprite set and job 0x02). Without him the scene has no Ramza on the map and his boxes
+# no face, so the save's Ramza is made that one first.
+# See wiegraf-duel-refused.txt for the rest. Run with
+#   python -I tools/quick_test.py --restart tests/quick/wiegraf-duel-accepted.txt
+name Wiegraf's duel accepted
+wait world depth=1 state=0 timeout=20
+copy roster 0 0 sprites=0x02 job=0x02
+send speed 5
+scenario 0x11D event=0x11D
+wait log "formation: screen open" press=RETURN every=1 timeout=150
+formation units=1
+wait log "loaded event 285" timeout=120
+setvar 0x27 0x11D
+wait log "added line 327424 shown" press=RETURN every=1.5 timeout=300
+wait seconds 2
+key DOWN wait=1
+key RETURN
+wait log "loading event 285" press=RETURN every=1.5 timeout=400
+wait log "added line 327424 shown" press=RETURN every=1.5 timeout=300 film=before film_every=3
+send speed off
+wait seconds 3
+shot question
+key DOWN wait=1
+shot question-second
+key RETURN
+wait seconds 8
+shot accepted-next
+wait unit present=1 turn=1 timeout=500 press=RETURN every=3 film=duel film_every=3
+shot duel-battle
+show units
+expect unit battle_id=0x28 present=1
+expect unit battle_id=0x3C present=1 count=0
+expect var 0x7D 0
+expect var 0x7E 0

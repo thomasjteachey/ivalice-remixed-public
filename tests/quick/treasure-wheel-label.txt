@@ -1,0 +1,23 @@
+# The Treasure Wheel's line along the bottom: the chest in front's kind ("Weapon", "Rare Armor", ...) as the ring turns,
+# and its prize once opened (ReMixed's message 10, "{eb}{eb}"; build_mod.py EVENT_CODE_DROPS). From 2026-11-15 to
+# 2026-11-28 the build took both of its MESSAGEs out and the Wheel had no label. Started straight from the world map
+# (scenario 0x368, the Wheel itself) rather than through a mission: with no mission's loot set in var 0x15 it asks
+# "Loot Set:" first, and Enter takes the first. Its top line ("N left.") is the first line it fills in.
+name The Treasure Wheel labels the chest in front
+wait world depth=1 state=0 timeout=20
+scenario 0x368
+wait log "event 0x368\) shows" press=RETURN every=4 timeout=120
+wait seconds 4
+shot opening
+key RIGHT
+wait seconds 3
+shot turned
+key RIGHT
+wait seconds 3
+shot turned-again
+key RETURN
+wait seconds 6
+shot opened
+key RETURN
+wait seconds 4
+shot after-prize

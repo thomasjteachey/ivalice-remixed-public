@@ -5161,18 +5161,21 @@ internal static unsafe class SelfTest
             r[OldGuests.RosterLevel] = level;
             *(int*)(r + RosterGuard.RosterName) = name;
         }
-        void Unit(int index, byte sprites, byte flags, int name)
+        void Unit(int index, byte sprites, byte flags, int name, byte from = RosterGuard.NotFromRoster)
         {
             var u = units + index * Battle.UnitSize;
             u[0] = sprites;
             u[1] = (byte)index;
+            u[2] = from;
             u[6] = flags;
             *(int*)(u + RosterGuard.UnitName) = name;
         }
+        const byte beowulf = 0x1F;
         Record(0, 0x02, 0x02, 9);                                    // Ramza
         Record(3, 0x81, OldGuests.Alicia, 14);                       // 1-A's knights, levelled
         Record(4, 0x81, OldGuests.Lavian, 13);
         Record(OldGuests.FirstGuestSlot + 2, OldGuests.Agrias, OldGuests.Agrias, 15); // 1-A's Agrias, the guest
+        Record(OldGuests.FirstGuestSlot + 3, beowulf, beowulf, 20);  // the guest Beowulf, through the colliery
         Unit(0, 0x80, 0x90, 0x7F);                                   // Rad joins: not in the roster
         Unit(1, 0x81, 0x50, OldGuests.Alicia);
         Unit(2, 0x81, 0x50, OldGuests.Lavian);
@@ -5180,11 +5183,14 @@ internal static unsafe class SelfTest
         Unit(4, 0x81, 0x58, OldGuests.Alicia);                       // one loaded from the roster: its own record
         Unit(5, 0x80, 0x90, 0x123);                                  // a generated name
         Unit(6, 0x80, 0x90, 0xFF);                                   // a random one asked for
+        // The colliery's end (entry 0x1D3, flags 0x98): the guest load leaves +6 the record's 0x80 and the data's 0x10,
+        // without 0x08, and +2 the guest slot. He joins from there, as in the remaster.
+        Unit(7, beowulf, 0x90, beowulf, (byte)(OldGuests.FirstGuestSlot + 3));
         var kept = RosterGuard.KeepOutRepeats(units, roster, null);
         var again = RosterGuard.KeepOutRepeats(units, roster, null);
         byte Flags(int index) => units[index * Battle.UnitSize + 6];
         var ok = kept == 3 && again == 0 && Flags(0) == 0x90 && Flags(1) == 0x40 && Flags(2) == 0x40 && Flags(3) == 0x40
-                 && Flags(4) == 0x58 && Flags(5) == 0x90 && Flags(6) == 0x90;
+                 && Flags(4) == 0x58 && Flags(5) == 0x90 && Flags(6) == 0x90 && Flags(7) == 0x90;
         // An earlier build's save: 1-A's Agrias (level 15) in party slot 18, the opening's (name 0x34, level 10) a guest.
         roster[(OldGuests.FirstGuestSlot + 2) * size + 1] = 0xFF;
         Record(18, OldGuests.Agrias, OldGuests.Agrias, 15);
@@ -5200,7 +5206,8 @@ internal static unsafe class SelfTest
         System.Runtime.InteropServices.NativeMemory.Free(units);
         System.Runtime.InteropServices.NativeMemory.Free(roster);
         log.Info($"self-test: no story character joins twice, {kept} kept out then {again} (Alicia, Lavian and the guest "
-                 + $"Agrias beside 1-A's; Rad, a loaded unit and random names join); an earlier build's two Agrias "
+                 + $"Agrias beside 1-A's; Rad, loaded units, the guest Beowulf among them, and random names join); an "
+                 + $"earlier build's two Agrias "
                  + $"(slot {moved} to the guest slot, then {twice}){(ok ? "" : ": WRONG")}");
         return ok ? 0 : 1;
     }
