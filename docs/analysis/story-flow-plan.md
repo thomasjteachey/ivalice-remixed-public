@@ -616,7 +616,7 @@ conditions), and what it still needs (docs/generated/story-readiness.md):
 - **Other characters**: Biggs and Wedge (0x0A4: Gariland, progress 4, var 0x97, which ReMixed's 0x009 sets and the
   remaster's matching scene, 0x01D by story progress, doesn't) and Gogo (0x0C4) need 0xE0 or unmapped data; Luso
   (0x0EA, location 24, vars 0x92 and 0x93, progress 0xF or less) needs 0x2F; Balthier (0x098, Dorter, vars 0xB7 and
-  0xB8; nothing in the events sets 0xB7) needs 0xE8. 0x091 starts at Lesalia (location 8) where the remaster starts
+  0xB8; no event sets 0xB7: two tavern rumors do, by their text, found 2026-11-28, see BALTHIER_RUMORS in tools/build_mod.py) needs 0xE8. 0x091 starts at Lesalia (location 8) where the remaster starts
   its own Beowulf scene 0x1D4 (vanilla's start, less one flag), so shipping it would replace a scene of the
   remaster's: left out. 0x0A0 follows 0x09E's battle (Beowulf's chain). Both shipped 2026-11-12, with the arc
   before 0x0A0: "Beowulf's quest" below. 0x10F runs from ReMixed's main-story battle
@@ -1689,6 +1689,22 @@ the look from ReMixed's full files. Seen on the PC: 0x0F8 (scenario 0x2EB) from 
 on the panels, through its battle and its closing scenes (0x117, then 0x0F7) to the world map. Not done: ReMixed's
 TUNNEL (118, no shipped event), its edits to MAP075 (1-A uses 75), its weather and night variants of VOLCANO (the
 look is the default state's).
+
+**Panels on deep tiles and off-grid ground (2026-11-28).** VOLCANO's lava showed no highlights (abilities could
+still target it), and some panels on its ground went into it. The remaster's panels were measured against its own
+maps (75, 78, 88 and 40, from 0000.pac's meshes): a tile with a depth (its byte 3 >> 5) has its panel at height +
+depth steps (78 and 88: 12.2 over the floor at depth 1, 24.2 at depth 2), and where a tile's ground polygons (by their
+tile word) don't sit on its grid the panel corner is on the polygons, never on the grid. The highest ground at each
+corner, else the grid, gives all but 54 of those maps' 2,801 panel corners (the rest are on tiles the game cuts into
+several panels). VOLCANO's lava is 2 deep (30 tiles), and its ground is off its grid on 30 tiles, by up to a step.
+`tools/maps.py` now builds panels that way. A panel is folded the way the game folds the grid's one-corner slopes
+where that keeps it over the ground (as the PS1 draws a quad, folded on B C); otherwise on the other diagonal (some of
+VOLCANO's slopes fold the other way). One lava tile (6, 10) has a rock whose peak is inside it, and its panel is that
+ground cut to the tile. Checked offline on a 5 x 5 grid of points per tile: no panel under the ground on VOLCANO,
+ReMixed's 75 (whose lava, 38 tiles, had the same fault) and TUNNEL. Map 101's 44 water tiles move up to their surface
+too. Seen in the hidden PC game (`tests/quick/bervenia-lava-panels.txt`): a unit with Terrain Master's Move range
+lit across VOLCANO's lava at its surface, and the slopes' panels on the ground. No PS1 frame of this battle exists to
+set beside it (the PS1 draws its highlights from the grid, not from the look's panels).
 
 ## Testing without the Deck (2026-11-05)
 

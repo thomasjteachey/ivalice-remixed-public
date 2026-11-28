@@ -66,6 +66,11 @@ internal static unsafe class MissionPrompt
     {
         try
         {
+            // The rumor under the cursor has its text up beside the list: Balthier's rumors set their variables then.
+            if (state == ListState && list == RemixedScenarios.RumorList && RemixedScenarios.RumorCodes.Count > 0)
+                RemixedScenarios.RumorRead(RemixedScenarios.RumorAt());
+            else
+                RemixedScenarios.RumorLeft();
             if (_asking >= 0)
             {
                 if (state == ListState && list == RemixedScenarios.RumorList)

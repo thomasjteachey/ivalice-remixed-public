@@ -71,10 +71,15 @@ internal static unsafe class RemixedScenarios
     /// row), the mod's scenario, the story progress (var 0x6E) from which it's posted (0xFFFF: only by the flag) and a
     /// flag that posts it too (0: none).</summary>
     internal static readonly List<(int Rumor, int Scenario, int Progress, int Unlock)> Postings = [];
-    /// <summary>Ordinary ReMixed rumors added by the build: rumor, minimum story progress, a flag that must be set,
-    /// and two flags that must be clear. They are shown by <see cref="RumorShown"/> but cannot be accepted as
+    /// <summary>Ordinary ReMixed rumors added by the build: rumor, minimum story progress, a flag that must be set (0:
+    /// none), and two flags that must be clear. They are shown by <see cref="RumorShown"/> but cannot be accepted as
     /// missions.</summary>
     internal static readonly List<(int Rumor, int Progress, int Required, int Clear1, int Clear2)> ConditionalRumors = [];
+    /// <summary>The event variables a conditional rumor's text sets as it's shown (the build's RUMOR_CODES: ReMixed's
+    /// text code F5 66 F6 a F5 b F6 v, variable 10a + b = v): (rumor, variable, value). Balthier's two rumors: the first
+    /// posts the second, the second opens his battle at Dorter (flag 0xB7). Set by <see cref="RumorRead"/>.</summary>
+    internal static readonly List<(int Rumor, int Variable, int Value)> RumorCodes = [];
+    private static int _rumorRead = -1;
     /// <summary>The mission accepted in a tavern (its index in <see cref="Postings"/>), or -1: its battle starts once the
     /// world map is back to itself (<see cref="MapState"/> at depth 1), as starting it under the tavern's screens left
     /// them drawn over the battle's formation (seen on the PC, 2026-11-07).</summary>
@@ -818,9 +823,7 @@ internal static unsafe class RemixedScenarios
         {
             foreach (var p in ConditionalRumors)
                 if (rumor == p.Rumor)
-                    return (byte)(filter != MissionsOnly && ReadVariable(StoryProgress) >= p.Progress
-                                  && ReadVariable(p.Required) != 0 && ReadVariable(p.Clear1) == 0
-                                  && ReadVariable(p.Clear2) == 0 ? 1 : 0);
+                    return ConditionalShown(p, filter) ? (byte)1 : (byte)0;
             foreach (var p in Postings)
                 if (rumor == p.Rumor)
                     return (byte)(filter != RumorsOnly && p.Scenario != TavernStorage.DispatchScenario
@@ -856,10 +859,24 @@ internal static unsafe class RemixedScenarios
         }
     }
 
+    /// <summary>Whether a conditional rumor is listed under the filter: the story at its progress, its required flag set
+    /// (unless it names none) and its two flags clear.</summary>
+    internal static bool ConditionalShown((int Rumor, int Progress, int Required, int Clear1, int Clear2) p, int filter) =>
+        filter != MissionsOnly && ReadVariable(StoryProgress) >= p.Progress
+        && (p.Required == 0 || ReadVariable(p.Required) != 0) && ReadVariable(p.Clear1) == 0
+        && ReadVariable(p.Clear2) == 0;
+
     /// <summary>The posting under the rumor list's cursor (its index in <see cref="Postings"/>), or -1: read only from
     /// the list's own frame (<see cref="MissionPrompt"/>), and checked readable first, as the list is freed when the
     /// tavern closes.</summary>
     internal static int PostingAt()
+    {
+        var rumor = RumorAt();
+        return rumor < 0 ? -1 : Postings.FindIndex(p => p.Rumor == rumor);
+    }
+
+    /// <summary>The rumor under the rumor list's cursor (its Gossip row), or -1; as <see cref="PostingAt"/>.</summary>
+    internal static int RumorAt()
     {
         var list = RumorList;
         if (list == 0 || !Harness.Readable(list, ListEntriesAt + 16))
@@ -871,9 +888,30 @@ internal static unsafe class RemixedScenarios
         if (begin == 0 || end < begin || count > 0x100 || cursor < 0 || cursor >= count
             || !Harness.Readable(begin + cursor * ListEntryBytes, 4))
             return -1;
-        var rumor = *(int*)(begin + cursor * ListEntryBytes);
-        return Postings.FindIndex(p => p.Rumor == rumor);
+        return *(int*)(begin + cursor * ListEntryBytes);
     }
+
+    /// <summary>The list's frame with the rumor under its cursor, its text shown beside it: a rumor with codes
+    /// (<see cref="RumorCodes"/>) sets its variables, as ReMixed's text did when it was read. Once each time the cursor
+    /// comes to it, so a rumor read again sets them again, as on the PS1.</summary>
+    internal static void RumorRead(int rumor)
+    {
+        if (rumor == _rumorRead)
+            return;
+        _rumorRead = rumor;
+        foreach (var code in RumorCodes)
+            if (code.Rumor == rumor)
+            {
+                WriteVariable(code.Variable, code.Value);
+                _log?.Info($"remixed scenarios: rumor {rumor} read: variable 0x{code.Variable:X} = {code.Value}");
+            }
+    }
+
+    /// <summary>The list closed or moved off: the next rumor the cursor comes to is read afresh.</summary>
+    internal static void RumorLeft() => _rumorRead = -1;
+
+    /// <summary>The event variables the rumors set: the game's setter (the offline check gives its own).</summary>
+    internal static Action<int, int> WriteVariable = (id, value) => Nemesis.SetVariable(id, value, 0);
 
     /// <summary>The event variables the postings read: the game's getter (the offline check gives its own).</summary>
     internal static Func<int, int> ReadVariable = id => Nemesis.GetVariable(id);
@@ -1751,6 +1789,13 @@ internal static unsafe class RemixedScenarios
                 data.AsSpan(at + 4, EntryBytes).CopyTo(new Span<byte>(records, EntryBytes));
                 ReloadEntries[(BitConverter.ToUInt16(data, at), BitConverter.ToUInt16(data, at + 2))] = (nint)records;
             }
+        }
+        if (at < data.Length)
+        {
+            var codes = Count();
+            for (var k = 0; k < codes; k++, at += 6)
+                RumorCodes.Add((BitConverter.ToUInt16(data, at), BitConverter.ToUInt16(data, at + 2),
+                                BitConverter.ToUInt16(data, at + 4)));
         }
         return (scenarios, formations);
     }

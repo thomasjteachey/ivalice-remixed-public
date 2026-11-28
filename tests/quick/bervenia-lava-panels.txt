@@ -1,0 +1,29 @@
+# Mount Bervenia's dark-Agrias battle (0x2EB, on ReMixed's VOLCANO, map 119): its move highlights on the lava and on
+# the ground beside it. The lava is 2 deep, and the build had put its panels on the floor, under the lava (no
+# highlights there, though abilities could aim at it); some panels went into ground that stands off the map's grid
+# (the user, 2026-11-28; tools/maps.py tile_panels). A party unit gets Terrain Master (remaster +0x9E | 0x80: it may
+# stop on lava) and Move 8 (+0x42), so its Move range covers lava and ground, and the frames are looked at by eye.
+#   python -I tools/quick_test.py --restart --stop tests/quick/bervenia-lava-panels.txt
+name Bervenia lava highlight panels
+wait world depth=1 state=0 timeout=25
+send poke +0x11A7D10 1E
+send poke +0x11A7D12 1E
+send poke +0x11A7F40 1E 00
+send testmode record
+scenario 0x1B6
+wait log "loaded event 438" timeout=90
+send speed 5
+wait log "scenario 0x2EB takes ReMixed's battle conditions" press=RETURN every=0.8 timeout=300
+wait log "formation: screen open" timeout=150
+shot formation
+formation units=5
+wait unit player=1 present=1 turn=1 timeout=240
+send speed off
+poke unit player=1 present=1 offset=0x9E or=80
+poke unit player=1 present=1 offset=0x42 hex=08
+wait seconds 3
+shot command-menu
+key F wait=2.5
+shot move-range
+key LEFT times=3 wait=0.6
+shot move-range-cursor

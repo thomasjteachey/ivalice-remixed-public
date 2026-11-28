@@ -7813,7 +7813,9 @@ internal static unsafe class SelfTest
         // bar lists from made-up variables, and which one is under a made-up rumor list's cursor.
         static byte[] Words(params int[] values) => values.SelectMany(v => BitConverter.GetBytes((ushort)v)).ToArray();
         RemixedScenarios.Add([.. Words(0, 0, 0, 0, 0, 0, 0, 3), .. Words(23, 0x1ED, 15, 0x1B7), .. Words(27, 0x1F1, 24, 0),
-                              .. Words(28, 0x1EC, 31, 0), .. Words(0, 1, 42, 0x22, 0x2ED, 0xAE, 0xAF)]);
+                              .. Words(28, 0x1EC, 31, 0), .. Words(0, 3, 42, 0x22, 0x2ED, 0xAE, 0xAF),
+                              .. Words(43, 0x2C, 0, 0xB8, 0xAF, 44, 0x2C, 0x2E8, 0xB8, 0xAF),
+                              .. Words(0, 2, 43, 0x2E8, 1, 44, 0xB7, 1)]);
         var posted = RemixedScenarios.Postings.Count;
         var conditional = RemixedScenarios.ConditionalRumors.Count;
         var vars = new Dictionary<int, int>();
@@ -7834,7 +7836,32 @@ internal static unsafe class SelfTest
         vars[0xAE] = 0;
         vars[0x2ED] = 0;
         var branchTaken = listed(42, 15);
+        // Balthier's rumors (BALTHIER_RUMORS): the thefts from story 0x2C, Bervenia's gift once the thefts' text set
+        // 0x2E8, whose own text sets 0xB7 (his battle at Dorter); both gone once he's balthierJoined (0xB8).
+        var write = RemixedScenarios.WriteVariable;
+        RemixedScenarios.WriteVariable = (id, value) => vars[id] = value;
+        vars.Clear();
+        vars[RemixedScenarios.StoryProgress] = 0x2B;
+        var beforeWhistle = (listed(43, 9), listed(44, 9));
+        vars[RemixedScenarios.StoryProgress] = 0x2C;
+        var afterWhistle = (listed(43, 9), listed(44, 9));
+        RemixedScenarios.RumorLeft();
+        RemixedScenarios.RumorRead(43);
+        var thefts = (vars.GetValueOrDefault(0x2E8), listed(44, 9), vars.GetValueOrDefault(0xB7));
+        RemixedScenarios.RumorRead(44);
+        var gift = vars.GetValueOrDefault(0xB7);
+        vars[0xB8] = 1;
+        var balthierJoined = (listed(43, 9), listed(44, 9));
+        var codes = RemixedScenarios.RumorCodes.Count;
+        RemixedScenarios.RumorLeft();
+        RemixedScenarios.RumorCodes.Clear();
+        RemixedScenarios.WriteVariable = write;
         RemixedScenarios.ReadVariable = read;
+        Check($"Balthier's rumors ({codes} codes): before the grass-whistle scene {beforeWhistle}, after it {afterWhistle}; "
+              + $"the thefts read: 0x2E8 {thefts.Item1}, Bervenia's gift listed {thefts.Item2}, 0xB7 {thefts.Item3}; the gift "
+              + $"read: 0xB7 {gift}; Balthier joined {balthierJoined}",
+              codes == 2 && beforeWhistle == (0, 0) && afterWhistle == (1, 0) && thefts == (1, 1, 0) && gift == 1
+              && balthierJoined == (0, 0));
         int[] ids = [0, 1, 27, 23];
         var list = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(RemixedScenarios.ListEntriesAt + 16);
         var entries = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed((nuint)(ids.Length * RemixedScenarios.ListEntryBytes));
@@ -7863,7 +7890,7 @@ internal static unsafe class SelfTest
               posted == 3 && midway == (1, 1, 0) && early == (0, 0) && afterBiggs == 1);
         Check($"the Fort Zeakden rumor: {conditional} conditional row, branch open {branchOpen}, Hirame lost {hirameLost}, "
               + $"branch taken {branchTaken}",
-              conditional == 1 && branchOpen == 1 && hirameLost == 0 && branchTaken == 0);
+              conditional == 3 && branchOpen == 1 && hirameLost == 0 && branchTaken == 0);
         {
             // A battle continued with no mark (RemixedScenarios.LoadedBattle: a save from before 0.9.34, or the game's
             // Retry of a battle begun on one): told from its map, its entry and its units' battle ids. Two made-up

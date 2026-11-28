@@ -6,15 +6,15 @@ below) and rewrites the figures here, the history's row for the day and the figu
 every change to those lists; don't edit the figures by hand.
 
 <!-- figures -->
-**The port: 80% done** (2026-11-19).
+**The port: 79% done** (2026-11-28).
 
 | Part | Share of the port | Done | Counted from |
 |---|--:|--:|---|
-| Gameplay: ReMixed's rules ported | 40% | 99% | GAMEPLAY_TODO.md's gameplay items by size: 106 done, 2 open |
-| Gameplay: seen working in the game | 10% | 25% | GAMEPLAY_TODO.md's "Testing" by size: 14 done, 39 open |
-| Story: ReMixed's own events | 25% | 77% | the 79 events below, half for each the mod ships (79) and the rest once seen working (42) |
-| Story: what its events and battles need | 10% | 85% | GAMEPLAY_TODO.md's "Story port progress" and "Waiting for the story port" by size: 42 done, 6 open |
-| Display, text and art | 15% | 69% | GAMEPLAY_TODO.md's "Waiting for the display, text and art port" by size: 21 done, 10 open |
+| Gameplay: ReMixed's rules ported | 40% | 95% | GAMEPLAY_TODO.md's gameplay items by size: 106 done, 6 open |
+| Gameplay: seen working in the game | 10% | 26% | GAMEPLAY_TODO.md's "Testing" by size: 15 done, 39 open |
+| Story: ReMixed's own events | 25% | 77% | the 80 events below, half for each the mod ships (80) and the rest once seen working (43) |
+| Story: what its events and battles need | 10% | 86% | GAMEPLAY_TODO.md's "Story port progress" and "Waiting for the story port" by size: 44 done, 6 open |
+| Display, text and art | 15% | 69% | GAMEPLAY_TODO.md's "Waiting for the display, text and art port" by size: 22 done, 10 open |
 <!-- /figures -->
 
 ## How it's counted
@@ -44,6 +44,7 @@ every change to those lists; don't edit the figures by hand.
 | 2026-11-13 | 77% | 100% | 14% | 75% | 74% | 61% |
 | 2026-11-15 | 77% | 100% | 14% | 75% | 77% | 61% |
 | 2026-11-19 | 80% | 99% | 25% | 77% | 85% | 69% |
+| 2026-11-28 | 79% | 95% | 26% | 77% | 86% | 69% |
 <!-- /history -->
 
 Before this count, 2026-11-04: "roughly 70%", a judgment.
@@ -94,7 +95,8 @@ is side chapter 1-A's end and joined the list (story-flow-plan.md, "Side chapter
 | 0x03F | Other characters | A Lich at location 28 and his Dark Crusaders | 0x1FC | 2026-11-05 |
 | 0x040 | Other characters | Ashley's scene after the Lich | 0x1FD | 2026-11-05 |
 | 0x091 | Other characters | Beowulf's first colliery battle with dragon hunters, in the remaster's first colliery battle's place (location 8), on to the remaster's next | 0x1D4 |  |
-| 0x098 | Other characters | Balthier at Dorter, a battle; its start waits on flag 0xB7, likely a reward of ReMixed's dispatch tavern (seen in the regression pass, the flag set by hand) | 0x369 | 2026-11-12 |
+| 0x098 | Other characters | Balthier at Dorter, a battle; its start waits on flag 0xB7, which ReMixed's two tavern rumors set from chapter 4 (thefts from the Church, then Bervenia's gift to Dorter; the mod's rows 43 and 44, their texts' variables set by the code mod) (seen in the regression pass, the flag set by hand) | 0x369 | 2026-11-12 |
+| 0x099 | Other characters | Balthier's talk with Ramza after his battle, his join screen (under his own name, CharaName 0x44), and flag 0xB8 so the battle isn't offered again | 0x1B7 | 2026-11-28 |
 | 0x0A0 | Other characters | Beowulf and Reis after ReMixed's Bremondt arc (0x09C at location 3 with both in the party, the gate 0x09D, Bremondt's battle 0x09E) | 0x1B3 |  |
 | 0x0A4 | Other characters | Biggs and Wedge at Gariland, a tavern scene (map 96), at story progress 4 | 0x2FF | 2026-11-06 |
 | 0x0EA | Other characters | Luso at location 24 (Mandalia, chapter 1): the scene and the battle with Luso as a guest; his unit's learned abilities, job level and JP by raw offsets (mapped in the EIU submodule's Ps1Memory); Luso is ReMixed's slot 0x12, drawn with ReMixed's own sprite, with a name row of his own | 0x07B |  |
@@ -124,7 +126,7 @@ is side chapter 1-A's end and joined the list (story-flow-plan.md, "Side chapter
 | 0x0F5 | Side chapter 1-A | A battle with a question to fight (answered to fight), then 0x115's scene after it (story progress 9) | 0x2E8 | 2026-11-07 |
 | 0x0F6 | Side chapter 1-A | A scene with a dialogue choice (both answers go on), on into 0x116's battle | 0x2E9 | 2026-11-07 |
 | 0x0F7 | Side chapter 1-A | Its battle on ReMixed's map 75, on into 0x0F8's battle, and its closing after that one (as private event 0x355; story progress 0xB) | 0x2EA | 2026-11-22 |
-| 0x0F8 | Side chapter 1-A | Its battle on ReMixed's VOLCANO (map 119) | 0x2EB | 2026-11-06 |
+| 0x0F8 | Side chapter 1-A | Its battle on ReMixed's VOLCANO (map 119) | 0x1B6 | 2026-11-06 |
 | 0x0F9 | Side chapter 1-A | Gareth's ghost (map 101; story progress 0xC) | 0x2EC | 2026-11-06 |
 | 0x0FA | Side chapter 1-A | A battle with a question to fight (answered to fight), then 0x118's scene after it (story progress 0xD) | 0x2ED | 2026-11-07 |
 | 0x0FB | Side chapter 1-A | Its last battle: its scene, the question to fight, and its battle on map 32 (as 0x34B), then 0x119's scenes; since 2026-11-12 back to the world map with the story at 0xE, as ReMixed's, the way open to Orbonne (0x0FC; not seen) | 0x2EF | 2026-11-07 |

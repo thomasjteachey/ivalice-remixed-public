@@ -2311,10 +2311,13 @@ REMIXED_SCENARIOS |= SIDE_CHAPTER_A
 # 96. No world-map start yet: ReMixed's waits on a flag its version of 0x01D sets.
 REMIXED_SCENARIOS |= {0xA4: 0x2FF}
 # Balthier at Dorter (0x098: a battle, "a petty thief who wants in the Church vaults"), from 0x369 (a number the
-# remaster leaves empty, below the per-event table's 0x377). Its start (REMIXED_WORLD_STARTS) waits on flag 0xB7,
-# which nothing of ReMixed's sets by name: its dispatch tavern's events write flags by an offset (0x0E5, 0x0E7), likely
-# a mission's reward, so it comes with the dispatch tavern. Not seen in the game yet.
-REMIXED_SCENARIOS |= {0x98: 0x369}
+# remaster leaves empty, below the per-event table's 0x377). Its start (REMIXED_WORLD_STARTS) waits on flag 0xB7, which
+# ReMixed sets from two tavern rumors (BALTHIER_RUMORS), as War of the Lions does: chapter 4's grass-whistle scene
+# (0x056) posts the thefts from the Church, which posts Bervenia's treasure for Dorter, which sets 0xB7. Its end hands
+# on to 0x099 (var 0x3B), Balthier's talk with Ramza and his join (0x78 7), which sets flag 0xB8 so the battle isn't
+# offered again; 0x099 takes the remaster's 439, behind Zalbag at Eagrose's start like 433-438. Found 2026-11-28 (a
+# player on 0.9.45 never got the rumor); before then nothing set 0xB7 and 0x099 wasn't shipped.
+REMIXED_SCENARIOS |= {0x98: 0x369, 0x99: 0x1B7}
 # Zalbag at Eagrose (docs/analysis/story-flow-plan.md, "Zalbag at Eagrose"): ReMixed's own turn of chapter 4, where
 # Zalbag can live. With the story at 0x33 the remaster starts its 433 there (Ramza's arrival, on through 434-440:
 # Zalbaag confronts Dycedarg, the battle on map 10, Dycedarg's change, Adramelk striking Zalbaag down, Ramza alone).
@@ -2373,6 +2376,7 @@ REMIXED_SCENARIOS |= BEOWULF_QUEST
 # remaster's text rows naming them come off (drop_reused_texts), and their EventId rows (a sortie prompt, flags) go
 # back to a free number's (EVENT_ID_FREE_FROM), so the remaster's pre-battle prompts don't come up for ReMixed's events.
 REUSED_SCENARIO_NUMBERS = {0x1B1, 0x1B2, 0x1B3, 0x1B4, 0x1D4, 0x1D5, 0x1D6}
+REUSED_SCENARIO_NUMBERS |= {REMIXED_SCENARIOS[0x99]}  # Balthier's talk after his battle (above)
 EVENT_ID_FREE_FROM = 0x36A
 # The temple (docs/analysis/story-flow-plan.md, "The temple's second wave"): ReMixed's 0x073 is the remaster's
 # battle at the temple (its 451-455: Vormav's coffins, Zalbag undead, his plea to be killed) with a second wave of its
@@ -2760,7 +2764,14 @@ EVENT_CODE_DROPS: dict[int, list[bytes | tuple[bytes, int]]] = {
     # The PS1 waits for input after the victory sound. The remaster's Victory screen already waits for
     # input, so drop the earlier Pause that would leave the battlefield onscreen with no prompt.
     0x115: [bytes([0x16])],
-    0x11D: [bytes.fromhex("83 04 02 02 19 fc"), bytes.fromhex("e6 40 01 ce ff ff")]}
+    0x11D: [bytes.fromhex("83 04 02 02 19 fc"), bytes.fromhex("e6 40 01 ce ff ff")],
+    # Balthier's talk (0x099) ends by taking its two rumors down and setting two flags of its WORLD code's: ReMixed lists
+    # rumor r on flag 0x2D1 + r, and so does the remaster, whose rumor 22 ("At Battle's End") is ReMixed's 0x16, so
+    # clearing 0x2E7 would take the remaster's down. The port lists the two (BALTHIER_RUMORS) until flag 0xB8, which
+    # 0x099 still sets; 0x2E8 (its own row 23, a mission posting the code mod lists) is left as ReMixed has it. 0x2F0
+    # and 0x3F5 are read by nothing the port ships, and 0x2F0 is the remaster's row 31's flag: left out.
+    0x099: [bytes.fromhex("be e7 02 b0 e7 02 00 00"), bytes.fromhex("be f0 02 b0 f0 02 01 00"),
+            bytes.fromhex("be f5 03 b0 f5 03 01 00")]}
 # Blocks of ReMixed's events the port moves, by event: (the block's first instruction, the instruction after its last,
 # the instruction it goes before), each as the start of its bytes. 0x0EC asks its question before its scene fades in
 # (op 0x4D), where the PS1 drew its boxes over the black screen with no unit on the map yet; the remaster draws a box at
@@ -3589,6 +3600,14 @@ REMIXED_SPRITE_SETS[LUSO_SLOT] = (LUSO_SLOT, LUSO_NAME, LUSO_SLOT, ENTD_MAN)
 # the story's point 0x16.
 ASHLEY_SLOT, ASHLEY_NAME, ASHLEY_TEXT = 0x34, 0x42, "Ashley"
 REMIXED_SPRITE_SETS[ASHLEY_SLOT] = (ASHLEY_SLOT, ASHLEY_NAME, ASHLEY_SLOT, ENTD_MAN)
+# ReMixed's Balthier is its slot 0x19 (sprite set, name and job: Sky Pirate), Rafa's second sprite set in the remaster,
+# whose CharaName 0x19 is "Rapha" (the remaster's guest Rafa keeps that name on 0x29): his join screen at Dorter said
+# "Rapha" (seen on the PC, 2026-11-28), and RosterGuard takes name 0x19 for Rafa, so with Rafa in the party he'd have
+# been kept out of the join as a second Rafa. ReMixed's events find him by the sprite set (HAS_CHARACTER 0x19), so he
+# keeps the slot and job and takes a name of his own as Ashley does: CharaName 0x44, blank in the remaster and named
+# by no unit of vanilla's, ReMixed's or the remaster's battle data (read 2026-11-28).
+BALTHIER_SLOT, BALTHIER_NAME, BALTHIER_TEXT = 0x19, 0x44, "Balthier"
+REMIXED_SPRITE_SETS[BALTHIER_SLOT] = (BALTHIER_SLOT, BALTHIER_NAME, BALTHIER_SLOT, ENTD_MAN)
 # Hirame's two appearances use her two graphics with their name bytes crossed (0x59 on graphic 0x35 in the
 # chapter-3 branch, 0x35 on graphic 0x59 in 1-A's rescue). Wright, beside her in the branch, has graphic and name
 # 0x36. Give both blank CharaName rows of their own and normalize every unit of those graphics to them. Their events
@@ -3603,7 +3622,7 @@ REMIXED_OWN_NAME_SPRITES = {0x35, 0x36, 0x59}
 # their own their party cards are unnamed, and the remaster's job screen can dereference the missing name.
 BRYN_NAME, LORNE_NAME, WHITNEY_NAME = 0x69, 0x6A, 0x6C
 CHARACTER_NAMES = {HIRAME_NAME: HIRAME_TEXT, WRIGHT_NAME: WRIGHT_TEXT,
-                   LUSO_NAME: LUSO_TEXT, ASHLEY_NAME: ASHLEY_TEXT,
+                   LUSO_NAME: LUSO_TEXT, ASHLEY_NAME: ASHLEY_TEXT, BALTHIER_NAME: BALTHIER_TEXT,
                    BRYN_NAME: "Bryn", LORNE_NAME: "Lorne", WHITNEY_NAME: "Whitney"}
 # The remaster's own units on a slot ReMixed made someone else's: sprite set -> (the sprite set they move to, the job
 # they take where theirs is the old slot's own, or None to keep it); the name and the battle id stay, so the remaster's
@@ -3798,6 +3817,25 @@ HIRAME_RUMOR = MISSION_RUMORS + len(MISSIONS)
 HIRAME_RUMOR_MESSAGE = 0x1C
 HIRAME_RUMOR_TITLE = "Squatters at Fort Zeakden"
 CONDITIONAL_RUMORS = {HIRAME_RUMOR: (0x22, CHAPTER_3_BRANCH_OPEN, HIRAME_LOST, ALGUS_FLAG)}
+# Balthier's two rumors (ReMixed's messages 0x16 and 0x17). A rumor's text can set event variables as it's shown (F5 66
+# F6 a F5 b F6 v: variable 10a + b = v; vanilla's Haunted Mine sets 0xA6 that way, and the remaster keeps those codes in
+# its Gossip row, +0x14 and +0x1C, applied only by the row's sidequest action). ReMixed lists rumor r on flag 0x2D1 + r:
+# its grass-whistle scene (0x056, at story 0x2B) sets 0x2E7, posting the thefts from the Church (0x16), whose text sets
+# 0x2E8, posting Bervenia's treasure for Dorter (0x17), whose text sets 0xB7 for Balthier's battle (0x098). The remaster
+# plays its own grass-whistle scene, and its rows 22 and 23 are its "At Battle's End" and a mission posting, so the two
+# get rows of their own after Fort Zeakden's, listed from story 0x2C (after the remaster's scene at 0x2B) until 0xB8
+# (0x099, Balthier joined), the second once 0x2E8 is set; the code mod sets each one's variables as its text is shown
+# (RemixedScenarios.RumorCodes). Message -> (title, its variables, which needn't be ReMixed's 0x2FA and 0x2FB: those
+# are the remaster's rows 41 and 42's flags and nothing the port ships reads them). Every town lists them, as the port's
+# conditional rumors aren't by town (War of the Lions has the first at Gollund, the second at Dorter).
+BALTHIER_RUMORS = {0x16: ("Thefts from the Church", [(0x2E8, 1)]),
+                   0x17: ("Bervenia's Gift to Dorter", [(0xB7, 1)])}
+BALTHIER_JOINED, BALTHIER_STORY = 0xB8, 0x2C
+BALTHIER_RUMOR = HIRAME_RUMOR + 1  # the first's row; the second's follows
+CONDITIONAL_RUMORS[BALTHIER_RUMOR] = (BALTHIER_STORY, 0, BALTHIER_JOINED, ALGUS_FLAG)
+CONDITIONAL_RUMORS[BALTHIER_RUMOR + 1] = (BALTHIER_STORY, 0x2E8, BALTHIER_JOINED, ALGUS_FLAG)
+# A conditional rumor's variables, set as its text is shown: row -> [(variable, value)].
+RUMOR_CODES = {BALTHIER_RUMOR + k: codes for k, (_, codes) in enumerate(BALTHIER_RUMORS.values())}
 # ReMixed's events read a mission's unlock (flag 0x1A4 + entry, which its story events set) as the story's stage: the
 # Treasure Wheel's gil a chest (500 to 10,000), its loot's least tier, its gold chests (from Shades of the Past's
 # unlock) and its cash-in for JP (from All-Star Melee's), and Be A Beta's loot set. The remaster's story never sets
@@ -3935,10 +3973,19 @@ def write_mission_postings(cfg: dict) -> str:
     rows[HIRAME_RUMOR] = {"DLCFlags": 0, "Unknown4": 0, "Unknown8": 0, "Unknown14": "[]", "Unknown1C": "[]",
                            "UserSituationID": 0, "IconId": 0, "UnkBool2C": 0,
                            "Title": HIRAME_RUMOR_TITLE, "Text": rumor_text}
+    for k, (message, (title, codes)) in enumerate(BALTHIER_RUMORS.items()):
+        found = [(10 * a[0] + b[0], v[0])
+                 for a, b, v in re.findall(rb"\xf5\x66\xf6(.)\xf5(.)\xf6(.)", messages[message], re.S)]
+        if not set(codes) <= set(found):
+            raise SystemExit(f"ReMixed's rumor 0x{message:X} doesn't set {codes} (it sets {found})")
+        _, text = remixed_line(messages[message])
+        rows[BALTHIER_RUMOR + k] = {"DLCFlags": 0, "Unknown4": 0, "Unknown8": 0, "Unknown14": "[]", "Unknown1C": "[]",
+                                    "UserSituationID": 0, "IconId": 0, "UnkBool2C": 0, "Title": title, "Text": text}
     if max(rows) >= 64:
         raise SystemExit("the bar lists rumors 0-63; the postings don't fit")
     line = add_nxd_rows(cfg, "gossip.en", "Gossip-en", rows, "0004.en.pac")
-    return f"{len(MISSIONS)} postings ({', '.join(titles)}) and {HIRAME_RUMOR_TITLE}; {line}"
+    balthier = ", ".join(title for title, _ in BALTHIER_RUMORS.values())
+    return f"{len(MISSIONS)} postings ({', '.join(titles)}), {HIRAME_RUMOR_TITLE} and Balthier's ({balthier}); {line}"
 
 
 # ROUND_SLOTS: the battle entries of the missions in rounds (MISSION_ROUND_CHAINS) go in runs of consecutive slots, one
@@ -4174,14 +4221,15 @@ def seat_riders(battle_ids: set[int]) -> bytes:
 #   scene's map black. Each midscene join calls routine C7 after its wait to restore the live field.
 # ReMixed makes its recruits join through state 7 in a dark screen, often continuing on the same map. This includes
 # Ashley after the Lich (0x040: two), the Depths hub (0x0A3), Dycedarg's scene (0x008), the final battle (0x07B),
-# Luso at Mandalia (0x0EB), Luso and Boco after Araguay (0x107), Zalbag at Eagrose (0x06E: three), and the
+# Luso at Mandalia (0x0EB), Luso and Boco after Araguay (0x107), Balthier at Dorter (0x099), Zalbag at Eagrose (0x06E:
+# three), and the
 # chapter-3 branch (0x11B). From 2026-11-16 the build made four of these 0x43 1 and the live writer instead, on the
 # belief that state 7 destroys
 # the map; that was seen while battles' exits still jumped to state 7 without the results states 2-6 first
 # (AFTER_BATTLE_RESULTS, fixed 2026-11-17). Every recruit then joined with no screen: the scene ended and the unit was simply in the party
 # (reported 2026-11-18, Boco; Luso's before). ReMixed's own state 7 stays now, as on the PS1, and each scene's count of
 # them is checked, so a later change can't quietly make those joins silent again.
-MIDSCENE_JOIN_SCREENS = {0x008: 1, 0x040: 2, 0x06E: 3, 0x07B: 1,
+MIDSCENE_JOIN_SCREENS = {0x008: 1, 0x040: 2, 0x06E: 3, 0x07B: 1, 0x099: 1,
                          0x0A3: 1, 0x0EB: 1, 0x107: 1, 0x11B: 1}
 
 # ReMixed's 1-A rescue names Agrias while she is off the field, so a unit portrait resolves to none. Its EVTFACE
@@ -6468,6 +6516,10 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
         reloads.append((ours, named, entry_units[named]))
     data += len(reloads).to_bytes(2, "little") + b"".join(
         s.to_bytes(2, "little") + e.to_bytes(2, "little") + units for s, e, units in reloads)
+    # The variables a conditional rumor's text sets as it's shown (RUMOR_CODES): (rumor, variable, value).
+    codes = [(rumor, var, value) for rumor, pairs in sorted(RUMOR_CODES.items()) for var, value in pairs]
+    data += len(codes).to_bytes(2, "little") + b"".join(
+        b"".join(v.to_bytes(2, "little") for v in code) for code in codes)
     done.append(f"{len(reloads)} map reload(s) with the entry ReMixed's code names ("
                 + ", ".join(f"0x{s:X}'s of 0x{e:X}" for s, e, _ in reloads) + ")")
     if len(menu_battles) != len(set(MENU_BATTLES.values())):
@@ -9011,7 +9063,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.45"
+RELEASE_VERSION = "0.9.46"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:

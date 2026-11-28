@@ -10,7 +10,7 @@ is, and what it waits on. The technical details (what ReMixed's code does, where
 and updated with every change to the list. Everything outside the story and display ports is ported or settled
 (the formulas ReMixed rewrote in place were the last, 2026-11-12; ReMixed's own battles writing their units back,
 found and built 2026-11-13); the game is being played on the Deck now, with the test mode on.
-**The whole port: 80% done**, counted by
+**The whole port: 79% done**, counted by
 `python -I tools/port_progress.py` ([PORT_PROGRESS.md](PORT_PROGRESS.md): the parts, their shares and the history).
 Done: the gameplay; random battles' event running ReMixed's own code; ReMixed's unit
 builds in 122 story entries; the Dark Knight's page and its hint. Off the list by choice: ReMixed's re-staged
@@ -28,7 +28,7 @@ ReMixed's own story content, which the remaster doesn't have (plan: docs/analysi
 events: built means the mod ships it; working means seen running in the game. Each event is listed in
 [PORT_PROGRESS.md](PORT_PROGRESS.md), where `tools/port_progress.py` counts them.
 
-**79 of ReMixed's own events to bring over: 79 built, 42 seen working; 21 in-between scenes to read: 21 read.**
+**80 of ReMixed's own events to bring over: 80 built, 43 seen working; 21 in-between scenes to read: 21 read.**
 
 The events, by group:
 
@@ -246,11 +246,25 @@ What the events need:
   down and its closing ran again and again (seen on the PC with The Guarded Temple). It now goes back to the world
   map, ReMixed's third choice. In Chocobo Defense, Treasure Hunt, Desert Minefield, The Guarded Temple, the Algus
   campaign's first battle and side chapter 1-A's last.
-- [ ] Balthier's remaining side-event start: his 0x098 battle is shipped at Dorter with ReMixed's proven world-map
-  conditions (flag 0xB7 set, 0xB8 clear), but nothing in ReMixed's events sets 0xB7; it is probably a dispatch-tavern
-  reward. The other shipped side events' starts and hand-offs are mapped, and the apparent exceptions were resolved
-  as mission/preset starts or events with no start in ReMixed itself. Do not invent a remaster trigger until the
-  source of 0xB7 is proven. *small*
+- [x] Balthier's remaining side-event start: his 0x098 battle is shipped at Dorter with ReMixed's proven world-map
+  conditions (flag 0xB7 set, 0xB8 clear), but nothing in ReMixed's events sets 0xB7 (a player on 0.9.45, 2026-11-28:
+  "i never got a rumor to start the Balthier recruitment scenario"). Found 2026-11-28: ReMixed's tavern rumors set
+  it, as War of the Lions' two do. A rumor's text can carry F5 66 F6 a F5 b F6 v (variable 10a + b = v, set as it's
+  shown; vanilla's Haunted Mine opens Beowulf's quest the same way), and the bar lists rumor r on flag 0x2D1 + r.
+  Chapter 4's grass-whistle scene (0x056, story 0x2B) sets 0x2E7, listing rumor 0x16 (thefts from the Church), whose
+  text sets 0x2E8, listing 0x17 (Bervenia's gift to Dorter), whose text sets 0xB7. And the battle's end hands on to
+  0x099 (Balthier's talk and join screen, flag 0xB8), which the port didn't ship, so he couldn't have joined either.
+  Built (`tools/build_mod.py` BALTHIER_RUMORS): the two rumors as the mod's rows 43 and 44 (the remaster's rows 22 and
+  23 are its own), listed from story 0x2C until 0xB8, the second on 0x2E8; the code mod sets each one's variables as
+  its text comes up under the list's cursor (`RemixedScenarios.RumorRead`); 0x099 as the remaster's 439, without its
+  clear of 0x2E7 (the remaster's "At Battle's End" rumor's flag) and two flags nothing reads. Seen in the hidden PC
+  game (2026-11-28; `tests/quick/balthier-rumors.txt`, `balthier-joins.txt`): at story 0x2C the Rumors list has the
+  thefts, whose text set 0x2E8, then on reopening Bervenia's gift, whose text set 0xB7; the battle won, 0x099's talk,
+  his join screen and him in the roster, 0xB8 set. His card first said "Rapha": his name id 0x19 is the remaster's
+  Rafa's (and RosterGuard would have kept him out with Rafa in the party), so he has a CharaName row of his own now
+  (0x44, BALTHIER_NAME), seen on his join screen. ReMixed's Fort Zeakden rumor
+  sets 0xAE the same way, which is what opened ReMixed's chapter-3 branch; the port's branch keeps its own rule
+  (decided 2026-11-12). *small*
 - [x] ReMixed's "create a unit" instruction (0xE0), which 9 of its own events use to make their units (Biggs and
   Wedge, Zalbag and Algus's, 0x11B), and its random battles' setup on four maps: ReMixed's record building ported
   as it stands (from the parameters, a roster slot or another unit), the unit made by the remaster's own three
@@ -394,6 +408,19 @@ Everything else ReMixed's gameplay changes is ported or settled (Done), or waits
 or the story port (below). The formulas ReMixed rewrote in place were ported on 2026-11-12 (Done; to see in a
 battle, Testing).
 
+- [x] Mount Bervenia's dark-Agrias battle (VOLCANO) showed no move or target highlights on its lava, though
+  abilities could still be aimed there, and some highlights on the ground went partly into it (the user,
+  2026-11-28). The tile highlights are panels the build makes for the maps it draws itself (`tools/maps.py`), and two
+  things put them in the wrong place. A lava or water tile's height is its floor, and its surface is as many steps
+  above that as it is deep; VOLCANO's lava is 2 deep, so its panels were drawn under the lava. Also, VOLCANO's ground
+  doesn't sit exactly on its battle grid on 30 tiles: on some it stands up to a step higher, and the panels went
+  into it. Panels now go on a deep tile's surface, as the remaster's own maps have them, and follow the ground
+  where it differs from the grid, as the remaster's do. On one lava tile a rock rises inside the tile, and that
+  panel follows the rock. Checked offline: no panel on VOLCANO or ReMixed's 75 and TUNNEL goes under the ground.
+  ReMixed's 75 (1-A's battle before it) had the lava fault too, on 38 tiles. Map 101 (0x0F9's scene) had it on
+  44 water tiles. Seen in the hidden PC game (2026-11-28, `tests/quick/bervenia-lava-panels.txt`: a party unit
+  given Terrain Master and Move 8): its Move range lit across the lava at the lava's surface ("Submerged 2" under the
+  cursor), and the panels on the slopes and ridges on the ground. *small*
 - [x] The final battle froze as Ultima first moved (a player on Nexus, 0.9.42, again after a restart). Ultima, in both
   her forms, vanishes and reappears with an ability's effect when she teleports, where everyone else's teleport is a
   sound. ReMixed made those four slots abilities of its own (its Dark Knight's Teleport 3, Summon Angel and Summon

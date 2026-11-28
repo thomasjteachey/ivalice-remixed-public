@@ -67,16 +67,23 @@ class ClassicPolygon:
 @dataclass
 class Tile:
     """A battle grid tile: x, z, level (1 the upper one) and its 8 bytes (Maps/Mesh's terrain): byte 2 its height in
-    steps, byte 3 bits 0-4 its slope's rise, byte 4 the slope, byte 6 bit 0 "no cursor"."""
+    steps, byte 3 bits 0-4 its slope's rise and bits 5-7 its depth (water, lava: the floor is the height, the surface
+    that many steps above it), byte 4 the slope, byte 6 bit 0 "no cursor"."""
     x: int
     z: int
     level: int
     raw: bytes
 
     def corner_heights(self) -> tuple:
-        """The heights of its corners (x0,z0), (x1,z0), (x1,z1), (x0,z1), in height steps."""
+        """The heights of its surface's corners (x0,z0), (x1,z0), (x1,z1), (x0,z1), in height steps: its floor's and
+        its depth (the remaster's panels over water and lava sit there: maps 78 and 88)."""
         rises = SLOPES.get(self.raw[4], (0, 0, 0, 0))
-        return tuple(self.raw[2] + (self.raw[3] & 0x1F) * r for r in rises)
+        return tuple(self.raw[2] + (self.raw[3] >> 5) + (self.raw[3] & 0x1F) * r for r in rises)
+
+    @property
+    def key(self) -> bytes:
+        """The tile as a polygon of the mesh names it (and a panel's first word): z << 1 | level, then x."""
+        return bytes([(self.z << 1) | self.level, self.x])
 
     @property
     def has_panel(self) -> bool:
@@ -272,22 +279,132 @@ class Look:
 # panel), not from the grid. As the game's (the Mod Studio's measurement of its 14,311): a quad over each tile the
 # cursor can stop on at its corners' heights and 0.2 above them (two triangles where one corner is raised or lowered
 # against the other three), the corners (x0,z0), (x1,z0), (x1,z1), (x0,z1), the UVs (x, 1 - z) of the tile, render
-# 0x8001; its RefinedBgMeshNode row PANEL_ROW (drawn in every view, the first of the see-through parts).
+# 0x8001; its RefinedBgMeshNode row PANEL_ROW (drawn in every view, the first of the see-through parts). A corner's
+# height is the ground's where the map's polygons for the tile (their tile word) cover it, the highest of them, else
+# the grid's: where the two differ the remaster's panels follow the polygons (on its maps 40, 75, 78 and 88 this rule
+# gives all but 54 of their 2,801 panel corners, most on a tile the game cuts into smaller panels), and ReMixed's
+# VOLCANO has 30 tiles whose ground stands up to a step off its grid, where panels at the grid's heights went into the
+# ground.
 PANEL_PART, PANEL_LIFT, PANEL_RENDER = "GT_{group}_panel_ui", 0.2, 0x8001
 PANEL_CORNERS = ((0, 0), (1, 0), (1, 1), (0, 1))
 
 
-def tile_panels(tile: Tile) -> list:
-    """A tile's panels: [(kind, [(x, y, z)], [(u, v)])]."""
-    points = [(float((tile.x + dx) * TILE_SIZE), -(h * HEIGHT_STEP + PANEL_LIFT), float((tile.z + dz) * TILE_SIZE))
-              for (dx, dz), h in zip(PANEL_CORNERS, tile.corner_heights())]
+def triangle_heights(triangles: list, x: float, z: float) -> list:
+    """The heights (upward) at (x, z) of the triangles ((x, y, z) corners, y negative upward) that cover it from
+    above; walls left out."""
+    out = []
+    for (ax, ay, az), (bx, by, bz), (cx, cy, cz) in triangles:
+        d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz)
+        if abs(d) < 1e-6:
+            continue
+        a = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / d
+        b = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / d
+        if min(a, b, 1 - a - b) >= -1e-6:
+            out.append(-(a * ay + b * by + (1 - a - b) * cy))
+    return out
+
+
+def ground_triangles(polygons: list) -> list:
+    """The polygons as triangles, a quad (a strip, A B / C D) folded on B C as the PS1 draws it."""
+    out = []
+    for p in polygons:
+        c = p.corners
+        out += [(c[0], c[1], c[2])] + ([(c[1], c[3], c[2])] if len(c) == 4 else [])
+    return out
+
+
+PANEL_SAMPLES = 4  # the points a panel is checked against the ground at: a 5 x 5 grid over its tile
+
+
+def tile_panels(tile: Tile, ground: list = ()) -> list:
+    """A tile's panels: [(kind, [(x, y, z)], [(u, v)])], over `ground`, the map's polygons for the tile.
+
+    Each corner at the ground's highest there, else the grid's height. Folded as the game folds a grid's slope where
+    that keeps the panel over the ground; otherwise (ReMixed's VOLCANO has slopes whose ground folds the other way, and
+    corners the ground moved off a plane) whichever of the quad (when planar), or two triangles on either diagonal, keeps
+    it over the ground, or nearest to it."""
+    triangles = ground_triangles(ground)
+    points, heights = [], []
+    for (dx, dz), h in zip(PANEL_CORNERS, tile.corner_heights()):
+        x, z = float((tile.x + dx) * TILE_SIZE), float((tile.z + dz) * TILE_SIZE)
+        height = max(triangle_heights(triangles, x, z), default=h * HEIGHT_STEP)
+        points.append((x, -(height + PANEL_LIFT), z))
+        heights.append(height)
     uvs = [(float(dx), float(1 - dz)) for dx, dz in PANEL_CORNERS]
+    planar = abs(heights[0] + heights[2] - heights[1] - heights[3]) < 0.01
     rises = SLOPES.get(tile.raw[4], (0, 0, 0, 0))
+    folds = []
     if sum(rises) in (1, 3) and tile.raw[3] & 0x1F:
         odd = rises.index(1 if sum(rises) == 1 else 0)
-        halves = ([odd, (odd + 1) % 4, (odd + 3) % 4], [(odd + 1) % 4, (odd + 2) % 4, (odd + 3) % 4])
-        return [("tt", [points[i] for i in half], [uvs[i] for i in half]) for half in halves]
-    return [("tq", points, uvs)]
+        folds.append(([odd, (odd + 1) % 4, (odd + 3) % 4], [(odd + 1) % 4, (odd + 2) % 4, (odd + 3) % 4]))
+    if planar:
+        folds.append(([0, 1, 2, 3],))
+    folds += [([0, 1, 2], [0, 2, 3]), ([0, 1, 3], [1, 2, 3])]
+
+    def clearance(fold: tuple) -> float:
+        faces = []
+        for half in fold:
+            f = [points[i] for i in half]
+            faces += [tuple(f[:3])] + ([(f[0], f[2], f[3])] if len(f) == 4 else [])
+        least = math.inf
+        for i in range(PANEL_SAMPLES + 1):
+            for j in range(PANEL_SAMPLES + 1):
+                x = (tile.x + i / PANEL_SAMPLES) * TILE_SIZE
+                z = (tile.z + j / PANEL_SAMPLES) * TILE_SIZE
+                below, above = triangle_heights(triangles, x, z), triangle_heights(faces, x, z)
+                if below and above:
+                    least = min(least, max(above) - max(below))
+        return least
+
+    best = next((fold for fold in folds if clearance(fold) >= PANEL_LIFT - 0.01), None)
+    if best is None:
+        # Ground that rises inside the tile (a rock's peak on VOLCANO's lava): its own polygons cut to the tile.
+        pieces = ground_panels(tile, triangles)
+        area = sum(abs(xz_area(piece)) for _, piece, _ in pieces)
+        if area >= 0.9 * TILE_SIZE * TILE_SIZE:
+            return pieces
+        best = max(folds, key=clearance)
+    kind = "tq" if len(best[0]) == 4 else "tt"
+    return [(kind, [points[i] for i in half], [uvs[i] for i in half]) for half in best]
+
+
+def xz_area(points: list) -> float:
+    """A polygon's signed area seen from above (positive in the panels' corner order)."""
+    return sum(a[0] * b[2] - b[0] * a[2] for a, b in zip(points, points[1:] + points[:1])) / 2
+
+
+def ground_panels(tile: Tile, triangles: list) -> list:
+    """Panels that follow the ground: each of its triangles (walls left out) cut to the tile's square, PANEL_LIFT
+    above it, as triangles in the panels' corner order."""
+    x0, z0 = tile.x * TILE_SIZE, tile.z * TILE_SIZE
+    x1, z1 = x0 + TILE_SIZE, z0 + TILE_SIZE
+    sides = [(0, x0, 1), (0, x1, -1), (2, z0, 1), (2, z1, -1)]  # (axis, bound, the inside's sign)
+    out = []
+    for triangle in triangles:
+        piece = [tuple(float(c) for c in corner) for corner in triangle]
+        if abs(xz_area(piece)) < 1e-6:
+            continue
+        for axis, bound, sign in sides:
+            cut = []
+            for a, b in zip(piece, piece[1:] + piece[:1]):
+                inside_a, inside_b = (a[axis] - bound) * sign >= 0, (b[axis] - bound) * sign >= 0
+                if inside_a:
+                    cut.append(a)
+                if inside_a != inside_b:
+                    t = (bound - a[axis]) / (b[axis] - a[axis])
+                    cut.append(tuple(a[k] + t * (b[k] - a[k]) for k in range(3)))
+            piece = cut
+            if len(piece) < 3:
+                break
+        if len(piece) < 3 or abs(xz_area(piece)) < 1e-3:
+            continue
+        if xz_area(piece) < 0:
+            piece.reverse()
+        lifted = [(x, y - PANEL_LIFT, z) for x, y, z in piece]
+        corner_uvs = [(x / TILE_SIZE - tile.x, 1 - (z / TILE_SIZE - tile.z)) for x, _, z in piece]
+        for k in range(1, len(piece) - 1):
+            out.append(("tt", [lifted[0], lifted[k], lifted[k + 1]], [corner_uvs[0], corner_uvs[k], corner_uvs[k + 1]]))
+    return out
 
 
 def face_normal(points: list) -> tuple:
@@ -333,11 +450,15 @@ def look_from(number: int, polygons: list, palettes: list, pixels: bytes, tiles:
         faces.append((p.kind, [tuple(float(n) for n in p.corners[c]) for c in order],
                       [p.normals[c] for c in order] if p.textured else [], [uvs[c] for c in order] if p.textured else [],
                       2 + group_of[p.palette] if p.textured else 1, group_of.get(p.palette), words))
+    ground = {}
+    for p in polygons:
+        if p.textured and p.tile != UNBOUND_TILE:
+            ground.setdefault(p.tile, []).append(p)
     for tile in tiles:
         if not tile.has_panel:
             continue
-        for kind, points, uvs in tile_panels(tile):
-            words = [bytes([(tile.z << 1) | tile.level, tile.x]) + b"\xff\xff", b"\x00\x00\xff\xff"]
+        for kind, points, uvs in tile_panels(tile, ground.get(tile.key, [])):
+            words = [tile.key + b"\xff\xff", b"\x00\x00\xff\xff"]
             words += [QUAD_THIRD["tq"]] if kind == "tq" else []
             words.append(struct.pack("<H", PANEL_RENDER) + b"\xff\xff")
             normal = face_normal(points)

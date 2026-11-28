@@ -1,0 +1,25 @@
+# Balthier's battle at Dorter (ReMixed's 0x098, the mod's 0x369), started directly, its enemies defeated, then his talk
+# with Ramza (0x099, the mod's 0x1B7, the remaster's 439), which shows his join screen and sets flag 0xB8 so the battle
+# isn't offered again. Until 2026-11-28 0x099 wasn't shipped: the battle went back to the world map, he never joined,
+# and with 0xB7 set it would have started again at every visit to Dorter.
+#   python -I tools/quick_test.py --restart tests/quick/balthier-joins.txt
+name Balthier's battle, his talk and his join
+wait world depth=1 state=0 timeout=20
+setvar 0x6E 0x2C
+setvar 0xB7 1
+scenario 0x369
+wait log "formation: screen open" press=RETURN every=1 timeout=150
+formation units=1
+wait unit present=1 turn=1 press=RETURN every=2 timeout=240
+defeat
+wait log "event 439.s message" press=RETURN every=3 timeout=180
+wait log "to the join screen" press=RETURN every=3 timeout=240
+wait seconds 5
+shot join-screen
+key RETURN
+wait log "join screen: battle id" timeout=30
+wait seconds 2
+shot joined
+advance world timeout=200
+expect var 0xB8 1
+expect roster name_id=0x44
