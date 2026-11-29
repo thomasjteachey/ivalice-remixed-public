@@ -21,6 +21,8 @@ copies roster slot 2's record into slot 3, a party member more (`sprites=0x29 jo
 the copy someone else: in slot 50, the guest Rafa).
 `key K` posts one key to the game's own window (never the desktop's input). `wait log PATTERN press=RETURN every=1`
 confirms through dialogue until a log line comes; `wait world depth=D state=S` waits for a world-map menu.
+`send trace on` logs each instruction of a ReMixed event as it's fetched (`wait log "step 0x1FD op 0x10"` waits for
+one), and `show state` prints where the event is (its number, its last instruction).
 A battle unit matches on its listing's fields (index, id, job, team, primary, secondary, battle_id, ...) and on its
 live ones (turn, moved, acted, ability, charge, statuses, hp, right_hand; player and present, 1 or 0):
 `wait unit player=1 present=1 turn=1 timeout=300` waits for a party unit's turn; `FIELD&MASK=V` compares only the
@@ -401,9 +403,12 @@ def run_case(path: Path) -> None:
                 reply = harness.send(f"poke 0x{base + target * harness.ROSTER_SIZE:X} {record.hex(' ')}")
                 if reply.startswith("error"):
                     raise CaseFailure(reply)
-            elif command == "show":  # a listing into the case's output, as evidence: slots, roster or units
-                {"slots": harness.cmd_slots, "roster": harness.cmd_roster, "units": show_units,
-                 "sprites": harness.cmd_sprites}[args[0].lower()](None)
+            elif command == "show":  # a listing into the case's output, as evidence: slots, roster, units or state
+                if args[0].lower() == "state":  # where the running event is: its number, its last instruction
+                    print(f"  state: {harness.send('state')}")
+                else:
+                    {"slots": harness.cmd_slots, "roster": harness.cmd_roster, "units": show_units,
+                     "sprites": harness.cmd_sprites}[args[0].lower()](None)
             elif command == "advance":
                 # advance world|opening|event N [timeout=S] [every=S] [shots=1]: with shots, a frame of the scene
                 # before each press, in the case's folder (advance-NNNN.png, tenths of a second in).
@@ -612,20 +617,76 @@ def final_frame(case: Path, outcome: str) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("cases", nargs="+", type=Path)
+    parser.add_argument("cases", nargs="+", type=str,
+                        help="case files; with --restart-each, LOC@CASE starts that case at world location LOC")
     parser.add_argument("--start", action="store_true", help="start the hidden game if needed and wait for its world map")
     parser.add_argument("--restart", action="store_true", help="stop any prior hidden game, then start from a clean save")
+    parser.add_argument("--restart-each", action="store_true",
+                        help="a clean save before every case (a batch of cases that each start from the world map); "
+                             "a failed case doesn't stop the rest")
     parser.add_argument("--stop", action="store_true", help="stop the hidden game after the cases")
     parser.add_argument("--location", type=lambda text: int(text, 0), default=None,
                         help="start the save at this world location (2 is Eagrose, which has a tavern)")
     parser.add_argument("--boot-timeout", type=float, default=160,
                         help="seconds to wait for the started game's world map (more on a busy PC)")
     args = parser.parse_args()
+    code = 1
+    try:
+        code = run_cases(args)
+    finally:
+        if args.stop:  # whatever happened, and whether or not the game still reads as running
+            problem = harness.stop_game()
+            print(f"FAIL stop: {problem}" if problem else "stopped: no FFT_enhanced.exe left")
+            code = 1 if problem else code
+    return code
+
+
+def case_and_location(text: str, default: int | None) -> tuple[Path, int | None]:
+    """A case argument: PATH, or LOC@PATH (a world location of its own for --restart-each; the argument still ends in
+    the case's .txt, which tools/laptop.py looks for)."""
+    location, at, path = text.partition("@")
+    return (Path(path), int(location, 0)) if at else (Path(text), default)
+
+
+def run_each(args: argparse.Namespace) -> int:
+    """--restart-each: every case from a clean save (at its own location if it names one), all of them run."""
+    failed = []
+    for text in args.cases:
+        case, location = case_and_location(text, args.location)
+        try:
+            problem = harness.stop_game()
+            if problem:
+                raise CaseFailure(f"the old game could not be stopped: {problem}")
+            start_game(location, args.boot_timeout)
+            run_case(case)
+            final_frame(case, "pass")
+            print(f"CASE PASS {case.stem}")
+        except (CaseFailure, OSError) as error:
+            try:
+                final_frame(case, "fail")
+            except Exception as shot_error:  # the game may be gone: the verdict still counts
+                print(f"  no final frame: {shot_error}")
+            print(f"FAIL {error}")
+            print(f"CASE FAIL {case.stem}")
+            failed.append(case.stem)
+    print(f"cases: {len(args.cases) - len(failed)} passed, {len(failed)} failed{': ' + ', '.join(failed) if failed else ''}")
+    return 1 if failed else 0
+
+
+def run_cases(args: argparse.Namespace) -> int:
+    if args.restart_each:
+        if args.start or args.restart:
+            print("FAIL choose --restart-each alone, not with --start or --restart")
+            return 1
+        return run_each(args)
+    args.cases = [Path(text) for text in args.cases]
     try:
         if args.start and args.restart:
             raise CaseFailure("choose --start or --restart, not both")
-        if args.restart and harness.game_running():
-            harness.stop(argparse.Namespace())
+        if args.restart:
+            problem = harness.stop_game()
+            if problem:
+                raise CaseFailure(f"the old game could not be stopped: {problem}")
         if args.start or args.restart:
             start_game(args.location, args.boot_timeout)
         elif not harness.answering():
@@ -641,9 +702,6 @@ def main() -> int:
     except (CaseFailure, OSError) as error:
         print(f"FAIL {error}")
         return 1
-    finally:
-        if args.stop and harness.game_running():
-            harness.stop(argparse.Namespace())
 
 
 if __name__ == "__main__":

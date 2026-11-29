@@ -1,0 +1,29 @@
+# The Shrine Knights' first round hands on to the second with an enemy petrified. ReMixed's plain victory (condition
+# type 0x16) holds once no enemy is left in the battle, by the statuses the status table marks so: Crystal, Dead,
+# Petrify, Invite, Blood Suck and Treasure (ReMixed's 0x80183374, the remaster's 0x30FC00). The mod's own check counted
+# Dead, Crystal and Treasure only, so a petrified, vampire or invited enemy held the round open for good and the
+# second round never came (a tester, 2026-11-28: "the battle's second phase never triggers"). Here one Squire (0x80) is
+# petrified with its HP left and the rest are downed (battle units 0, 1 and 3-9: Wiegraf, Isilud, the other Squires
+# and the Archers); set 3, the round's end, then runs Wiegraf's line (message 4) and loads round 2's Kletian (sprite
+# set 0x27). Its end reloads the battle for the next round (the instruction 0x82), and the mod took that setup for a
+# battle resumed from a save and put round 1's conditions back over round 2's, so round 2 never started either (the
+# laptop, 2026-11-29: Ramza alone as a Guest; RemixedScenarios.EventReload). Run with
+#   python -I tools/quick_test.py --restart --stop tests/quick/shrine-knights-petrified-round.txt
+name The Shrine Knights' first round ends with an enemy petrified
+wait world depth=1 state=0 timeout=20
+scenario 0x1F5
+wait log "formation: screen open" timeout=150
+wait seconds 4
+formation units=1
+wait log "condition set 0 fires" timeout=90
+wait log "condition set 2 fires" press=RETURN every=2 timeout=120
+show units
+poke unit battle_id=0x80 offset=0x62 or=80
+defeat 0 1 3 4 5 6 7 8 9
+wait log "condition set 3 fires" timeout=180
+wait log "event 501's message 4 shown" timeout=60
+wait seconds 6
+shot wiegraf-round-end
+wait unit sprites=0x27 timeout=240 press=RETURN every=3
+wait seconds 15
+shot second-round

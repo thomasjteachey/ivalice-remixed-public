@@ -44,6 +44,45 @@ class StockEventRepairsTests(unittest.TestCase):
         self.assertEqual(before + after + bytes([0xDB]), bytes(code))
 
 
+class SceneEndTests(unittest.TestCase):
+    """Beowulf's camp by Lionel (0x09C): the passes that took its walk freezes and its black screen out."""
+    LENGTHS = bytes(256)
+
+    def lengths(self) -> bytes:
+        lengths = bytearray(self.LENGTHS)
+        for op, size in ((0x43, 1), (0xCD, 3), (0xB0, 4), (0xBE, 2), (0x28, 8), (0x3B, 12), (0x6F, 2), (0x29, 2),
+                         (0x79, 4), (0xDB, 0)):
+            lengths[op] = size
+        return bytes(lengths)
+
+    def test_the_call_before_the_world_map_word_goes(self) -> None:
+        queue = bytes([0xBE, 0x55, 0, 0xB0, 0x55, 0, 0xD6, 0x01])
+        code = queue + bytes([0x43, 0x06, 0xCD, 0x80, 0, 0, 0xDB])
+        out, made = build_mod.queue_calls_dropped(code, self.lengths())
+        self.assertEqual((out, made), (queue + bytes([0xCD, 0x80, 0, 0, 0xDB]), 1))
+
+    def test_other_calls_stay(self) -> None:
+        code = bytes([0x43, 0x06, 0xCD, 0x81, 0xD6, 0x01, 0x43, 0x01, 0xCD, 0x80, 0, 0, 0xDB])
+        self.assertEqual(build_mod.queue_calls_dropped(code, self.lengths()), (code, 0))
+
+    def test_a_move_back_onto_the_tile_goes_before_the_walk(self) -> None:
+        walk = bytes([0x28, 0x0F, 0, 5, 9, 0, 0, 7, 1])
+        move = bytes([0x3B, 0x0F, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0x50, 0])
+        code = walk + move + bytes([0x79, 0x0F, 0, 2, 0, 0x29, 0x0F, 0, 0xDB])
+        out, made = build_mod.sprite_moves_off_walks(code, self.lengths())
+        self.assertEqual(made, 1)
+        self.assertEqual(out[:13], move[:11] + bytes([0x10, 0]))  # at most SPRITE_MOVE_BEFORE_WALK frames
+        self.assertEqual(out[13:16], bytes([0x6F, 0x0F, 0]))
+        self.assertEqual(out[16:25], walk)
+
+    def test_a_move_to_an_offset_goes_after_the_walks_wait(self) -> None:
+        walk = bytes([0x28, 0x0F, 0, 1, 4, 0, 0, 12, 1])
+        move = bytes([0x3B, 0x0F, 0, 8, 0, 0, 0, 0x14, 0, 0, 1, 0x28, 0])
+        wait = bytes([0x29, 0x0F, 0])
+        out, made = build_mod.sprite_moves_off_walks(walk + move + wait + bytes([0xDB]), self.lengths())
+        self.assertEqual((out, made), (walk + wait + move + bytes([0x6F, 0x0F, 0, 0xDB]), 1))
+
+
 class MapMovementTests(unittest.TestCase):
     """The redrawn maps' moving parts in ReMixed's scenes (MAP_MOVEMENT_SCENES): made-up events on made-up maps."""
     LENGTHS = bytes(256)[:0x55] + bytes([2]) + bytes(256)[0x56:]  # only 0x55 has parameters (two bytes)
@@ -99,6 +138,37 @@ class MapMovementTests(unittest.TestCase):
         code = bytes([0x0D, 0xFF, 0x0E, 0x00, 0x55, 0, 0, 0x57, 0xDB])
         out = build_mod.insert_code(code, bytes(lengths), [(bytes([0x0E, 0x00]), shut), (bytes([0x55, 0, 0]), opened)])
         self.assertEqual(bytes([0x0D, 0xFF, 0x0E, 0x00]) + shut + bytes([0x55, 0, 0]) + opened + bytes([0x57, 0xDB]), out)
+
+
+class WorldQueueTests(unittest.TestCase):
+    # ReMixed's parameter bytes for the opcodes used here: SET 4, ZERO 2, ADD 4, load preset 2, map word 3, 0x43 1.
+    LENGTHS = bytes(0x43) + bytes([1]) + bytes(0xAE - 0x44) + bytes([4]) + bytes(0xB0 - 0xAF) + bytes([4]) \
+        + bytes(0xBE - 0xB1) + bytes([2]) + bytes(0xCD - 0xBF) + bytes([3, 2]) + bytes(256 - 0xCF)
+
+    @staticmethod
+    def set_var(var: int, value: int) -> bytes:
+        return bytes([0xAE]) + var.to_bytes(2, "little") + value.to_bytes(2, "little")
+
+    def test_a_battle_queueing_the_next_goes_back_to_the_world_map(self) -> None:
+        # Gollund's first colliery battle (ReMixed's 0x091): event 8's vars say "the world map, then 0x092", and the
+        # world map asks to save before it runs the remaster's 471 (a tester, 2026-11-28: no chance to save there).
+        code = (self.set_var(0x3A, 0x80) + bytes([0xBE, 0x3B, 0]) + self.set_var(0x3C, 0x92)
+                + bytes([0xCE, 7, 0, 0xCD, 0, 0, 0, 0xDB]))
+        out, target = build_mod.location_scenario_code(code, self.LENGTHS, {7}, 0x1FF, {})
+        self.assertEqual(0x1D7, target)
+        zero = bytes([0xBE, 0x3A, 0])
+        world = bytes([0xCD, *build_mod.WORLD_MAP_WORD])
+        self.assertIn(build_mod.AFTER_BATTLE_HOME + zero + build_mod.world_queue(0x1D7) + world, out)
+        self.assertNotIn(bytes([0xCD, 0x81]), out)
+        # 471 as the remaster's 470 writes it: 200 + 200 + 71.
+        self.assertEqual(bytes.fromhex("be 55 00 b0 55 00 c8 00 b0 55 00 c8 00 b0 55 00 47 00"),
+                         build_mod.world_queue(0x1D7))
+
+    def test_a_scenes_queue_is_renumbered_and_keeps_its_world_map_word(self) -> None:
+        # Beowulf's 0x09C leaves 0x09D in var 0x55 and goes to the world map.
+        code = bytes([0xBE, 0x55, 0, 0xB0, 0x55, 0, 0x9D, 0, 0x43, 6, 0xCD, 0x80, 0, 0, 0xDB])
+        out, _ = build_mod.location_scenario_code(code, self.LENGTHS, set(), 0x1FF, {0x9D: 0x1D6})
+        self.assertEqual(bytes([0xBE, 0x55, 0, 0xB0, 0x55, 0, 0xD6, 0x01, 0x43, 6, 0xCD, 0x80, 0, 0, 0xDB]), out)
 
 
 if __name__ == "__main__":

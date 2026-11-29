@@ -1,0 +1,20 @@
+# A ReMixed battle's pause-menu objective is its own, not the last battle's. The remaster sets the objective (a row of
+# BattleObjective, kept at +0xD3AD54) only as a battle's opening shows its conditions (DisplayConditions), which
+# ReMixed's first rounds don't, so the Shrine Knights' first round read "Protect Cloud!" (row 12) after Zarghidas (a
+# tester, 2026-11-28). The build gives each of ReMixed's battles its row (SCENARIO_OBJECTIVES: this one ends on the plain
+# victory, so row 0, "Defeat all enemies!"), set as its scenario is set up. Row 12 is put there first, as Zarghidas
+# leaves it. Random battles: random-battle-objective.txt. Run with
+#   python -I tools/quick_test.py --restart --stop tests/quick/shrine-knights-objective.txt
+name The Shrine Knights' objective is its own
+wait world depth=1 state=0 timeout=20
+send poke +0xD3AD54 0C000000
+expect peek +0xD3AD54 0C 00 00 00
+scenario 0x1F5
+wait log "scenario 0x1F5's objective is row 0 \(it was 12\)" timeout=60
+wait log "formation: screen open" timeout=150
+wait seconds 4
+formation units=1
+wait log "condition set 0 fires" timeout=90
+wait log "condition set 2 fires" press=RETURN every=2 timeout=120
+expect peek +0xD3AD54 00 00 00 00
+shot battle

@@ -54,6 +54,11 @@ FONT, SIZE, TOP, ROWS = "C:/Windows/Fonts/sylfaen.ttf", 26, CAP_TOP - 3, 24
 BOLD = 1.0  # a share of each character drawn again a pixel to the right, for the plaque's heavier strokes
 FILL_TOP, FILL_BOTTOM, EDGE, EDGE_ALPHA = (246, 240, 212), (214, 190, 132), (8, 6, 3), 235
 INK = 96  # coverage from which a column counts as a letter's ink (as the plaque's were measured)
+# The plaque goes up RAISE rows as it's drawn (the columns PLAQUE_COLUMNS, from row PLAQUE_ROW to the picture's end):
+# once New Game+ is unlocked the title's menu has a row more and starts higher, and "New Game" ran into the plaque's
+# lower half (a tester on 0.9.45: "Subtitle cuts in to the menu. Should have room to raise it slightly"). Over those
+# columns the logo is empty (a faint glow) from row 748 (under "THE IVALICE") to the plaque's top, 780: raised 28 it keeps a gap of 4.
+RAISE, PLAQUE_ROW, PLAQUE_COLUMNS = 28, 776, (660, 1230)
 
 
 # ---------------------------------------------------------------- unfiltered PNGs (no Pillow)
@@ -168,7 +173,21 @@ def draw_title(label: str, out: Path) -> None:
         raise ValueError(f"{BASE} is {width} x {height}, not {WIDTH} x {HEIGHT}")
     glyphs = json.loads(LAYOUT.read_text(encoding="utf-8"))["glyphs"]
     draw(pixels, width, label, read_png(GLYPHS), glyphs)
+    raise_plaque(pixels, width, height)
     write_png(out, width, height, pixels)
+
+
+def raise_plaque(pixels: bytearray, width: int, height: int) -> None:
+    """The plaque's rows (PLAQUE_ROW on, over PLAQUE_COLUMNS) moved up RAISE rows. The rows they leave take the
+    faint glow of the row above the plaque (alpha 4), as the logo has it all round."""
+    left, right = PLAQUE_COLUMNS
+    span = (right - left) * 4
+    glow = bytes(pixels[((PLAQUE_ROW - 1) * width + left) * 4:((PLAQUE_ROW - 1) * width + left) * 4 + span])
+    for y in range(PLAQUE_ROW - RAISE, height):
+        source = y + RAISE
+        at = (y * width + left) * 4
+        pixels[at:at + span] = (pixels[(source * width + left) * 4:(source * width + left) * 4 + span]
+                                if source < height else glow)
 
 
 # ---------------------------------------------------------------- making the pictures (Pillow)

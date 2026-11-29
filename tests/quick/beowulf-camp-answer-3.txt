@@ -1,0 +1,28 @@
+# Beowulf and Reis's camp by Lionel (ReMixed's 0x09C, the port's scenario 0x1D5), answered with its answer 3: Ramza is taken.
+# A tester on 0.9.45 (2026-11-28): the first answer played out and stopped on a black screen as the scene ended; the
+# second and third stopped while Reis walked off. Fixed by taking Reis's sprite moves off her walks, ReMixed's 0x10
+# marks off the three (the remaster took them for errands), and its CallFunction 6 before the world-map word out (it
+# waits forever inside a battle's event: the laptop's run, 2026-11-29, stood on it on every answer).
+# With the instructions traced (offsets 4 past the built event469.e's), the case waits for the choice (0x21A), checks
+# the answer's own branch ran (the answers type out slowly: 10 s after the menu opens its third answer is half out, and a
+# key while it types only shows the rest), and waits for the scene's world-map word (0xE05), with no press after it. Ramza's errand
+# byte (roster +0x11E) is 0 unless he's the one taken (2). The offsets move with event469's code: dump it after a build
+# that changes it. The shots: the 4-line answer box once its text is out, and what follows the scene.
+#   python -I tools/quick_test.py --restart-each tests/quick/beowulf-camp-answer-3.txt
+name Beowulf's camp, answer 3
+wait world depth=1 state=0 timeout=20
+send trace on
+scenario 0x1D5
+wait log "step 0x21A op 0x10" press=RETURN every=1.5 timeout=180
+wait seconds 20
+shot answers
+key DOWN wait=1
+key DOWN wait=1
+key RETURN wait=1
+wait log "step 0x238 op 0x10" timeout=20
+wait log "step 0xE05 op 0xCD" press=RETURN every=1.5 timeout=300
+show state
+send trace off
+expect peek +0x11A7E2E 02
+wait seconds 20
+shot after

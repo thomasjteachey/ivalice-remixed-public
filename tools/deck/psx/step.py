@@ -12,7 +12,8 @@ Buttons: CROSS SQUARE TRIANGLE CIRCLE START SELECT UP DOWN LEFT RIGHT L1 R1 L2 R
     shot NAME | save NAME    a screenshot (NAME.png) or a save state (NAME.state)
     peek ADDR LEN | poke ADDR HEX
                              RAM, by PS1 address (hex)
-    defeat                   the battle's deployed enemies: HP 0 and Dead, as the remaster harness's defeat does
+    defeat [id=HEX ...]      the battle's deployed enemies: HP 0 and Dead, as the remaster harness's defeat does; with
+                             id=, only the units of those battle ids (+0x161, the battle data's unit id), of any team
     scenario HEX             from the state wm: start ReMixed's scenario HEX (the cursor to Mandalia Plains, Circle, and
                              the scenario written into var 0x27 in place of Mandalia's 5); film what follows
     instrument | counters    count the world map's window callbacks (WLDCORE 0x8009E690, 57 types) through stubs at
@@ -54,11 +55,12 @@ for command in " ".join(sys.argv[2:]).split(";"):
         log(p[1], emu.peek(int(p[1], 16), int(p[2], 0)).hex(" "))
     elif op == "poke":
         emu.poke(int(p[1], 16), bytes.fromhex(p[2]))
-    elif op == "defeat":  # the deployed enemies: HP 0, Dead in both status sets (+0x58, +0x1BB)
+    elif op == "defeat":  # the deployed enemies (or those ids): HP 0, Dead in both status sets (+0x58, +0x1BB)
+        ids = {int(a[3:], 16) for a in p[1:] if a.startswith("id=")}
         for k in range(21):
             at = 0x801908CC + k * 0x1C0
             u = emu.peek(at, 0x1C0)
-            if u[1] != 0xFF and u[5] & 0x30 and u[0x2A] | u[0x2B]:
+            if u[1] != 0xFF and (u[0x161] in ids if ids else u[5] & 0x30) and u[0x2A] | u[0x2B]:
                 emu.poke(at + 0x28, bytes(2))
                 emu.poke(at + 0x58, bytes([u[0x58] | 0x20]))
                 emu.poke(at + 0x1BB, bytes([u[0x1BB] | 0x20]))

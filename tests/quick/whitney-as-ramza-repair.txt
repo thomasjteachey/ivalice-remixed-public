@@ -1,0 +1,20 @@
+# A save past side chapter 1-A with Whitney locked in Ramza's place (a tester on 0.9.45, New Game+: "Whitney is
+# stuck as the substitute Ramza (Locked in place)"). An earlier build's 1-A start put Whitney in roster slot 0, the
+# unit the remaster's formation calls Ramza and won't let go; 1-A's end swapped Ramza back with Agrias instead, and
+# the remaster's DismissUnit never looks at slot 0, so she stayed. The world map's repair (OldGuests.
+# RepairWhitneyAsRamza, once a second on the world map) dismisses her, her gear to the inventory, with Ramza back in
+# slot 0 first. The test save is made into that state: Ramza copied to slot 12, slot 0 made Whitney (a generic woman
+# named 0x6C), the story at chapter 2 (var 0x6E 0x10) with 1-A's flag clear. Then a few seconds on the world map:
+# Ramza (name id 1) alone in slot 0, no Whitney. Run with
+#   python -I tools/quick_test.py --restart --stop tests/quick/whitney-as-ramza-repair.txt
+name Whitney locked in Ramza's place after 1-A is put right
+wait world depth=1 state=0 timeout=30
+copy roster 0 12
+copy roster 1 0 sprites=0x81 job=0x4C name_id=0x6C
+setvar 0x2EC 0
+setvar 0x6E 0x10
+show roster
+wait log "Whitney, left in the party after 1-A by an earlier build, dismissed from roster slot 12; Ramza back in slot 0 from slot 12" timeout=30
+show roster
+expect roster name_id=0x6C count=0
+expect roster name_id=1 slot=0 count=1

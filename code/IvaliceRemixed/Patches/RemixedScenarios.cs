@@ -335,7 +335,7 @@ internal static unsafe class RemixedScenarios
     /// pressed word before a mod hook can observe it, so Dispatch uses this non-consuming edge as a fallback.</summary>
     internal static uint NewlyHeldButtons => _heldNow == null || _heldBefore == null ? 0 : *_heldNow & ~*_heldBefore;
 
-    public static void Install(Game game, JsonElement sideChapterObjectives)
+    public static void Install(Game game, JsonElement sideChapterObjectives, JsonElement battleObjectives = default)
     {
         var image = game.Image;
         _log = game.Log;
@@ -386,6 +386,9 @@ internal static unsafe class RemixedScenarios
         _check = (delegate* unmanaged<int, int, int, int, int, long>)CheckAt;
         _recordLengths = (sbyte*)(image.ImageStart + *(int*)(WalkAt + 0xA3));
         _battleUnits = game.TurnCode.Units;
+        OutMask = (byte*)GameImage.Rip(image.FindUnique(OutMaskPattern) + 0x15, 3, 7);
+        Objective = (int*)GameImage.Rip(image.FindUnique(ObjectivePattern) + 7, 2, 6);
+        EventReload = (short*)GameImage.Rip(image.FindUnique(EventReloadPattern) + 0x17, 3, 7);
         SetupAt = image.FindUnique(SetupPattern);
         RumorShownAt = image.FindUnique(RumorShownPattern);
         BarListEventAt = image.FindUnique(BarListEventPattern) - 0x30;
@@ -411,6 +414,9 @@ internal static unsafe class RemixedScenarios
             return;
         }
         LoadSideChapterCaptions(sideChapterObjectives);
+        if (battleObjectives.ValueKind == JsonValueKind.Object)
+            foreach (var entry in battleObjectives.EnumerateObject())
+                Objectives[int.Parse(entry.Name, System.Globalization.CultureInfo.InvariantCulture)] = entry.Value.GetInt32();
         var captionLookup = SideChapterCaptions.Count > 0 ? game.Image.FindUnique(WorldCaptionPattern) : 0;
         var presets = Path.Combine(folder, PresetsFileName);
         _presets = File.Exists(presets) ? File.ReadAllBytes(presets) : null;
@@ -492,14 +498,58 @@ internal static unsafe class RemixedScenarios
         SideChapterCaptions.TryGetValue(progress, out var caption) ? caption.AsSpan(0, caption.Length - 1) :
         "Continue Chapter 1-A."u8;
 
+    /// <summary>The objective the remaster's pause menu shows (a row of BattleObjective), which it sets only as a battle's
+    /// opening shows its conditions (DisplayConditions, 0x78: the handler 0x2CA3AC, from its mode less 8) and never
+    /// resets. ReMixed's battles mostly show none, so they kept the last battle's ("Protect Cloud!" in the Shrine
+    /// Knights' first round, a tester, 2026-11-28): their own, by the mod's scenario, from the build
+    /// (SCENARIO_OBJECTIVES), go in as each is set up (<see cref="SetObjective"/>), and an opening that shows its
+    /// conditions still sets its own after.</summary>
+    internal static readonly Dictionary<int, int> Objectives = [];
+    internal static int* Objective;
+    /// <summary>In the handler: mov rax, [the UI]; mov [the objective], edi; mov rcx, [rax+0x10]; mov rax, [rcx+0x50];
+    /// mov rbx, [rax+0x40]; test rbx, rbx; je; mov rbx, [rbx+0x528] (the menu's TextObjectiveDetail).</summary>
+    internal const string ObjectivePattern =
+        "48 8B 05 ?? ?? ?? ?? 89 3D ?? ?? ?? ?? 48 8B 48 10 48 8B 41 50 48 8B 58 40 48 85 DB 74 2F 48 8B 9B 28 05 00 00";
+
+    /// <summary>The scenario's own objective (<see cref="Objectives"/>) if it's one of ReMixed's battles. True if set.</summary>
+    internal static bool SetObjective(int scenario)
+    {
+        if (Objective == null || !Objectives.TryGetValue(scenario, out var objective))
+            return false;
+        if (*Objective != objective)
+            _log?.Info($"remixed scenarios: scenario 0x{scenario:X}'s objective is row {objective} (it was {*Objective})");
+        *Objective = objective;
+        return true;
+    }
+
+    /// <summary>The game's mark of an event reloading its battle (a word at 0xD408F4): the instruction 0x82, alone
+    /// (0x2357C4) or between AddUnitStart and AddUnitEnd (0x235D38), sets it to 2 and runs the scenario setup again for
+    /// the battle going on, which the setup itself tells by it. The Shrine Knights' first three rounds end so (their
+    /// units cleared for the next round's), and the Argath campaign's 0x007 and 0x008 and ReMixed's 0x06E use it too.
+    /// Taken for a battle resumed from a save, that setup put the first round's conditions back over the second's,
+    /// which the round's event had just loaded, so the second round never came (a tester, 2026-11-28; seen in the
+    /// hidden game: "a battle resumed from a save is scenario 0x1F5 again, with its conditions 0xB0").</summary>
+    internal static short* EventReload;
+    internal const short EventReloading = 2;
+    /// <summary>0x2357C4: sub rsp, 0x28; mov ecx, 0x1FC; call (the variable getter); test eax, eax; jne; mov eax, 2;
+    /// mov [the mark], ax.</summary>
+    internal const string EventReloadPattern = "48 83 EC 28 B9 FC 01 00 00 E8 ?? ?? ?? ?? 85 C0 75 28 B8 02 00 00 00 66 89 05";
+
     /// <summary>The setup, then for one of ReMixed's scenarios its preset in place of the conditions it loaded. A battle
     /// played after a scene gets its record set for the run first (<see cref="PrepareMenuBattle"/>).</summary>
     [UnmanagedCallersOnly]
     private static long Setup()
     {
-        ResetVictoryObservation();
+        // An event's reload of its battle (EventReload): the same battle goes on, so it isn't a new one or one resumed
+        // from a save, and the conditions loaded keep (the setup puts its NXD row's in their place).
+        var reload = EventReload != null && *EventReload == EventReloading;
+        var kept = reload ? LoadedPreset(_markedPreset) : -1;
+        if (!reload)
+        {
+            ResetVictoryObservation();
+            _battleMarkPending = true;
+        }
         _lookupsAliased = 0;
-        _battleMarkPending = true;
         _revealPending = false;
         try
         {
@@ -522,6 +572,17 @@ internal static unsafe class RemixedScenarios
         try
         {
             var scenario = Nemesis.GetVariable(0x27);
+            if (reload)
+            {
+                if (Presets.TryGetValue(scenario, out var own))
+                {
+                    LoadPreset(kept >= 0 ? kept : own, scenario);
+                    _log.Info($"remixed scenarios: an event reloads scenario 0x{scenario:X}'s battle; its conditions "
+                              + $"0x{(kept >= 0 ? kept : own):X} stay");
+                }
+                return result;
+            }
+            SetObjective(scenario);
             // The named hand-off (the Argath campaign's, from the opening): taken for Ramza named one of its names, as
             // in ReMixed, or with the Argath campaign setting on, as the remaster's enhanced game won't rename Ramza. The
             // setting is the mod's, not a save's: read from the settings, again if Config.json changed with the game open.
@@ -1486,6 +1547,10 @@ internal static unsafe class RemixedScenarios
             // ReMixed's plain-victory condition is "no live enemy unit remains". The remaster's checker misses the
             // first Brave Story round's event-made Death Knights/monsters, so that round never advances and eventually
             // lets an actor target a unit with no sprite. Check the battle array directly, including all 21 slots.
+            // A unit is out as ReMixed's test (0x80183374 through 0x8005E1B0's first row) and the remaster's
+            // (0x30FC00 through 0x278FA8) have it: a status the status table marks so (<see cref="OutOfBattle"/>), not
+            // Dead, Crystal and Treasure alone. With those three a petrified, vampire (Blood Suck) or invited enemy
+            // held the round open for good (the Shrine Knights' first round, a tester, 2026-11-28).
             case 0x16:
                 var sawEnemy = false;
                 for (var k = 0; k < Battle.UnitCount; k++)
@@ -1494,8 +1559,7 @@ internal static unsafe class RemixedScenarios
                     if (unit[1] == 0xFF || (unit[UnitBaseTeam] & 0x30) == 0)
                         continue;
                     sawEnemy = true;
-                    var defeated = (unit[UnitStatuses] & 0x60) != 0 || (unit[UnitStatuses + 1] & 0x01) != 0;
-                    if (!defeated)
+                    if (!OutOfBattle(unit))
                     {
                         _victorySawEnemy = true;
                         return 0;
@@ -1511,6 +1575,27 @@ internal static unsafe class RemixedScenarios
     /// <summary>A battle unit's current statuses (the PS1's +0x58), its tile (+0x4F x, +0x50 y, +0x51's top bit the level;
     /// the PS1's +0x47) and its base team byte (+0x1EE, the PS1's +0x1BA).</summary>
     private const int UnitStatuses = 0x61, UnitX = 0x4F, UnitY = 0x50, UnitBaseTeam = 0x1EE, UnitHp = 0x30;
+
+    /// <summary>The statuses that put a unit out of the battle (5 bytes, as +0x61-0x65): the remaster's first row of
+    /// status masks (0x1411A6A70, made from the status table's flags as a battle loads: 0x274DB0), found through its
+    /// test 0x278FA8 (<see cref="OutMaskPattern"/>); null offline.</summary>
+    internal static byte* OutMask;
+    /// <summary>The status test 0x278FA8 (unit, row): movsxd rax, edx; lea r8, [rcx+0x61]; mov rdx, -0x61; lea r9,
+    /// [rax+rax*4]; sub r9, rcx; lea rax, [the masks].</summary>
+    internal const string OutMaskPattern = "48 63 C2 4C 8D 41 61 48 C7 C2 9F FF FF FF 4C 8D 0C 80 4C 2B C9 48 8D 05";
+    /// <summary>The vanilla table's marks (the remaster's own, read 2026-11-28: Crystal, Dead, Petrify, Invite, Blood
+    /// Suck, Treasure), for the offline check and a mask not made yet.</summary>
+    internal static ReadOnlySpan<byte> VanillaOutMask => [0x60, 0xC5, 0x00, 0x00, 0x00];
+
+    /// <summary>A unit out of the battle by its statuses (+0x61-0x65), as the game's own victory test counts it.</summary>
+    internal static bool OutOfBattle(byte* unit)
+    {
+        var made = OutMask != null && (OutMask[0] | OutMask[1] | OutMask[2] | OutMask[3] | OutMask[4]) != 0;
+        for (var k = 0; k < 5; k++)
+            if ((unit[UnitStatuses + k] & (made ? OutMask[k] : VanillaOutMask[k])) != 0)
+                return true;
+        return false;
+    }
 
     /// <summary>A unit whose body is a crystal (+0x61 &amp; 0x40) or a treasure chest (+0x62 &amp; 1).</summary>
     internal static bool BodyGone(byte* unit) => (unit[UnitStatuses] & 0x40) != 0 || (unit[UnitStatuses + 1] & 0x01) != 0;

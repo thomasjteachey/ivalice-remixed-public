@@ -1851,6 +1851,15 @@ CLOSE_BOX = 0xFFFF
 # the same way. Menus and the boxes other than the two speech boxes (1 and 2) stay whole.
 PAGE_CHARS = 170
 SPEECH_BOXES = (1, 2)
+# The box kinds whose long lines page (a kind's low two bits are its box, 0-3): every kind vanilla's events use, menus'
+# 4 aside (a list of answers stays whole). Until 2026-11-28 only the two speech boxes' kinds (1 and 2) paged, and a long
+# line in any other box kept only its first page: 26 lines, among them 1-A's troupe leader (0x116, made portraitless
+# here, kind 9: EVENT_CODE_PATCHES), whose "What care is it of yours, anyway? The beast is not worth the grief." never
+# went on to its next 137 characters (a tester, 2026-11-28: "this text box appears to cut off"), the in-battle lines
+# (0x70, kind 0), the thought bubbles (kind 5) and narration (box 3). The build lists any line still left so
+# (UNSHOWN_PAGES) and stops.
+PAGED_KINDS = (0, 1, 2, 3, 5, 9, 10, 11)
+UNSHOWN_PAGES: list[tuple[int, int]] = []  # (box style, message): a long line whose later pages no box shows
 SENTENCE_END = re.compile("[.!?…]['\")’”]*\\s+")
 
 
@@ -2101,15 +2110,17 @@ def fitted_boxes(code: bytes, lengths: bytes, sizes: dict[int, int],
         return bytes([0x51, kind]) + CLOSE_BOX.to_bytes(2, "little") + bytes(2)
 
     def pageable(opener: bytes) -> bool:
-        style = opener[2]
-        return style & 0x0F in SPEECH_BOXES or style & 0xF0 == NOTICE_STYLE_PLACE
+        return opener[2] & 0x0F in PAGED_KINDS or opener[2] & 0xF0 == NOTICE_STYLE_PLACE
 
     def box(opener: bytes, message: int, portrait: int) -> bytes:
-        """The box closed, and its MESSAGE again with another message (and portrait row)."""
+        """The box closed, and its MESSAGE again with another message (and portrait row). A kind's box is its low two
+        bits; box 0 (the in-battle lines' 0x70) has no ChangeDialog to close it: its next MESSAGE takes its place, as
+        ReMixed's own lines there follow one another."""
         again = bytearray(opener)
         again[3:5] = message.to_bytes(2, "little")
         again[7] = portrait
-        return bytes([0x51, opener[2] & 0x0F]) + CLOSE_BOX.to_bytes(2, "little") + bytes(2) + bytes(again)
+        number = opener[2] & 0x03
+        return (close(number) if number else b"") + bytes(again)
 
     def later_pages(kind: int, message: int, portrait: int) -> None:
         nonlocal paged
@@ -2148,7 +2159,7 @@ def fitted_boxes(code: bytes, lengths: bytes, sizes: dict[int, int],
             if message in leads and not pending and pageable(ins):  # the lead in the box, then the answers
                 lead = bytearray(ins)
                 lead[3:5] = leads[message].to_bytes(2, "little")
-                out += bytes(lead) + WAIT_FOR_MESSAGES + close(kind)
+                out += bytes(lead) + WAIT_FOR_MESSAGES + (close(kind & 0x03) if kind & 0x03 else b"")
                 paged += 1
             out += b"".join(pending) + ins
             pending = []
@@ -2158,6 +2169,8 @@ def fitted_boxes(code: bytes, lengths: bytes, sizes: dict[int, int],
                 active_speech = kind
             if message is not None and pageable(ins):
                 later_pages(kind, message, ins[7])
+            elif message is not None and pages.get(message):
+                UNSHOWN_PAGES.append((ins[2], message))
             continue
         if op == 0x51 and len(ins) == 6 and u16(ins, 2) == CLOSE_BOX:
             out += b"".join(pending) + ins
@@ -2330,13 +2343,86 @@ def audit_event_messages(code: bytes, ps1_lengths: bytes, first: int | None,
 shadow_messages = eiu_events.shadow_messages
 
 
+# Runs of ReMixed's event code that are its own slips, each found once and replaced by bytes of the same length (so no
+# offset moves), where EVENT_CODE_PATCHES (an instruction wherever it is) can't tell its place from another.
+# The Shrine Knights' first round (0x0B1): its opening and its end both set var 0x71 to 2 (+2 for the PSP script) and
+# write it into their MESSAGEs as the message to show, so Isilud's box at the start (unit 0x89, MESSAGE 1) showed
+# message 4, Wiegraf's line for the round's end: "Knight Templar Wiegraf" beside Isilud's portrait (a tester,
+# 2026-11-28), and Isilud's own line (3) never showed. The opening's is 1 (+2), the number its MESSAGE has.
+EVENT_CODE_RUNS: dict[int, list[tuple[bytes, bytes]]] = {
+    0x0B1: [(bytes.fromhex("ae 71 00 02 00 af 00 00 b2 00 01 b0 71 00 02 00 04 e6 42 71 10 10 70 01 00 89"),
+             bytes.fromhex("ae 71 00 01 00 af 00 00 b2 00 01 b0 71 00 02 00 04 e6 42 71 10 10 70 01 00 89"))],
+}
+
+
+# The objective the remaster's pause menu shows in a battle (BattleObjective's row, nxd/battleobjective.en.nxd): the
+# remaster sets it only as a battle's opening shows its conditions (DisplayConditions, 0x78 mode: 8 + the row; the
+# handler 0x2CA3AC keeps it at 0xD3AD54), and nothing resets it. ReMixed's missions (but the rounds after the first)
+# and its random battles' setup (0x191) show none, so a battle of theirs kept the last battle's: "Protect Cloud!" in the
+# Shrine Knights' first round (a tester, 2026-11-28). The code mod sets each of ReMixed's battles' own as its scenario
+# is set up ("scenario-objectives"): the row its code shows, else "Defeat all enemies!" (row 0) where a set of its
+# conditions wants ReMixed's plain victory (type 0x16), as random battles do, else a row with no text (28) rather than
+# a wrong one.
+SCENARIO_OBJECTIVES: dict[int, int] = {0x191: 0}  # the mod's scenario -> its objective row
+ALL_ENEMIES_OBJECTIVE, NO_OBJECTIVE = 0, 28
+DISPLAY_CONDITIONS, CONDITIONS_OBJECTIVE_BASE = 0x78, 8
+PLAIN_VICTORY = 0x16  # the condition "no enemy is left in the battle"
+# The halfwords after each condition type in ReMixed's records (BATTLE.BIN 0x801696BC; RemixedScenarios.RemixedRecordLengths).
+REMIXED_RECORD_LENGTHS = (0, 2, 2, 2, 1, 2, 2, 2, 2, 2, 2, 1, 1, 1, 2, 2, 3, 3, 2, 2, 2, 2, 0, 0, 4, 2, 8, 1, 2, 0, 0, 0, 0,
+                          7, 7, 3, 3, 4, 2, 2)
+
+
+def scenario_objective(code: bytes, lengths: bytes, preset: bytes) -> int:
+    """A ReMixed battle's objective row (SCENARIO_OBJECTIVES): the first its code shows, else by its preset."""
+    at = 0
+    while at < len(code):
+        if code[at] == DISPLAY_CONDITIONS and at + 1 < len(code) and code[at + 1] >= CONDITIONS_OBJECTIVE_BASE:
+            return code[at + 1] - CONDITIONS_OBJECTIVE_BASE
+        at += 1 + lengths[code[at]]
+    words = [u16(preset, REMIXED_PRESET_OFFSETS + 2 * k)
+             for k in range((REMIXED_PRESET_BYTES - REMIXED_PRESET_OFFSETS) // 2)]
+    for start, end, _ in remixed_preset_targets(preset):
+        at = start
+        while at < end - 2 and words[at] < len(REMIXED_RECORD_LENGTHS):  # its records before the 0x19
+            if words[at] == PLAIN_VICTORY:
+                return ALL_ENEMIES_OBJECTIVE
+            at += 1 + REMIXED_RECORD_LENGTHS[words[at]]
+    return NO_OBJECTIVE
+
+
+def mismatched_speakers(code: bytes, lengths: bytes, messages: list[bytes], sprite_sets: dict[int, int]) -> list[str]:
+    """Each named line (its speaker's name in its text) that the event's MESSAGEs show by units of more than one sprite
+    set of its battle entry (sprite_sets: battle id -> sprite set), as words for an error. A line ReMixed's code shows
+    by the wrong unit draws one character's name beside another's portrait (EVENT_CODE_RUNS: 0x0B1). Units outside the
+    entry (the party, a later round's) aren't judged; units of one sprite set can share a line (0x0A8's two
+    chocobos)."""
+    shown: list[tuple[int, int | None]] = []
+    message_numbers(code, lengths, shown)
+    by_line: dict[int, set[int]] = {}
+    for at, n in shown:
+        if code[at] == 0x10 and n and n <= len(messages) and code[at + 5] in sprite_sets:
+            by_line.setdefault(n, set()).add(code[at + 5])
+    out = []
+    for n, units in sorted(by_line.items()):
+        speaker = remixed_line(messages[n - 1])[0]
+        if speaker and len({sprite_sets[u] for u in units}) > 1:
+            out.append(f"message {n} ({speaker}) by units " + ", ".join(f"0x{u:X}" for u in sorted(units)))
+    return out
+
+
 def remixed_event_code(test_evt: bytes, battle_new: bytes, number: int) -> bytes:
     """ReMixed's event code from TEST.EVT (eiu_events.event_code, with ReMixed's instruction lengths): up to its text,
-    or with no text up to its first END (0xDB)."""
+    or with no text up to its first END (0xDB); with its slips put right (EVENT_CODE_RUNS)."""
     try:
-        return eiu_events.event_code(test_evt, number, eiu_events.read_lengths(battle_new))
+        code = eiu_events.event_code(test_evt, number, eiu_events.read_lengths(battle_new))
     except ValueError:
         sys.exit(f"ReMixed's event 0x{number:X} has no END")
+    for was, now in EVENT_CODE_RUNS.get(number, []):
+        if len(was) != len(now) or code.count(was) != 1:
+            sys.exit(f"ReMixed's event 0x{number:X} has {code.count(was)} of an EVENT_CODE_RUNS run, not one, or its "
+                     f"replacement changes its length")
+        code = code.replace(was, now)
+    return code
 
 
 def route_event_graphics(code: bytes, lengths: bytes) -> tuple[bytes, int]:
@@ -2732,10 +2818,26 @@ REMASTER_HAND_OFFS |= {0x92: 0x1D7}
 REMASTER_HAND_OFFS |= {0x74: 0x1C8}
 # A scene can leave the next event in var 0x55 (ZERO, ADD) for the world map to run as it comes back: vanilla's do it
 # with 0x43 06 (0x1C2 leaves 0x1C3), the remaster's with its own 0xE9 and the scene's text key, ReMixed's with 0x43 06
-# (its world code reads var 0x55 directly, WORLD 0x80068590). A scene of ReMixed's that queues one of the mod's
-# scenarios hands on to it directly instead (location_scenario_code), as the Algus campaign's do, and leaves var 0x55
-# at 0, so nothing of the remaster's runs from ReMixed's number there.
+# (its world code reads var 0x55 directly, WORLD 0x80068590, and opens the "save?" prompt first, 0x8012F0F8(2)).
+# ReMixed's battles queue the next the same way: event 8's default case sets var 0x55 to var 0x3C and goes to the world
+# map (0x43 06). So on the PS1 a run of battles stops on the world map between each, with the prompt, and the
+# remaster's own runs do the same (its 470, the first colliery battle's end, leaves 471 in var 0x55). The port keeps
+# that (location_scenario_code): a scene's queue gets the mod's number, and a battle that goes back to the world map
+# with var 0x3C naming the next goes back to the world map with var 0x55 naming it (world_queue). They handed on
+# directly before 0.9.46, which left no chance to save between Gollund's first and second colliery battles (a tester,
+# 2026-11-28), nor in Beowulf's Lionel arc or the Algus campaign's chapter-1 battles.
 WORLD_QUEUE_VAR = 0x55
+
+
+def world_queue(scenario: int) -> bytes:
+    """ZERO var 0x55, then ADD the scenario to it in steps of at most 200, as the remaster's 470 writes 471."""
+    var = WORLD_QUEUE_VAR.to_bytes(2, "little")
+    out = bytes([0xBE]) + var
+    while scenario:
+        step = min(scenario, 200)
+        out += bytes([0xB0]) + var + step.to_bytes(2, "little")
+        scenario -= step
+    return out
 # The remaster's end of chapter 1 (0x05A, the explosion at Ziekden) hands on to the mod's 0x0EC (ReMixed's offer of
 # 1-A, in a menu; its start) rather than to 0x074 (RemixedScenarios reads it from the file).
 CHAPTER_1_END = 0x5A
@@ -2771,6 +2873,29 @@ SCRIPT_VERSION = (bytes([0xAF, 0x00, 0x00, 0xB2, 0x00]), bytes([0xAE, 0x00, 0x00
 SCRIPT_VERSION_SET = (1, 0x1FD, 1, 1, 0xB2)  # such a set's words before the flag's value (then 0x19, the event)
 # Separate PSP and PSX scripts with matching dialogue numbers.
 SCRIPT_COUNTERPARTS = {0x111: 0xEC, 0x113: 0xF1}
+# 1-A's roster with a party that has 1-A's Agrias already (New Game+; code SideChapterRoster). ReMixed's start makes a
+# roster's Agrias (sprite set and name 0x1E) its young Agrias, job 0x22 (and her byte +7, a skillset, 0x28 to 5);
+# the remaster's job 0x22 is Mustadio's Engineer, and 1-A's Agrias is the remaster's Holy Knight in the port
+# (REMIXED_SPRITE_SETS), so she stays as she is: the two tests (SET var 0, 0x1E and SET var 0, 0x28, then EQ) compare
+# with 0x100, which no job or skillset is. Its start then takes 1-A's mark off its four by looking them up, Agrias as
+# sprite set 0x22 (its young Agrias's): in the remaster that's Mustadio, whom a New Game+ party has, and who came out of
+# the lockout so; she's looked up as 0x1E, the remaster's Agrias (ROSTER_ADDRESS 0x22 is the start's only one).
+SIDE_CHAPTER_A_ROSTER_PATCHES = [(bytes([0xAE, 0x00, 0x00, 0x1E, 0x00]), bytes([0xAE, 0x00, 0x00, 0x00, 0x01])),
+                                 (bytes([0xAE, 0x00, 0x00, 0x28, 0x00]), bytes([0xAE, 0x00, 0x00, 0x00, 0x01])),
+                                 (bytes([0xC3, 0x22, 0x00]), bytes([0xC3, 0x1E, 0x00]))]
+# ReMixed's start and end step a PS1 address over its 20 roster slots, marking each unit away (+0xD0 |= 8) and taking
+# the mark off again (&= 1); the remaster's slots past them (a big party's, its guests 50-53) have no such address. After
+# each loop the event calls a routine of the mod's (NATIVE_CALL 0xC9 and 0xCA, SideChapterRoster.Aside and .Back), which
+# does the same for those slots, and at the start moves a roster's Agrias into Ramza's slot 0, empty once he's set
+# aside, as ReMixed's replay of the chapter swaps her there (a tester on 0.9.45, with a New Game+ party: later recruits
+# not locked out; the old Agrias locked out and Whitney in slot 0, the unit the remaster's formation calls Ramza).
+SIDE_CHAPTER_A_ASIDE = (bytes.fromhex("b0 18 00 00 01 0d 03 04 04"), bytes.fromhex("cf c9 00 00 00"))
+SIDE_CHAPTER_A_BACK = (bytes.fromhex("b0 01 00 00 01 0d 20 04 04"), bytes.fromhex("cf ca 00 00 00"))
+# Before any of that the start declines the chapter outright, with no question, unless the PS1's guest slots 18 and 19
+# are empty (19 is where Ramza goes aside); in the remaster they're party slots, so a party of 20 or more never had
+# the offer. As the check begins (in the replay test's ELSE: SET_VAR var 0, flag 0x1FC; IF; ELSE) a routine of the
+# mod's (0xCB, SideChapterRoster.MakeRoom) moves those two units to free party slots past 20.
+SIDE_CHAPTER_A_ROOM = (bytes.fromhex("af 00 00 fc 01 01 03"), bytes.fromhex("cf cb 00 00 00"))
 EVENT_CODE_PATCHES: dict[int, list[tuple[bytes, bytes]]] = {
     # The Shrine Knights' last round: its reinforcement scene brings 0x85-0x87 in, the camera on each in turn (0x1F, the
     # unit and the one to face), and the third names 0x8B, a unit the round hasn't (its first two: 0x85 on 0x85, 0x86 on
@@ -2792,7 +2917,8 @@ EVENT_CODE_PATCHES: dict[int, list[tuple[bytes, bytes]]] = {
            # A direct remaster scenario chain is mode 0x81. ReMixed's PSP copy used 0x82 here; the remaster accepted
            # its state writes but stopped at END on a black screen instead of loading 0x0ED. Its world-map start
            # remains as an existing-save fallback.
-           (bytes([0xCD, 0x80, 0x00, 0x00]), bytes([0xCD, 0x81, 0xED, 0x00]))],
+           (bytes([0xCD, 0x80, 0x00, 0x00]), bytes([0xCD, 0x81, 0xED, 0x00])),
+           *SIDE_CHAPTER_A_ROSTER_PATCHES],
     # 0x0ED makes Bryn and Lorne join, then writes their final jobs into the live units. Its man's Bard is job 0x38
     # on the PS1; the entry-data conversion cannot see this later event write, and 0x38 is a Lucavi job whose command
     # appears as Mystic Arts in the remaster. Use its Bard job (0x5B), as REMIXED_UNIT_JOBS does for entry data.
@@ -3173,18 +3299,19 @@ for _event in NOTICE_MESSAGES:
     EVENT_BOXES.setdefault(_event, {}).update({NOTICE_STYLE_PLACE | box:
                                                (NOTICE_BOX_PLACE | box, 0, 440, 1)
                                                for box in SPEECH_BOXES + (3,)})
-# Instructions the port adds to ReMixed's events, by event: (an instruction, what goes after it). The remaster's
-# display state 8 is its event save prompt. Put it immediately before the 1-A / chapter-2 question so the player can
-# preserve the completed chapter-1 state before choosing a route; state 0 closes the display cleanly before the menu.
-# Declining 0x0EC's
+# Instructions the port adds to ReMixed's events, by event: (an instruction, what goes after it). 0.9.8 to 0.9.46 put the
+# remaster's display state 8 before the 1-A / chapter-2 question (78 08 ... 78 00), taken for its save prompt; it is
+# its battle's objective banner ("Objective: Defeat all enemies!" over Cid alone in the scene; a tester on 0.9.45, and
+# seen in the laptop's game, 2026-11-29). ReMixed shows neither there, so it's gone. Declining 0x0EC's
 # offer happens after its scene has faded in now, and its end then stayed on the scene (seen on the PC), so the decline
 # (its LABEL 04) fades out first as the chapter's own opening does at its end: RemoveDarkScreen (0x77), its fade (0x3E
 # 02 ... 80) and a wait (0xF1 0x80).
 EVENT_CODE_INSERTS: dict[int, list[tuple[bytes, bytes]]] = {
-    0xEC: [(bytes([0xAF, 0x00, 0x00, 0xFC, 0x01]),
-            bytes.fromhex("78 08 3c e5 38 00 78 00 3c e5 38 00")),
+    0xEC: [SIDE_CHAPTER_A_ROOM,
            (bytes([0x0E, 0x04]), bytes([0x77, 0x3E, 0x02, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0x80, 0x00,
-                                        0xF1, 0x80, 0x00]))],
+                                        0xF1, 0x80, 0x00])),
+           SIDE_CHAPTER_A_ASIDE],
+    0x11A: [SIDE_CHAPTER_A_BACK],
     # The Algus campaign's way out (0x102, Algus giving up: on to the remaster's end of chapter 1, REMASTER_HAND_OFFS)
     # clears its flag: the remaster's world starts wait for flag 0xAF to be 0 (write_world_starts).
     0x102: [(bytes([0xCD, 0x81, 0x5A, 0x00]), bytes([0xAE, 0xAF, 0x00, 0x00, 0x00]))],
@@ -3276,6 +3403,14 @@ ALGUS_HIGH_MARKS = {0xFD: (bytes([0xAE, 0x18, 0x00, 0x10, 0x00]), bytes([0xAE, 0
                     0xFE: (bytes([0xAE, 0x01, 0x00, 0xE0, 0x00]), bytes([0xAE, 0x01, 0x00, 0x00, 0x00]))}
 for _event, _mark in ALGUS_HIGH_MARKS.items():
     EVENT_CODE_PATCHES.setdefault(_event, []).append(_mark)
+# Beowulf's arc (BEOWULF_QUEST) does the same: its camp by Lionel (0x09C) marks Ramza, Reis and Beowulf with 0x10 as it
+# starts, and at its end the one Aliste takes with 2 (& 2 is what 0x09D and 0x09E read back to know who; 0x0A0 clears
+# all three). With 0x10 the remaster took all three for away on an errand: none was listed for the gate's battle (0x09D),
+# whose formation wants roster slot 0's unit, and the scene ended on a black screen (a tester on 0.9.45, 2026-11-28, on
+# the answer where Reis is taken). Nothing reads the 0x10 back, so it's 0; the 2 stays (the one taken sits the battles
+# out, as in ReMixed). HIGH_ROSTER_MARKS checks every shipped event for such a mark.
+BEOWULF_CAMP_MARK = (bytes([0xAE, 0x01, 0x00, 0x10, 0x00]), bytes([0xBE, 0x01, 0x00]))  # SET var 1, 0x10 -> ZERO var 1
+EVENT_CODE_PATCHES.setdefault(0x9C, []).append(BEOWULF_CAMP_MARK)
 # 1-A's end (0x11A) makes its Agrias chapter 2's guest Agrias: it moves her (ReMixed's roster swap) into the PS1's
 # roster slot 18 (0x80059174, +1 = 0x12), its third guest slot (the PS1 keeps its guests in 16-19; 1-A's Valmafra and
 # Elias are in the first two), so its chapter 2 finds her there and makes no Agrias of its own (0x01B). The remaster's
@@ -4128,11 +4263,14 @@ def mission_unlock_reads(code: bytes, lengths: bytes) -> list[tuple[bytes, bytes
 # Lines of ReMixed's that the mod words its own way, by ReMixed's event: (part of the line as converted, the mod's). Biggs
 # and Wedge's bartender (0x0A4, which unlocks the first mission) sends the player to Bonus Content in the Brave Story;
 # the mod posts the missions in the taverns.
+# A slip in ReMixed's own text, put right: Grogh Heights' second scene in the PSP script (0x113, Agrias's knight on
+# the Lionsguard) has "the title title of Lionsguard", over a line break (a tester on 0.9.45).
 LINE_CHANGES = {0xA4: {"Check out \"Bonus Content\" in the Brave Story if you're thinking about giving them a try!":
                        "Look over the Missions in any tavern if you're thinking about giving them a try!",
                        "New Bonus Content unlocked! Check it out in the Brave Story.":
                        "Rendezvous missions are now posted under Missions in taverns."},
-                WHEEL: {"Start: Cash In": "Triangle: Cash In"}}
+                WHEEL: {"Start: Cash In": "Triangle: Cash In"},
+                0x113: {"to falsely claim the title title of Lionsguard": "to falsely claim the title of Lionsguard"}}
 # Lines that only size a box, by event and message number: the tavern's picker opens its card's box with message 0x25
 # ("1234567890123456789012345", its message written in as it runs), and the remaster sizes a box by the line its
 # MESSAGE names: as a card of three lines, so the box is one of three lines too.
@@ -4498,11 +4636,15 @@ MIDSCENE_JOIN_SCREENS = {0x008: 1, 0x040: 2, 0x06E: 3, 0x07B: 1, 0x099: 1,
                          0x0A3: 1, 0x0EB: 1, 0x107: 1, 0x11B: 1}
 
 # ReMixed's 1-A rescue names Agrias while she is off the field, so a unit portrait resolves to none. Its EVTFACE
-# set 0 portrait 7 is her own ReMixed face. Gareth's dream scene names portrait 6 of set 1 (Orlandeau) for the knight,
-# but ReMixed drew Gareth in portrait 8. The remaster face-set table is remapped to those source pictures by
-# RemixedFaces.RemasterEventFaces, and the build ships their textures (EVENT_FACE_ART).
+# set 0 portrait 7 is her own ReMixed face. In Gareth's dream (0x0F9) ReMixed redrew set 1 portrait 6 as Gareth (fair
+# hair, white shirt; set 1 portrait 8 is another man, brown-haired, in armour), and his lines after the first load set
+# 1 and name portrait 6, which the remaster shows as ReMixed's (RemixedFaces.RemasterEventFaces), so they stay. His
+# first ("Caught you!") names portrait 9 with no set loaded: the PS1 shows Gareth there too, but the remaster takes
+# only 1-8 and drew the man in armour (a tester's frame, 2026-11-29). It becomes set 1's portrait 6. (Until then the
+# build sent his portrait 6 lines to 8, after a misreading of 6 as Orlandeau's.) The build ships the four redrawn
+# portraits' textures (EVENT_FACE_ART).
 # event -> (speaker battle id, old portrait, new portrait, set to load before the message, exact message count).
-SCENE_PORTRAIT_FIXES = {0x112: (0x22, 0, 7, 0, 5), 0x0F9: (0x0B, 6, 8, None, 15)}
+SCENE_PORTRAIT_FIXES = {0x112: (0x22, 0, 7, 0, 5), 0x0F9: (0x0B, 9, 6, 1, 1)}
 
 
 def fix_scene_portraits(code: bytes, lengths: bytes, event: int) -> bytes:
@@ -4792,7 +4934,9 @@ def location_scenario_code(code: bytes, lengths: bytes, unsafe: set[int], empty:
     empty one, AFTER_BATTLE_FLAG is set to 0 rather than 1 after it, and the map-settings word that would have handed
     on to event 8 (0xCD 00 00 00 after it) goes on to where event 8 would have gone (AFTER_BATTLE_VARS) if that's one
     of ReMixed's scenarios the mod ships (scenarios, theirs -> ours: a mission's goes on to the Treasure Wheel, WHEEL),
-    else back to the world map (WORLD_MAP_WORD). A hand-off to the Preparation Menu (PREPARATION_MENU) is dropped. Its
+    else back to the world map (WORLD_MAP_WORD); where event 8 would have gone back to the world map with var 0x3C
+    naming the next event, it goes back there with var 0x55 naming the mod's (world_queue), and a scene's own ADD var
+    0x55 is renumbered (WORLD_QUEUE_VAR). A hand-off to the Preparation Menu (PREPARATION_MENU) is dropped. Its
     other hand-offs to scenarios the mod ships (0xCD with mode 0x81-0x83, and SET var 0x27) are renumbered, and those to
     ReMixed's main-story scenes go to the remaster's (REMASTER_HAND_OFFS). A 0xCE that loads an idle preset (a scripted
     failure, on to ReMixed's game-over menu, RETRY_MENU) loads the empty one too, and the 0xCD 00 00 00 after it goes
@@ -4810,7 +4954,6 @@ def location_scenario_code(code: bytes, lengths: bytes, unsafe: set[int], empty:
     named = None  # the mod's scenario the event last set var 0x27 to (NEXT_BY_VAR_MODE)
     after = {var: 0 for var in AFTER_BATTLE_VARS}
     depth, chosen = 0, False  # IF depth; whether event 8's vars were set under an IF (AFTER_BATTLE_CHOSEN)
-    queued = None  # a scenario a scene left for ReMixed's world map in var 0x55 (WORLD_QUEUE_VAR)
     return_preset, return_chosen = None, False  # a return set under an IF (RETURN_CHOSEN), and that it was written
     while at < len(code):
         op = code[at]
@@ -4832,8 +4975,7 @@ def location_scenario_code(code: bytes, lengths: bytes, unsafe: set[int], empty:
             after[u16(ins, 1)] = 0
             chosen |= depth > 0
         elif op == 0xB0 and u16(ins, 1) == WORLD_QUEUE_VAR and scenarios and u16(ins, 3) in scenarios:
-            queued = scenarios[u16(ins, 3)]  # ADD var 0x55, a scenario: handed on to at the scene's world-map word
-            ins[3:5] = bytes(2)
+            ins[3:5] = scenarios[u16(ins, 3)].to_bytes(2, "little")  # ADD var 0x55, a scenario (WORLD_QUEUE_VAR)
         elif op == 0xAE and u16(ins, 1) == WORLD_QUEUE_VAR and scenarios and u16(ins, 3) in scenarios:
             # SET var 0x55, a scenario, which the remaster's world map runs next too (it reads var 0x55, 0x247A4C's
             # caller): the mod's number, not ReMixed's, which is one of the remaster's own scenes. The Depths' Formation
@@ -4890,9 +5032,6 @@ def location_scenario_code(code: bytes, lengths: bytes, unsafe: set[int], empty:
         elif op == 0xCD and ins[1] & 0xF3 == 0x81 and (ins[3] << 8) + ins[2] in REMASTER_HAND_OFFS:
             theirs = REMASTER_HAND_OFFS[(ins[3] << 8) + ins[2]]  # on to the remaster's scene for one of ReMixed's
             ins[2:4] = bytes([theirs & 0xFF, theirs >> 8])
-        elif op == 0xCD and queued is not None and not handed and ins[1:4] == bytes(WORLD_MAP_WORD):
-            ins[1:4] = bytes([0x81, queued & 0xFF, queued >> 8])  # the scenario the scene queued (WORLD_QUEUE_VAR)
-            queued = None
         elif op == 0xCD and returned_to and not handed and ins[1:4] == bytes(WORLD_MAP_WORD):
             # Put the return cleanup before the world-map hand-off. The previous generated order left the flag set
             # in the reported Luso paths, repeating Mandalia and leaving Araguay's encounter active.
@@ -4912,12 +5051,20 @@ def location_scenario_code(code: bytes, lengths: bytes, unsafe: set[int], empty:
             if target is None and mode & 0xF3 == 0x81 and theirs in REMASTER_HAND_OFFS:
                 target = REMASTER_HAND_OFFS[theirs]  # one of ReMixed's that the remaster's own event stands for
             # Back to the world map with var 0x3C naming an event: ReMixed's event 8 runs that one next (its default
-            # case: var 0x55 = var 0x3C, CallFunction 6), as the Algus campaign's battles each queue the next.
+            # case: var 0x55 = var 0x3C, CallFunction 6), as the Algus campaign's battles each queue the next. So the
+            # port goes back to the world map with var 0x55 naming it, and the world map asks to save before it
+            # starts (WORLD_QUEUE_VAR).
+            queue = b""
             if target is None and scenarios and mode == 0x80 and high in scenarios:
                 target = scenarios[high]
+                queue = world_queue(target)
             if target is None and mode == 0x80 and high in REMASTER_HAND_OFFS:
                 target = REMASTER_HAND_OFFS[high]
-            ins[1:4] = bytes([0x81, target & 0xFF, target >> 8]) if target is not None else bytes(WORLD_MAP_WORD)
+                queue = world_queue(target)
+            if target is not None and not queue:
+                ins[1:4] = bytes([0x81, target & 0xFF, target >> 8])
+            else:
+                ins = bytearray(queue + bytes([0xCD, *WORLD_MAP_WORD]))
             # Event 8 zeroes the mode as it goes on (ZERO var 0x3A); left at 0x81, 0x007 (the next scene after
             # 0x006's battle) took itself for ReMixed's battle launcher (its first instruction: var 0x3A set, on to
             # its block 0xF0), filled the formation variables from PS1 memory and handed on to the random battles'
@@ -5196,6 +5343,119 @@ def text_syncs(text: bytes) -> set[tuple[int, int]]:
             continue
         at += 2 if text[at] in TEXT_CODES_WITH_A_BYTE or text[at] in TWO_BYTE_CHARACTERS else 1
     return out
+
+
+# A ReMixed event's write into a roster unit's +0xD0 (ROSTER_ADDRESS, then POKE var, 0xD0, from var 0, a byte): ReMixed's
+# byte is a set of marks, "away" only in its low nibble (& 0x0F), but the port maps the whole byte onto the remaster's
+# errand byte (+0x11E), which takes any bit for an errand: the unit isn't listed for a battle, and a battle whose
+# formation wants roster slot 0's unit (Ramza, or whoever holds his slot) can't start. So no shipped event may write a
+# higher bit there (the 0x10 of 0x0EC, 0x0FD and 0x09C, 0x0FE's 0xE0 and 0x0F3's 0x80 are each patched out).
+ROSTER_MARKS, ROSTER_AWAY_BITS = 0xD0, 0x0F
+
+
+def high_roster_marks(code: bytes, lengths: bytes) -> list[int]:
+    """The values above the away bits (ROSTER_AWAY_BITS) that event code (the PS1 layout) writes into a roster unit's
+    marks (ROSTER_MARKS): from the last SET or OR of the POKE's variable (a PEEK or SET_VAR into it counts as none), after
+    a ROSTER_ADDRESS."""
+    found, values, roster = [], {}, False
+    at = 0
+    while at < len(code):
+        op = code[at]
+        ins = code[at:at + 1 + lengths[op]]
+        if op == 0xAE and len(ins) >= 5:  # SET var, value
+            values[u16(ins, 1)] = u16(ins, 3)
+        elif op == 0xBC and len(ins) >= 5:  # OR var, value
+            values[u16(ins, 1)] = values.get(u16(ins, 1), 0) | u16(ins, 3)
+        elif op == 0xBE and len(ins) >= 3:  # ZERO var
+            values[u16(ins, 1)] = 0
+        elif op == 0xAF and len(ins) >= 3:  # SET_VAR: a value the code can't know; only what's ORed in after counts
+            values[u16(ins, 1)] = 0
+        elif op == 0xC1 and len(ins) >= 2:  # PEEK var, ...: the same
+            values[ins[1]] = 0
+        elif op in (0xC2, 0xC3):  # UNIT_ADDRESS, ROSTER_ADDRESS: var 0 the address the next PEEK or POKE reads
+            roster = op == 0xC3
+        elif op == 0xC4 and roster and ins[2:5] == bytes([ROSTER_MARKS, 0, 0]):  # POKE var, +0xD0, from var 0
+            if values.get(ins[1], 0) & ~ROSTER_AWAY_BITS & 0xFF:
+                found.append(values[ins[1]])
+        at += len(ins)
+    return found
+
+
+# A sprite move started on a unit as it sets off walking (WalkTo, then at once SpriteMove of the same unit over more
+# than a frame). The PS1 keeps a sprite's offset apart from its walk; the remaster's move (0x3B's task, 0x23FC54) adds
+# each frame's change into the sprite's +0x6C-0x70, which its walk steps through too, so the walk never arrives and the
+# event waits for it (WaitWalk) for good: in Beowulf's camp by Lionel (0x09C) Reis walked off past the map and the
+# scene stood still, on two of its three answers (a tester on 0.9.45, 2026-11-28). Vanilla's events never do it; ReMixed's
+# shipped ones do it three times (SPRITE_MOVES_OFF_WALKS). Each is taken off the walk, as vanilla's events would have it:
+# a move back onto the unit's tile (to 0, 0, 0: Reis getting up from the ledge she sat on) goes before the walk, over
+# at most SPRITE_MOVE_BEFORE_WALK frames, and the walk waits for it; a move to an offset (0x0A0's Reis, onto something
+# as she arrives) goes after the walk's WaitWalk, which then waits for it too.
+SPRITE_MOVE, WAIT_SPRITE_MOVE, WALK_TO, WAIT_WALK = 0x3B, 0x6F, 0x28, 0x29
+SPRITE_MOVE_BEFORE_WALK = 0x10
+SPRITE_MOVES_OFF_WALKS = {0x9C: 2, 0xA0: 1}
+
+
+def sprite_moves_off_walks(code: bytes, lengths: bytes) -> tuple[bytes, int]:
+    """Event code (the PS1 layout) with each sprite move started on a walking unit taken off its walk, and how many."""
+    found = []
+    at = 0
+    while at < len(code):
+        op = code[at]
+        ins = code[at:at + 1 + lengths[op]]
+        found.append((at, ins))
+        at += len(ins)
+    out, made, later = bytearray(), 0, {}  # later: unit -> the move to run after its next WaitWalk
+    k = 0
+    while k < len(found):
+        at, ins = found[k]
+        following = found[k + 1][1] if k + 1 < len(found) else b""
+        if (ins[0] == WALK_TO and following[:1] == bytes([SPRITE_MOVE]) and following[1:3] == ins[1:3]
+                and u16(following, 11) > 1):
+            unit, move = ins[1:3], bytearray(following)
+            wait = bytes([WAIT_SPRITE_MOVE]) + unit
+            if move[3:9] == bytes(6):  # back onto its tile: first, then the walk
+                move[11:13] = min(u16(move, 11), SPRITE_MOVE_BEFORE_WALK).to_bytes(2, "little")
+                out += move + wait + ins
+            else:
+                later[bytes(unit)] = bytes(move) + wait
+                out += ins
+            made += 1
+            k += 2
+            continue
+        out += ins
+        if ins[0] == WAIT_WALK and bytes(ins[1:3]) in later:
+            out += later.pop(bytes(ins[1:3]))
+        k += 1
+    if later:
+        sys.exit("a sprite move taken off a walk found no WaitWalk after it (SPRITE_MOVES_OFF_WALKS)")
+    return bytes(out), made
+
+
+# ReMixed's way to the world map with the next event queued: var 0x55 set, then CallFunction 6 (0x43 06), then the
+# world-map word (0xCD 80 00 00). In the remaster 0x43 06 waits forever inside a battle's event (story-flow-plan.md,
+# "Ways that didn't work"), and a scene on a battlefield is one: Beowulf's camp by Lionel (0x09C) played out to its
+# end and stood on a black screen there on every answer (the laptop, 2026-11-29: the trace's last instruction its 0x43
+# 06; a tester on 0.9.45 saw the same black screen on its first answer). The world-map word with var 0x55 set queues
+# the next event by itself in the remaster (its world map moves var 0x55 into var 0x27 as it loads, as after
+# Gollund's first battle), so the call before it is dropped. QUEUE_CALLS_DROPPED: the shipped events that have one.
+CALL_FUNCTION, WORLD_QUEUE_CALL = 0x43, 6
+QUEUE_CALLS_DROPPED = {0x9C: 1}
+
+
+def queue_calls_dropped(code: bytes, lengths: bytes) -> tuple[bytes, int]:
+    """Event code (the PS1 layout) without the CallFunction 6 right before each world-map word, and how many."""
+    out, made, at = bytearray(), 0, 0
+    world = bytes([0xCD, *WORLD_MAP_WORD])
+    while at < len(code):
+        op = code[at]
+        ins = code[at:at + 1 + lengths[op]]
+        after = at + len(ins)
+        if ins == bytes([CALL_FUNCTION, WORLD_QUEUE_CALL]) and code[after:after + len(world)] == world:
+            made += 1
+        else:
+            out += ins
+        at = after
+    return bytes(out), made
 
 
 def text_sync_waits(code: bytes, lengths: bytes, syncs: set[tuple[int, int]]) -> tuple[bytes, int]:
@@ -5621,11 +5881,12 @@ def write_world_starts(cfg: dict) -> str:
             for flag, kind, place, other in actions:
                 last = db.execute(f'select max(Key2) from "{table}" where Key = ?', (location,)).fetchone()[0]
                 entry = 0 if last is None else last + 1
-                # Type 32 names the destination first and the source second. ReMixed's op 0x20 data and the tuples
-                # above name them source, destination, so reverse only the serialized operands. With them unswapped
-                # the remaster animates every new road backwards, from the newly revealed node to the party.
-                first, second = ((other, place) if kind == WORLD_ROUTE else
-                                 (place, WORLD_EVENT_UNUSED if other is None else other))
+                # Type 32 names the road's source first and its destination second, as ReMixed's op 0x20 and the
+                # tuples above do: the remaster's own rows draw on from where the party is (Gariland's first, at
+                # location 6: 6 then 24; Riovanes' four in a chain, 33 to 38, 38 to 13, 13 to 40, 40 to 5). 0.9.5 had
+                # them the other way round, and 1-A's roads were drawn backwards, from the place just shown to the
+                # party (a tester on 0.9.45, with arrows drawn on the map).
+                first, second = place, WORLD_EVENT_UNUSED if other is None else other
                 if isinstance(story, tuple):
                     comparison, story_value = story
                     if comparison not in (WORLD_AT_LEAST, WORLD_AT_MOST):
@@ -5839,7 +6100,9 @@ def check_algus_campaign(lengths: bytes, presets: bytes) -> str:
             record = records.get(REMIXED_SCENARIOS[theirs])
             record_hands_on = record is not None and record[RECORD_NEXT_MODE] & 0xF3 == 0x81 \
                               and u16(record, RECORD_NEXT) == ours
-            if (0x81, ours) not in hands and not record_hands_on:
+            # or back to the world map with the next in var 0x55, as ReMixed's event 8 queues it (world_queue)
+            queued = (WORLD_MAP_WORD[0], 0) in hands and set_to(c, WORLD_QUEUE_VAR) == ours
+            if (0x81, ours) not in hands and not record_hands_on and not queued:
                 wrong.append(f"{name(theirs)} doesn't hand on to {name(after)}")
             continue
         found = [(location, dict((c_[0], c_[1]) for c_ in checks)) for location, checks, event, _ in REMIXED_WORLD_STARTS
@@ -6314,13 +6577,21 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
             idle |= {own_preset} if source in idle else set()
         record[2] = REMIXED_MAP_NUMBERS.get(record[2], record[2])
         record[3] = REMIXED_MAP_STATES.get(theirs, record[3])
+        preset_number = u16(record, 0x16)
+        if preset_number < REMIXED_PRESETS:
+            SCENARIO_OBJECTIVES[ours] = scenario_objective(
+                raw_code, lengths, presets[preset_number * REMIXED_PRESET_BYTES:(preset_number + 1) * REMIXED_PRESET_BYTES])
         # Its battle entry, into the added entries, with abilities the mod holds back left to chance.
         entry = u16(record, 7)
         saves_guest = False  # a unit the write-back saves for a later scene (ENTD_JOINS and ENTD_SAVES)
         battle_ids: set[int] = set()  # its units' battle ids (seat_riders)
+        sprite_sets: dict[int, int] = {}  # its units' sprite sets by battle id (mismatched_speakers)
         if entry:
             units = bytearray(entd[entry * entry_bytes:(entry + 1) * entry_bytes])
             battle_ids = {units[u * UNIT_SIZE + ENTD_BATTLE_ID] for u in range(UNITS_PER_EVENT) if units[u * UNIT_SIZE]}
+            for u in range(UNITS_PER_EVENT):
+                if units[u * UNIT_SIZE]:
+                    sprite_sets.setdefault(units[u * UNIT_SIZE + ENTD_BATTLE_ID], units[u * UNIT_SIZE])
             saves_guest = any(units[u * UNIT_SIZE] and units[u * UNIT_SIZE + ENTD_FLAGS] & (ENTD_JOINS | ENTD_SAVES)
                               == ENTD_JOINS | ENTD_SAVES for u in range(UNITS_PER_EVENT))
             # ReMixed's unit presets go in a file of their own (UNIT_PRESETS_FILE), for the code mod.
@@ -6482,6 +6753,9 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
             at = -1
         if 4 <= at < 0x2000:
             messages = fixed_messages(remixed_messages(block[at:]), MESSAGE_FIXES.get(theirs, []))
+            if mixed := mismatched_speakers(raw_code.replace(*SCRIPT_VERSION), lengths, messages, sprite_sets):
+                sys.exit(f"ReMixed's event 0x{theirs:X} shows a named line by units of other characters: "
+                         + "; ".join(mixed) + " (EVENT_CODE_RUNS)")
             lines = [remixed_line(m, markup=theirs in SLOTTED) for m in messages]
             if theirs in SCRIPT_COUNTERPARTS:
                 counterpart = SCRIPT_COUNTERPARTS[theirs]
@@ -6630,6 +6904,14 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
             ps1 = ps1.replace(MENU_CHECK + GOTO_END, MENU_CHECK + seats + MENU_FADE_IN + GOTO_END)
             remounted += bool(seats)
         ps1 = move_block(ps1, lengths, EVENT_CODE_MOVES.get(theirs))
+        ps1, made = queue_calls_dropped(ps1, lengths)
+        if made != QUEUE_CALLS_DROPPED.get(theirs, 0):
+            sys.exit(f"ReMixed's 0x{theirs:X} calls function 6 before {made} world-map word(s), expected "
+                     f"{QUEUE_CALLS_DROPPED.get(theirs, 0)} (QUEUE_CALLS_DROPPED)")
+        ps1, made = sprite_moves_off_walks(ps1, lengths)
+        if made != SPRITE_MOVES_OFF_WALKS.get(theirs, 0):
+            sys.exit(f"ReMixed's 0x{theirs:X} starts {made} sprite move(s) on a walking unit, expected "
+                     f"{SPRITE_MOVES_OFF_WALKS.get(theirs, 0)} (SPRITE_MOVES_OFF_WALKS)")
         ps1, made = self_patched_sets(ps1, lengths)
         if made:
             self_patches[ours] = made
@@ -6656,6 +6938,9 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
             ps1 = close_kind_boxes(ps1, info_box, 3 if theirs == TRAINING_EVENT else 2)
         ps1, made = text_sync_waits(ps1, lengths, syncs)
         sync_sets += made
+        if marks := high_roster_marks(ps1, lengths):
+            sys.exit(f"ReMixed's 0x{theirs:X} marks a roster unit's +0xD0 with {', '.join(f'0x{m:X}' for m in marks)}, "
+                     "which the remaster takes for an errand (ROSTER_MARKS)")
         # Repair 0xFFFF line placeholders before fitted_boxes: that pass can turn a ChangeDialog into a reopened
         # MESSAGE, so doing it afterwards would miss the original instruction and leave a converted 0xFFFFFFFF.
         if theirs in DYNAMIC_LINE_PLACEHOLDERS:
@@ -6723,7 +7008,10 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
     done.append(write_scenario_texts(cfg, texts_written))
     done.append(f"{menus_all} menu(s), {menus_shown} named by a MESSAGE as it stands (the rest through 0xE6)")
     done.append(f"{sync_sets} wait(s) for ReMixed's text code made sets")
-    done.append(f"{boxes_reopened} swap(s) to a longer line made boxes of their own, {pages_shown} later page(s) of long lines shown in boxes of their own, {notices_closed} notice box(es) closed after their wait, {menu_leads_shown} spoken menu(s) past {MENU_ROWS} rows with their lead shown first")
+    if UNSHOWN_PAGES:
+        sys.exit(f"long lines whose box shows only their first page (box style, message): {sorted(set(UNSHOWN_PAGES))}; "
+                 "page their box's kind (PAGED_KINDS)")
+    done.append(f"{boxes_reopened} swap(s) to a longer line made boxes of their own, {pages_shown} later page(s) of long lines shown in boxes of their own, {notices_closed} notice box(es) closed after their wait, {menu_leads_shown} spoken menu(s) past {MENU_ROWS} rows with their lead shown first, every long line paged in its box")
     done.append(f"{speech_boxes_switched} speaker switch(es) close the inactive speech box before the next line")
     done.append(f"{objects_dropped} 3D-object instruction(s) on the build's own map looks made waits")
     done.append(f"{graphics_rerouted} LoadEVTCHR instruction(s) routed to ReMixed-only redraws")
@@ -9374,7 +9662,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.47"
+RELEASE_VERSION = "0.9.48"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:
@@ -9834,6 +10122,8 @@ def main() -> None:
                                                       "guest-lookup": guest_lookup_rows(),
                                                       "map-movements": map_movement_data(cfg, test_evt, battle_new),
                                                       "side-chapter-objectives": side_chapter_objectives(),
+                                                      "scenario-objectives": {str(k): v for k, v in
+                                                                              sorted(SCENARIO_OBJECTIVES.items())},
                                                       "own-story-flags": [mark for _, _, mark in OWN_STORY_STEPS],
                                                       "own-story-destinations": own_story_destinations(),
                                                       "quest-markers": remixed_quest_markers(),

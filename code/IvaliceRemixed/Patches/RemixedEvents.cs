@@ -136,6 +136,8 @@ internal static unsafe class RemixedEvents
         api.AddRoutine(MidsceneJoinReturn, BattleEnd.RestoreMidsceneField);
         // The remaster's own map-animation instruction (0xCD), which one of ReMixed's events can't carry.
         MapMovements.AddRoutine(api);
+        // Side chapter 1-A's start and end on the remaster's bigger roster (the build's SIDE_CHAPTER_A_ROSTER).
+        SideChapterRoster.AddRoutines(api.GetVariable, api.AddRoutine, roster, text => _log.Info("remixed events: " + text));
         api.AddRoutine(LiveBattleWriteBack, () =>
         {
             // What it returns is the joiners it queued for a join screen, which this call doesn't show: none join.

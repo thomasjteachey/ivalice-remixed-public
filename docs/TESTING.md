@@ -238,6 +238,16 @@ python -I tools/quick_test.py --restart tests/quick/araguay-entry.txt
 `--location N` starts the save at world location N instead of its own (a case that needs a tavern uses 2, Eagrose:
 `python -I tools/quick_test.py --restart --location 2 --stop tests/quick/dispatch-button.txt`, about 45 seconds).
 
+**Stopping the game.** `harness.py stop`, `quick_test --stop` and `--restart`, `smoke.py` and `headless_pc.py` share one
+stop (`headless_pc.end_game`). It ends any harness run still going (a quick_test, harness, smoke or headless_pc python
+other than the one stopping and the ones that started it), then Reloaded-II, then every FFT_enhanced.exe. It waits until
+each one has exited, because a killed game takes a moment to go and the next start would otherwise find it still
+running. It lists the processes itself instead of starting tasklist or taskkill. Then it checks that no FFT_enhanced.exe
+is left. If one is, `harness.py stop` exits 1 with `NOT stopped: FFT_enhanced.exe (PID n) still running`, and
+`quick_test --stop` prints `FAIL stop: ...` and exits 1. A script that runs cases for the game lock writes FREE only after
+a stop exits 0. It checks each command's exit code: 3221225794 (0xC0000142, a DLL that failed to load) means that python
+never started, so the step never ran. Retry it once after a few seconds, and never take it as a stop that worked.
+
 **On a second PC** (a laptop with the game, reached by ssh): `tools/laptop.py run` takes quick_test's arguments, syncs
 this checkout's tools, cases, start saves and built mods there, checks the install against mod/, runs the cases on that
 PC's own desktop session, stops the game by PID and brings the shots and logs back to work/laptop/:

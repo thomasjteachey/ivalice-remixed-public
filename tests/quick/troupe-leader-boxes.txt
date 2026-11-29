@@ -1,0 +1,10 @@
+# 1-A's troupe leader at the monster show (ReMixed's 0x116, the port's scenario 0x2F6, the battle after 0x0F6's
+# choice). A tester (2026-11-28): his box "appears to cut off, red was missing" on "What care is it of yours, anyway?
+# The beast is not worth the grief..." (seven rows on the PS1, which pages them). The port shows him in a box with no
+# portrait (he has no face), a kind its paging left out, so only the first of the line's two pages came up. A frame
+# before each press through the scene, to the battle's opening.
+#   python -I tools/quick_test.py --restart tests/quick/troupe-leader-boxes.txt
+name 1-A's troupe leader's boxes
+wait world depth=1 state=0 timeout=20
+scenario 0x2F6
+advance opening timeout=420 every=1.5 shots=1

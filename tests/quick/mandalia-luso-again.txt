@@ -1,0 +1,24 @@
+# Luso's battle at Mandalia with Luso in the roster already (a tester on 0.9.45, New Game+: the battle plays again;
+# could it make a second Luso, or write the new one over the old?). ReMixed's own events expect it: 0x0EA makes the
+# battle's Luso a guest only when the roster hasn't him, and 0x0EB offers his join only then (HAS_CHARACTER 0x12),
+# and RosterGuard keeps a story character who'd join twice out. The test save gets a Luso (sprite set and job 0x12,
+# name id 0x38) in slot 15, then the split battle 0x34D as tests/quick/mandalia-luso-join-screen.txt plays it: no
+# join screen comes, and the world map follows with one Luso, the one from before (its EXP as it was). Run with
+#   python -I tools/quick_test.py --restart --stop tests/quick/mandalia-luso-again.txt
+name Mandalia with Luso in the roster already
+wait world depth=1 state=0 timeout=20
+copy roster 0 15 sprites=0x12 job=0x12 name_id=0x38
+show roster
+scenario 0x34D
+formation units=1
+wait log "condition set 0 fires" press=RETURN every=1 timeout=90
+wait seconds 20
+shot battle
+defeat
+wait log "loading event 124" press=RETURN every=3 timeout=120
+send speed 5
+advance world every=1.5 timeout=400
+send speed off
+show roster
+expect roster name_id=0x38 count=1 slot=15
+expect var 0x93 1

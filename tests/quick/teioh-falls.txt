@@ -1,0 +1,36 @@
+# Teioh (ReMixed's mission 0x0AB, the mod's 0x1F0, battle entry 0x1E8): the Teioh, a Black Chocobo (job 0x5F, battle
+# id 0x82) at the head of a flock, warks in the opening; when its HP reaches 0 (ReMixed's preset 0xAA, set 2: type 6)
+# the event's phase 2 kneels it (anim 0x24, the critical pose), says "Wark!", lays it down again (anim 0x34, the
+# feather a fallen chocobo is) and wins the battle, on to the Treasure Wheel. A tester read that as its death played
+# twice (2026-11-28); ReMixed on the PS1 does the same (step.py `defeat id=82` from its scenario 0xAB). The shots are
+# for the Teioh's size beside the flock (on the PS1 it's an ordinary chocobo's) and for the scene. Run with
+#   python -I tools/quick_test.py --restart --stop tests/quick/teioh-falls.txt
+name Teioh kneels, warks, falls, and the battle is won
+wait world depth=1 state=0 timeout=20
+scenario 0x1F0
+wait log "formation: screen open" timeout=150
+wait seconds 4
+formation units=1
+# Set 0 fires as the opening starts; its own "Wark!" comes about 20 s later and waits for a press. Downed before that,
+# the Teioh's death set never ran (two runs, 2026-11-28/29: the opening's box was left up), so press on to the first turn (anyone's: with the
+# test mode's AI playing the party, Ramza is a Guest and never matches player=1; a run of 2026-11-29).
+wait log "condition set 0 fires" timeout=120
+wait unit present=1 turn=1 press=RETURN every=2 timeout=180
+expect unit battle_id=0x82 job=0x5f
+show sprites
+shot battle
+defeat job=0x5F
+wait log "condition set 2 fires" press=RETURN every=3 timeout=60
+# The scene kneels it at once, but its "Wark!" comes only about 11 s on (seen 2026-11-29: at 3 s and 5 s no box yet,
+# at 11 s the box): answered before then, the press did nothing and the box waited.
+wait seconds 3
+shot kneeling
+wait seconds 11
+shot wark
+key RETURN
+wait seconds 3
+shot laid-down
+# Won, its battle hands on to the Treasure Wheel (the mod's 0x368), whose first line is logged as it shows.
+wait log "event 0x368\) shows" press=RETURN every=4 timeout=120
+wait seconds 3
+shot wheel

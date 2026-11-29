@@ -83,11 +83,13 @@ def sheet(check: str) -> None:
 def harness(*args: str, timeout: float = 600) -> str:
     run = subprocess.run([sys.executable, "-I", str(Path(__file__).with_name("harness.py")), *args],
                          capture_output=True, text=True, timeout=timeout)
-    return (run.stdout + run.stderr).strip()
+    return (run.stdout + run.stderr).strip() or f"(no output, exit 0x{run.returncode & 0xFFFFFFFF:X})"
 
 
 def restart() -> None:
-    harness("stop")
+    problem = h.stop_game()  # in this process: a stop that must start a python of its own can fail to start at all
+    if problem:
+        raise SystemExit(f"the old game could not be stopped: {problem}")
     say("start:", harness("start", "--world").splitlines()[-1][:80])
     if h.wait_log("autopilot: the script is done", 240, fresh=False) is None or not h.on_world_map(60):
         raise SystemExit("the world map never came")
@@ -400,11 +402,14 @@ def main() -> None:
                     restart()
             sheet(name)
     finally:
-        harness("stop")
+        problem = h.stop_game()
+        say("stop:", f"FAILED, {problem}" if problem else "no FFT_enhanced.exe left")
         say("crashes:", harness("crashes").splitlines()[:2])
         say("== results")
         for line in results:
             say(line)
+    if problem:
+        raise SystemExit(f"the game could not be stopped: {problem}")
 
 
 if __name__ == "__main__":

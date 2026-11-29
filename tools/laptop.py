@@ -155,6 +155,26 @@ def kill(laptop: dict) -> list[str]:
     return [line.strip() for line in out.splitlines() if line.strip()]
 
 
+def kill_checked(laptop: dict, tries: int = 3) -> tuple[list[str], list[str]]:
+    """kill(), then look again until nothing of the game is left (Stop-Process can return before a game has exited):
+    what was stopped, and what is still running after the last try (empty: the laptop's game is free)."""
+    stopped: list[str] = []
+    left: list[str] = []
+    for attempt in range(tries):
+        stopped += [line for line in kill(laptop) if line not in stopped]
+        time.sleep(2 + 3 * attempt)
+        left = running(laptop)
+        if not left:
+            break
+    return stopped, left
+
+
+def not_stopped(lock: Path, session: str, left: list[str]) -> None:
+    print("NOT stopped on the laptop, still running:\n  " + "\n  ".join(left))
+    note(lock, "NOTE", f"session {session} could not stop the laptop's game ({'; '.join(left)} still running): "
+                       "it is NOT free; no FREE written")
+
+
 def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest().upper()
 
@@ -325,14 +345,19 @@ def run(args: argparse.Namespace, rest: list[str]) -> int:
         print("quick_test " + (f"ended ({code}) after {seconds:.0f} s" if code is not None
                                else f"didn't end in {args.timeout:.0f} s"))
     finally:
-        stopped = kill(laptop)
+        stopped, left = kill_checked(laptop)
         if stopped:
             print("stopped on the laptop: " + "; ".join(stopped))
         try:
             fetch(laptop, cases, started)
         finally:
-            note(lock, "FREE", f"session {args.session}, game stopped by PID (laptop.py); its build ({build}) is "
-                               "still installed on the laptop")
+            if left:  # FREE only once nothing of the game is left there
+                not_stopped(lock, args.session, left)
+            else:
+                note(lock, "FREE", f"session {args.session}, game stopped by PID (laptop.py), none left; its build "
+                                   f"({build}) is still installed on the laptop")
+    if left:
+        return 1
     out = BACK / "out.txt"
     if out.is_file():
         print(out.read_text(encoding="utf-8", errors="replace").rstrip())
@@ -358,11 +383,17 @@ def status(_: argparse.Namespace) -> int:
 
 def stop(args: argparse.Namespace) -> int:
     laptop = settings()
-    stopped = kill(laptop)
+    stopped, left = kill_checked(laptop)
     print("stopped: " + ("; ".join(stopped) or "nothing was running"))
     lock = Path(laptop["lock"])
+    if left:
+        if args.session:
+            not_stopped(lock, args.session, left)
+        else:
+            print("NOT stopped on the laptop, still running:\n  " + "\n  ".join(left))
+        return 1
     if args.session and holder(lock) == args.session:
-        note(lock, "FREE", f"session {args.session}, game stopped by PID (laptop.py stop)")
+        note(lock, "FREE", f"session {args.session}, game stopped by PID (laptop.py stop), none left")
     return 0
 
 

@@ -1332,9 +1332,23 @@ The user's rule (2026-11-12): ReMixed's story where it differs, the remaster's s
   a battle, map 13), whose end goes on to 0x0A0 (map 11, Beowulf and Reis after it; flag 0xB3 set).
 - **In the port** (BEOWULF_QUEST): the remaster's tavern, its other three colliery battles, the bottom, "Warning!"
   and Cancer stay. 0x091 is scenario 468 (0x1D4), so the remaster's start at location 8 runs it; its end goes on to
-  the remaster's 471 (REMASTER_HAND_OFFS 0x92 -> 0x1D7). 0x09C (469), 0x09D (470), 0x09E (433) and 0x0A0 (435);
-  0x09C's queue becomes a hand-off to 0x09D, with var 0x55 left 0 (WORLD_QUEUE_VAR); its start is a row at location 3
+  the remaster's 471 through the world map (REMASTER_HAND_OFFS 0x92 -> 0x1D7, var 0x55: "Between the battles"
+  below). 0x09C (469), 0x09D (470), 0x09E (433) and 0x0A0 (435);
+  0x09C's queue names 0x09D's number (WORLD_QUEUE_VAR); its start is a row at location 3
   with the party checks (type 4) and the flags, without the script flag.
+- **Between the battles** (2026-11-28, a tester: no chance to save between the first colliery battle and the
+  second). ReMixed's 0x091 ends on event 8 with var 0x3A 0x80 and var 0x3C 0x92, and event 8's default case sets var
+  0x55 to it and goes to the world map (0x43 06), whose refresh opens the "save?" prompt before it runs the event
+  (WORLD 0x80068590, 0x8012F0F8(2)); the remaster's 470 does the same with 471 (ZERO var 0x55, ADD 200, 200, 71).
+  The port had handed on straight to 471. Now every such end goes back to the world map with var 0x55 naming the
+  mod's number (build_mod.py's world_queue): 0x091 (471), 0x09D (0x09E, 433), 0x0F7 (0x0F8) and the Algus campaign's
+  0x0FF-0x101 (0x100-0x102); 0x09C's own ADD var 0x55 (0x09D) is renumbered and its world-map word kept. The
+  remaster's world map reads it as it loads (files 0x303 and 0x304, then 0x246078): var 0x55 goes into var 0x27 and
+  that scenario starts as a story event, so the world map isn't seen idle in between. What lets the party save there
+  is the remaster's EventId row for the queued scenario: 471, 474 and 477 have ContinuousSortieConfirm (23-25), its
+  run-of-battles prompt; 433 as the port's Bremondt battle has a free number's row and no prompt. None of
+  0x091's lines is the remaster's: its first colliery battle (468-470) has no text, so the hunters' scene has no
+  voices to keep.
 - **Numbers.** The free numbers below 0x377 ran out with the chapter-3 branch, so these take the remaster's whose
   events can't run any more (REUSED_SCENARIO_NUMBERS): 433 and 435 (behind Zalbag at Eagrose's start) and 468-470
   (the first colliery battle's). None has text of the remaster's (the build checks the ScenarioId rows); each one's
@@ -1674,6 +1688,18 @@ bit are its 6 menus and 3 of vanilla's 0x15 boxes), its last byte 0 (vanilla's 3
   once if Agrias offered help (flag 0xAD), and gives their roster records ReMixed's sprite sets 0xB5 and 0xB4. Seen on
   the PC: Agrias and the knights in slots 0, 3-5 after 0x0EC, Bryn and Lorne in 6 and 9 after 0x0ED, once each.
   0x0ED runs by itself on the world map after 0x0EC (its start at location 5, progress 0).
+- **With a party that has 1-A's characters (New Game+; 2026-11-28).** 0x0EC's lockout steps a PS1 address over the
+  PS1's 20 slots (0x80057F74 + 0x100 × k, +0xD0 |= 8) and 0x11A's release likewise (&= 1), so the remaster's slots
+  20-53 have no such address; after each loop the build has the event call a mod routine (NATIVE_CALL 0xC9 and 0xCA,
+  `SideChapterRoster`) that does the same for them. 0x0EC joins Agrias (unit 0x22), Alicia (0x84) and Lavian (0x85)
+  only when the roster hasn't them (ROSTER_ADDRESS by name); one it has is 1-A's, its mark later set to 0x10 (the build
+  writes 0) by name. A roster Agrias stayed in her slot, marked, as only ReMixed's replay (var 0x6C) swaps her into
+  slot 0; the routine 0xC9 moves her there. ReMixed's IF on her job (0x1E to its young knight's 0x22, and +7 0x28 to 5)
+  reads 0x100 in the build (job 0x22 is the remaster's Mustadio), and its unmark looks her up as 0x1E, not 0x22
+  (Mustadio's sprite set in the remaster). 0x0EC's own guard declines 1-A (straight to 0x01B) if the roster's
+  Agrias, Lavian or Alicia has +0xD0 bit 0 or PS1 slots 18 or 19 aren't empty: in the remaster those are party slots,
+  so a party of 20 or more never saw the offer: a third routine (0xCB, `SideChapterRoster.MakeRoom`, called as the
+  check begins) moves the units in 18 and 19 to free slots past 20.
 
 ## Maps the remaster doesn't have (2026-11-06)
 

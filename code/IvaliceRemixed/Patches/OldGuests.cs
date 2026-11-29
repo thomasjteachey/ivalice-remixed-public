@@ -371,6 +371,64 @@ internal static unsafe class OldGuests
         if (GuestSideChapterAgrias(_roster, progress) is >= 0 and var slot)
             _log.Info($"old guests: 1-A's Agrias made chapter 2's guest in place of the second Agrias an earlier build "
                       + $"made (roster slot {slot} to guest slot)");
+        if (RepairWhitneyAsRamza(_roster, _inventory, progress, _getVariable(SideChapterFlag) != 0) is { Whitney: >= 0 } whitneyFix)
+            _log.Info($"old guests: Whitney, left in the party after 1-A by an earlier build, dismissed from roster slot "
+                      + $"{whitneyFix.Whitney}" + (whitneyFix.Ramza > 0 ? $"; Ramza back in slot 0 from slot {whitneyFix.Ramza}" : ""));
+    }
+
+    /// <summary>Side chapter 1-A running (the mod's mark, ReMixed's flag 0x2EC), and chapter 2's first story progress.</summary>
+    internal const int SideChapterFlag = 0x2EC, ChapterTwoOpening = 0xF;
+
+    /// <summary>
+    /// A save past 1-A's end (chapter 2's opening on, 1-A not running) that still has Whitney: an earlier build's, with a
+    /// New Game+ party (a tester on 0.9.45: "Whitney is stuck as the substitute Ramza"). 1-A's start left that party's
+    /// Agrias aside, so Whitney joined into Ramza's empty slot 0 (<see cref="SideChapterRoster"/>); 1-A's end (0x0FC)
+    /// then swapped Ramza back with Agrias instead, and its dismissal of Whitney, as the remaster's DismissUnit looks from
+    /// slot 1, left her in slot 0. Whitney never stays past 0x0FC, so she goes now as DismissUnit would (her equipment to
+    /// the inventory), Ramza (sprite set 1-3) back into slot 0 first if she's there, not away. Returns her slot (−1:
+    /// none) and the slot Ramza came from (0: not moved).
+    /// </summary>
+    internal static (int Whitney, int Ramza) RepairWhitneyAsRamza(byte* roster, byte* inventory, int progress, bool sideChapter)
+    {
+        if (roster == null || sideChapter || progress < ChapterTwoOpening)
+            return (-1, 0);
+        var whitney = -1;
+        for (var slot = 0; slot < UnitTables.RosterSlots && whitney < 0; slot++)
+        {
+            var record = roster + slot * UnitTables.RosterSize;
+            if (record[1] != 0xFF && *(int*)(record + RosterName) == Whitney)
+                whitney = slot;
+        }
+        if (whitney < 0)
+            return (-1, 0);
+        var ramza = 0;
+        if (whitney == 0)
+        {
+            for (var slot = 1; slot < UnitTables.RosterSlots && ramza == 0; slot++)
+            {
+                var record = roster + slot * UnitTables.RosterSize;
+                if (record[1] != 0xFF && record[0] is >= 1 and <= 3)
+                    ramza = slot;
+            }
+            if (ramza == 0)
+                return (-1, 0); // no Ramza to put back: leave it
+            var first = roster;
+            var other = roster + ramza * UnitTables.RosterSize;
+            for (var k = 0; k < UnitTables.RosterSize; k++)
+                if (k != 1)
+                    (first[k], other[k]) = (other[k], first[k]);
+            first[RosterErrand] &= unchecked((byte)~SideChapterRoster.Away);
+            whitney = ramza;
+        }
+        var her = roster + whitney * UnitTables.RosterSize;
+        for (var k = 0; k < EquipmentSlots && inventory != null; k++)
+        {
+            var item = *(ushort*)(her + Equipment + 2 * k);
+            if (item is not 0 and not 0xFF && item < Items && inventory[item] < MaxOwned)
+                inventory[item]++;
+        }
+        her[1] = 0xFF;
+        return (whitney, ramza);
     }
 
     /// <summary>Chapter 2's guest Agrias, from its opening (progress 0xF, event 117) until event 158 takes her out

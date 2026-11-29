@@ -60,6 +60,8 @@ internal static unsafe class TwoSpells
 
     private static Game _game = null!;
     private static delegate* unmanaged<int, byte*, int> _commands;   // the original builder
+    private static delegate* unmanaged<uint, uint, byte> _commandOwner; // the original owner test (help boxes)
+    private static byte* _commandList; // the command list the builder last filled
     /// <summary>The game's usable test, (battle index, skillset, type): non-zero if usable (0x30E174). The offline check swaps it.</summary>
     internal static delegate* unmanaged<int, int, int, int> Usable;
     private static byte* _types, _unusable, _typeTable;
@@ -111,6 +113,8 @@ internal static unsafe class TwoSpells
 
     // For the offline check.
     internal static nint Builder { get; private set; }
+    /// <summary>The help box's owner test (for the offline check).</summary>
+    internal static nint OwnerAt { get; private set; }
     internal static nint CandidatesAt { get; private set; }
     internal static nint MathSpellsAt { get; private set; }
     internal static byte* Types => _types;
@@ -163,6 +167,16 @@ internal static unsafe class TwoSpells
         _commands = (delegate* unmanaged<int, byte*, int>)game.Hooks.Hook(
             start, (nint)(delegate* unmanaged<int, byte*, int>)&Commands, "the action menu's command list");
         Builder = start;
+        // The help box over the command under the cursor (the menu, 0x22CBE4 and its copy): a command's box is put up only
+        // when this test (0xFBB0C: unit, command) says it's the unit's primary (5) or secondary (6), besides Attack,
+        // Defend and Equip Change. A command put in the list here (Dragon Tech, the extra magic lists, a rider's
+        // mount skillset) answered 0, so the box over it kept the last command's (a tester, 2026-11-28: no help for
+        // Dragon Tech; in the game its box still showed Jump's).
+        var owner = image.FindUnique(
+            "83 F9 14 77 2C 48 63 C9 48 8D 05 ?? ?? ?? ?? 48 C1 E1 09 48 03 C8 74 19 0F B6 41 12 3B C2 75 03 B0 05 C3 0F B6 41 13 3B C2");
+        _commandOwner = (delegate* unmanaged<uint, uint, byte>)game.Hooks.Hook(
+            owner, (nint)(delegate* unmanaged<uint, uint, byte>)&CommandOwner, "the command help's owner test");
+        OwnerAt = owner;
     }
 
     /// <summary>The limit's two halves: Math Skill's lists marked, and the AI's extra lists.</summary>
@@ -748,6 +762,7 @@ internal static unsafe class TwoSpells
     private static int Commands(int index, byte* list)
     {
         var result = _commands(index, list);
+        _commandList = list;
         try
         {
             if (result == 0 && (uint)index < Battle.UnitCount)
@@ -801,6 +816,38 @@ internal static unsafe class TwoSpells
         }
         Tracer.Line(_game.Log, $"{(extra.Count > 0 || between ? "two spells" : riding ? "riding" : "dragon tech")}: unit {index}'s commands "
                                + string.Join(" ", entries.Select(e => $"0x{e:X2}")));
+    }
+
+    /// <summary>
+    /// The help box's owner test (0xFBB0C): the game's answer (5 the unit's primary, 6 its secondary, 0 neither), and
+    /// 6 for a command this patch put in the list the menu shows (not Attack, Defend or Equip Change, which the menu
+    /// describes itself), so its help box comes up as a secondary's does.
+    /// </summary>
+    [UnmanagedCallersOnly]
+    private static byte CommandOwner(uint unit, uint command)
+    {
+        var owner = _commandOwner(unit, command);
+        try
+        {
+            if (owner == 0 && command is > 3 and < 0xFF && InList(_commandList, command))
+                return 6;
+        }
+        catch (Exception e)
+        {
+            Failed("the command help's owner test", e);
+        }
+        return owner;
+    }
+
+    /// <summary>Whether a command list (ended by 0xFF) holds the command.</summary>
+    internal static bool InList(byte* list, uint command)
+    {
+        if (list == null)
+            return false;
+        for (var k = 0; k < MaxCommands + 1 && list[k] != 0xFF; k++)
+            if (list[k] == command)
+                return true;
+        return false;
     }
 
     /// <summary>Whether riding changes this unit's list (asked on a copy, so the real change comes after the others).</summary>

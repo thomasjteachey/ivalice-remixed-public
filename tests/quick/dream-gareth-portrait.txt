@@ -1,6 +1,9 @@
-# 1-A's dream at event 0x0F9 / scenario 0x2EC. Gareth is the knight actor 0x0B.
-# Advance from Agrias's opening lines to his first named line, then inspect the box and actor.
-name Gareth's dream portrait and sprite
+# 1-A's dream at event 0x0F9 / scenario 0x2EC. Gareth is the knight actor 0x0B. On the PS1 every one of his lines shows
+# his face, ReMixed's set 1 portrait 6 (fair hair, white shirt); the port showed another man's, brown-haired in armour
+# (a tester, 2026-11-29). Framed: his first line ("Caught you!", portrait 9 in ReMixed, the port's message 4), then his
+# first named one (portrait 6, the port's message 6). Run with
+#   python -I tools/quick_test.py --start --stop tests/quick/dream-gareth-portrait.txt
+name Gareth's dream portrait
 wait world depth=1 state=0 timeout=30
 scenario 0x2EC
 send speed 5
@@ -8,5 +11,7 @@ wait log "event 748's message (3|35) shown" press=RETURN every=2 timeout=120
 send speed off
 wait log "event 748's message (4|36) shown" press=RETURN every=3 timeout=60
 wait seconds 2
-show slots
-shot gareth
+shot first-line
+wait log "event 748's message (6|38) shown" press=RETURN every=3 timeout=60
+wait seconds 2
+shot named-line

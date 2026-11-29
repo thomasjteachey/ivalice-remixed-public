@@ -1,0 +1,10 @@
+# The title's plaque ("IVALICE REMIXED" and the version) clear of the title menu (a tester on 0.9.45: with New Game+
+# unlocked the menu has a row more, starts higher, and "New Game" ran into the plaque). The build raises the plaque
+# 28 rows (tools/title_plaque.py RAISE). From the title: Enter to its menu, a frame of the plaque over it. Run with
+#   python -I tools/harness.py start --keep-saves
+#   python -I tools/quick_test.py --stop tests/quick/title-plaque.txt
+name The title's plaque clear of its menu
+wait seconds 20
+shot title
+key RETURN wait=3
+shot title-menu

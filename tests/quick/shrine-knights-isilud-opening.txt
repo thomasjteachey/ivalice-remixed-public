@@ -1,0 +1,15 @@
+# The Shrine Knights' first round (scenario 0x1F5, ReMixed's 0x0B1) opens on Isilud's own line, message 3 in the PSP
+# script the port shows: "Some simple sparring shall suffice for the nonce...", his face beside "Knight Templar
+# Isilud". ReMixed's opening set its message to 2 (+2), so his box showed message 4, Wiegraf's line for the round's
+# end, under Wiegraf's name (a tester, 2026-11-28; build_mod.py EVENT_CODE_RUNS). A wrong number never logs message 3
+# and the case times out. The round's end (Wiegraf, message 4) is in shrine-knights-petrified-round.txt. Run with
+#   python -I tools/quick_test.py --restart --stop tests/quick/shrine-knights-isilud-opening.txt
+name The Shrine Knights' first round opens on Isilud's line
+wait world depth=1 state=0 timeout=20
+scenario 0x1F5
+wait log "formation: screen open" timeout=150
+wait seconds 4
+formation units=1
+wait log "event 501's message 3 shown" timeout=120
+wait seconds 6
+shot isilud-opening

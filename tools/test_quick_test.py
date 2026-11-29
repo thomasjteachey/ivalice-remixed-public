@@ -85,6 +85,26 @@ class QuickCaseTests(unittest.TestCase):
                          wait.call_args_list)
 
 
+class RestartEach(unittest.TestCase):
+    def test_a_case_may_name_its_own_location(self) -> None:
+        self.assertEqual(quick_test.case_and_location("24@tests/quick/a.txt", None), (Path("tests/quick/a.txt"), 24))
+        self.assertEqual(quick_test.case_and_location("0x18@tests/quick/a.txt", 2), (Path("tests/quick/a.txt"), 24))
+        self.assertEqual(quick_test.case_and_location("tests/quick/a.txt", 2), (Path("tests/quick/a.txt"), 2))
+
+    def test_every_case_runs_from_a_clean_save_and_a_failure_doesnt_stop_the_rest(self) -> None:
+        args = mock.Mock(cases=["a.txt", "24@b.txt", "c.txt"], location=None, boot_timeout=160)
+        started, ran = [], []
+
+        def run_case(case: Path) -> None:
+            ran.append(case.name)
+            if case.name == "b.txt":
+                raise quick_test.CaseFailure("b failed")
+        with mock.patch.object(quick_test.harness, "stop_game", return_value=None),                 mock.patch.object(quick_test, "start_game", side_effect=lambda loc, _: started.append(loc)),                 mock.patch.object(quick_test, "run_case", side_effect=run_case),                 mock.patch.object(quick_test, "final_frame"):
+            self.assertEqual(quick_test.run_each(args), 1)
+        self.assertEqual(ran, ["a.txt", "b.txt", "c.txt"])
+        self.assertEqual(started, [None, 24, None])
+
+
 class RosterRecords(unittest.TestCase):
     def test_reads_slots_sprites_and_name_ids(self):
         size, name_at = quick_test.harness.ROSTER_SIZE, quick_test.harness.ROSTER_NAME_ID

@@ -41,7 +41,8 @@ autopilot file mutes the game), with an autopilot script beside the mod (--world
 returns once the mod's pipe answers. It first puts the mod's save folder back as work/harness/saves has it (see
 restore_saves; --keep-saves to skip). The commands `send` takes are code/IvaliceRemixed/Harness.cs's (`help` lists
 them): the autopilot's steps (key, press, scenario, units, ...) and state, peek, poke, var, setvar, find. `stop` ends
-the game and Reloaded-II and removes the script; always stop a started game when done.
+the game, Reloaded-II and any harness run still going, waits until they're gone and removes the script; it exits non-zero
+if an FFT_enhanced.exe is left. Always stop a started game when done, and write FREE only after `stop` exits 0.
 """
 
 from __future__ import annotations
@@ -64,7 +65,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from headless_pc import (DESKTOP, GENERIC_ALL, MOD_ID, PROCESS_INFORMATION, STARTUPINFOW, end,  # noqa: E402
+from headless_pc import (DESKTOP, GENERIC_ALL, MOD_ID, PROCESS_INFORMATION, STARTUPINFOW, end_game,  # noqa: E402
                          game_running, reloaded, screenshot)
 from make_story_regression_saves import (EVENTS as SAVE_EVENTS, HEADER as SAVE_HEADER,  # noqa: E402
                                          SLOT as SAVE_SLOT, SLOTS as SAVE_SLOTS,
@@ -252,14 +253,23 @@ def log(args: argparse.Namespace) -> None:
         print("\n".join(line[:400] for line in lines[-args.lines:]))
 
 
-def stop(_: argparse.Namespace) -> None:
-    end("FFT_enhanced.exe")
-    end("Reloaded-II.exe")
+def stop_game() -> str | None:
+    """End the game, Reloaded-II and any harness driver still running (headless_pc.end_game), remove the autopilot
+    script, and check that no FFT_enhanced.exe is left: None when none is, else what is still running."""
+    left = end_game()
     _, mods = reloaded()
-    mod = mods / MOD_ID
-    (mod / "autopilot.txt").unlink(missing_ok=True)
-    crash = mod / "crash.txt"
-    print("stopped" + (f"; crash.txt:\n{crash.read_text(encoding='utf-8')}" if crash.exists() else ""))
+    (mods / MOD_ID / "autopilot.txt").unlink(missing_ok=True)
+    return f"{', '.join(left)} still running" if left else None
+
+
+def stop(_: argparse.Namespace) -> None:
+    """`stop`: exits non-zero (and says what is left) unless the game is gone, so a script can trust it before FREE."""
+    problem = stop_game()
+    crash = reloaded()[1] / MOD_ID / "crash.txt"
+    crashed = f"; crash.txt:\n{crash.read_text(encoding='utf-8')}" if crash.exists() else ""
+    if problem:
+        sys.exit(f"NOT stopped: {problem}{crashed}")
+    print("stopped: no FFT_enhanced.exe left" + crashed)
 
 
 # ---- steps for battles -------------------------------------------------------------------------------------------
@@ -269,12 +279,14 @@ def nap(seconds: float) -> None:
 
 
 def log_lines() -> list[str]:
-    """The mod's log lines since `start` (the logs that weren't there before it)."""
+    """The mod's log lines since `start` (the logs that weren't there before it), with the upgrade's trace of a ReMixed
+    event's instructions (`send trace on`: "[Event Instruction Upgrade] step 0x1FD op 0x10", its offset 4 past the
+    built .e file's)."""
     seen = set(json.loads(STATE.read_text())["logs"]) if STATE.exists() else set()
     out = []
     for path in sorted((p for p in LOGS.glob("*.txt") if p.name not in seen), key=lambda p: p.stat().st_mtime):
         out += [line for line in path.read_text(encoding="utf-8", errors="replace").splitlines()
-                if "[Ivalice ReMixed]" in line]
+                if "[Ivalice ReMixed]" in line or "[Event Instruction Upgrade] step " in line]
     return out
 
 

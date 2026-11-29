@@ -1,0 +1,99 @@
+# Side chapter 1-A with a New Game+ party (a tester on 0.9.45: later recruits not locked out, the old Agrias locked
+# out, Whitney in slot 0 as "Ramza", 1-A's roads drawn from the new place to the party). The test save gets what a
+# carried-over party has: Agrias (sprite set, job and name id 0x1E) in slot 15, Mustadio (0x22) in 16, a Lv 8 Alicia
+# (a generic woman named 0x79) in 25, past the PS1's 20 slots, and Beowulf (0x1F) in 19, the slot 1-A sets Ramza
+# aside in, which ReMixed wants empty (moved past 20 first, or the offer never comes). Then 1-A's start, 0x0EC (the
+# mod's 0x193), its question answered "Play Chapter 1-A", on through Bryn and Lorne's scene (0x0ED) to the world map,
+# then 1-A's first roads, which the world map draws as it comes back from the scene (its camera on its way: a
+# menu doesn't open then), filmed: each from Zeltennia outwards. Then: Agrias in Ramza's slot 0 and not
+# away, Ramza aside in 19, Mustadio and Beowulf away (+0x11E 0x08), the roster's Alicia 1-A's (not away, no second
+# one), Whitney joined. Frames of the offer as it comes up: no "Objective: Defeat all enemies!" banner before it any more (the
+# tester saw one there; 0.9.8's insert, gone). The offer's lines log no "message N shown": the wait is on 1-A's
+# start making room, as its check begins, then the explanation (pages of it; a press while one types only shows the rest) is pressed through with DOWN before
+# each RETURN: nothing on a page, and on the question it moves to "Play Chapter 1-A" before RETURN takes it (the
+# first answer, which RETURN alone took, goes on to chapter 2). Run with
+#   python -I tools/quick_test.py --restart --stop tests/quick/side-chapter-new-game-plus.txt
+name 1-A with a New Game+ party
+wait world depth=1 state=0 timeout=30
+copy roster 0 15 sprites=0x1E job=0x1E name_id=0x1E right_hand=0x13
+copy roster 0 16 sprites=0x22 job=0x22 name_id=0x22
+copy roster 0 25 sprites=0x81 job=0x4C name_id=0x79
+copy roster 0 19 sprites=0x1F job=0x1F name_id=0x1F
+show roster
+setvar 0x6C 0
+scenario 0x193
+wait log "1-A's start: roster slot 19 moved" film=offer film_every=0.5 timeout=90
+wait seconds 12
+shot explanation
+key DOWN wait=1
+key RETURN wait=8
+shot offer-step-1
+key DOWN wait=1
+key RETURN wait=8
+shot offer-step-2
+key DOWN wait=1
+key RETURN wait=8
+shot offer-step-3
+key DOWN wait=1
+key RETURN wait=8
+key DOWN wait=1
+key RETURN wait=8
+key DOWN wait=1
+key RETURN wait=8
+key DOWN wait=1
+key RETURN wait=8
+key DOWN wait=1
+key RETURN wait=8
+send speed 5
+wait log "past the PS1's 20 slots marked away" press=RETURN every=1.5 timeout=700
+advance world every=1.5 timeout=600
+send speed off
+show roster
+expect roster name_id=0x1E slot=0 errand=0
+expect roster name_id=0x1E count=1
+expect roster name_id=0x22 errand=0x08
+expect roster name_id=0x1F slot=20 errand=0x08
+expect roster name_id=0x79 count=1 errand=0
+expect roster name_id=0x6C count=1
+shot roads-01
+wait seconds 0.4
+shot roads-02
+wait seconds 0.4
+shot roads-03
+wait seconds 0.4
+shot roads-04
+wait seconds 0.4
+shot roads-05
+wait seconds 0.4
+shot roads-06
+wait seconds 0.4
+shot roads-07
+wait seconds 0.4
+shot roads-08
+wait seconds 0.4
+shot roads-09
+wait seconds 0.4
+shot roads-10
+wait seconds 0.4
+shot roads-11
+wait seconds 0.4
+shot roads-12
+wait seconds 0.4
+shot roads-13
+wait seconds 0.4
+shot roads-14
+wait seconds 0.4
+shot roads-15
+wait seconds 0.4
+shot roads-16
+wait seconds 0.4
+shot roads-17
+wait seconds 0.4
+shot roads-18
+wait seconds 0.4
+shot roads-19
+wait seconds 0.4
+shot roads-20
+wait seconds 0.4
+wait seconds 4
+shot roads-drawn

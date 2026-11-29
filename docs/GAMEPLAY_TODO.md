@@ -5,7 +5,7 @@ is, and what it waits on. The technical details (what ReMixed's code does, where
 [MECHANICS.md](MECHANICS.md) and [REMASTER.md](REMASTER.md); data held back is in
 [the build report](generated/mod-build.md).
 
-**Progress: 95% of gameplay** (106 done, 8 open: 6 small, 2 medium, 0 large). Worked out from this list by
+**Progress: 92% of gameplay** (106 done, 12 open: 9 small, 3 medium, 0 large). Worked out from this list by
 `python -I tools/todo_progress.py`, open items weighted by size (small 1, medium 3, large 15) and done ones at 2 each,
 and updated with every change to the list. Everything outside the story and display ports is ported or settled
 (the formulas ReMixed rewrote in place were the last, 2026-11-12; ReMixed's own battles writing their units back,
@@ -209,9 +209,42 @@ What the events need:
   the PC, 2026-11-28); on the PS1 both stay up together. The event doesn't close it there: the port's box for it, which
   goes on as if pressed (`Patches/TallMenus.cs`), closes once the bottom box opens. It comes back with the next "N
   left." after a prize. *small*
+- [x] Teioh's death "played twice" (a tester, 2026-11-28): the Teioh falls as a feather, gets up to its knees, says
+  "Wark!" and falls into a feather again. That's ReMixed's own scene, not a bug: when the Teioh's HP reaches 0 its
+  mission's battle event kneels it, gives its last "Wark!", lays it down again and wins the battle. ReMixed on the PS1
+  does the same. The Teioh is meant to be an ordinary-sized Black Chocobo leading a flock of chocobos, and the port's
+  battle data is ReMixed's unchanged (no enlarging). Seen in the hidden PC game (2026-11-28,
+  `tests/quick/teioh-falls.txt`): the Teioh the same size as the flock's chocobos, and once downed (2026-11-29) it
+  kneels and its "Wark!" comes up, as on the PS1. Not seen yet: its fall into a feather after the "Wark!" and the
+  win, as the case pressed before the box was up (the case now waits for it, and for the Treasure Wheel). *small*
 - [x] The rounds of the missions fought in rounds (2026-11-07): each round's battle conditions start the next
   round's event, which the mod didn't have, so The Shrine Knights and Brave Story stopped after their first round.
   Seen on the PC: The Shrine Knights' four rounds, the scene between the first two, and back to the world map.
+- [x] The Shrine Knights, a tester's three reports (2026-11-28). Seen in the hidden PC game the same day: Isilud's
+  opening with his own face, name and line; the battle's objective set to "Defeat all enemies!" over a "Protect
+  Cloud!" left behind; the first round ending with a Squire petrified, on to Wiegraf's line under his own name. Not
+  seen yet: round 2 starting with the reload fix below (2026-11-29), and a random battle's objective.
+  - Isilud's opening line came out as Wiegraf's line for the round's end, under Wiegraf's name beside Isilud's face.
+    That's ReMixed's own slip, the same on the PS1: its opening picks the wrong line. The opening now shows Isilud's
+    line and Wiegraf's comes at the round's end. A build check now looks at every ReMixed event for a named line shown
+    by two different characters. This was the only one (Chocobo Defense's two chocobos and Of Vagrants' Robo-Cats share
+    their lines, as they should). `tests/quick/shrine-knights-isilud-opening.txt`
+  - The pause menu's objective read "Protect Cloud!". The remaster sets a battle's objective only when its opening
+    shows the battle's conditions, and it never resets it. Most of ReMixed's battles don't show them (its missions'
+    first rounds, its side stories, its random battles), so each kept the last story battle's objective. Every
+    ReMixed battle now sets its own as it starts: the one its opening shows if it has one; "Defeat all enemies!" where
+    one of its endings waits for the enemies to be down (the Shrine Knights, most missions, random battles); otherwise a
+    blank line rather than a wrong one (Teioh, Nightmares and Be A Beta, which end on particular units, and scenes).
+    `tests/quick/shrine-knights-objective.txt`, `tests/quick/random-battle-objective.txt`
+  - The second round never came. As a round ends, its event reloads the battle for the next round, and since
+    2026-11-22 the mod took that reload for a battle resumed from a save and put the first round's conditions back,
+    so nothing ever started round 2 (seen on the laptop, 2026-11-29: Ramza alone on the field as a Guest). The mod now
+    tells an event's reload apart and keeps the conditions the event loaded. The same reload ends the Shrine Knights'
+    second and third rounds, and two of the Argath campaign's battles and one side story use it too. Found on the way:
+    the round only ends once no enemy is left, and the mod counted only fallen, crystallized or treasure-chest
+    enemies, where ReMixed also counts petrified, vampire (Blood Suck) and invited ones, so one of those would also
+    have kept a round going. That test now uses the game's own list, for every ReMixed battle that ends with its
+    enemies down. `tests/quick/shrine-knights-petrified-round.txt` *small*
 - [x] Brave Story's first round didn't end once its enemies were down (seen on the PC, 2026-11-07 and 2026-11-12;
   after the enemies fell it eventually crashed on a target with no sprite). Fixed 2026-11-15: ReMixed's type-0x16
   condition now checks all 21 battle slots itself and succeeds only when no live enemy remains, including the event-
@@ -448,18 +481,91 @@ battle, Testing).
   own: its battle data makes him at the tavern at a fixed level 20 (vanilla, and the remaster, scale him with the
   party). ReMixed's Fixed or Minimum Levels option, off by default, would raise him on the PS1; the port applies that
   option to enemies only, so with it on he still joins at 20 here. Nothing changed. *small*
-- [ ] Dragon Tech's help box (a tester, 2026-11-28: no pop-up for Dragon Tech). With the cursor on Dragon Tech the
+- [x] Long lines cut off after their first box (a tester, 2026-11-28: 1-A's troupe leader at the monster show,
+  "What care is it of yours, anyway? The beast is not worth the grief..." stopped there, with no red name). The
+  port shows a long line of ReMixed's in boxes of about 170 characters, one after another, but only in the two
+  speech boxes; in any other box (one with no portrait, a thought bubble, narration, the 0x70 boxes of ReMixed's
+  later scenes) the rest of the line never came. 26 lines in all, among them Reis's and Bremondt's long speeches in
+  Beowulf's story and Algus's, Gafgarion's and Adramelk's in their scenes. Every box now goes on page by page, and the
+  build stops on a line left so. On the PS1 the troupe leader has a face and his name in red, over three boxes; the
+  port gives him a box with no portrait (he has no face of the remaster's), with his name over it as every speaker's
+  (the remaster writes names in white). Seen in the game (the laptop, 2026-11-29,
+  `tests/quick/troupe-leader-boxes.txt`): his name, then his line's second box ("I spent weeks putting it to whip and
+  iron..."). The 0x70 boxes' pages aren't seen in the game yet (they come in scenes inside battles). *small*
+- [x] Dragon Tech's help box (a tester, 2026-11-28: no pop-up for Dragon Tech). With the cursor on Dragon Tech the
   battle menu kept the box of the command before it (Jump's); the abilities in its list had theirs. The remaster
   puts up a command's box only for Attack, Defend, Equip Change and the unit's primary and secondary; a command the
-  mod adds to the menu (Dragon Tech, Two Spells' extra magic lists, a rider's mount skillset) got none. Fixed for
-  all of them in the build (`Patches/TwoSpells.cs`, the menu's owner test); to see in the game
-  (`tests/quick/dragon-tech-help.txt`). *small*
+  mod adds to the menu (Dragon Tech, Two Spells' extra magic lists, a rider's mount skillset) got none. Now each
+  such command gets its box as a secondary does (`Patches/TwoSpells.cs`). Seen in the game (the laptop, 2026-11-29,
+  `tests/quick/dragon-tech-help.txt`): on Jump its box, on Dragon Tech its own ("Uses special kinds of attacks
+  normally exclusive to dragons and dragonkin"), then the Breaths'. *small*
 - [ ] Damage numbers over the units an ability hits (a tester, 2026-11-28: Unholy Sacrifice showed a number over one
-  enemy only, though all in its area took damage; Cloud's Limit showed none in his first battle). Not reproduced
-  yet: in a random battle (`tests/quick/damage-numbers.txt`, on the laptop) Unholy Sacrifice showed a number over
-  both allies it hit and the user's own recoil (one Max HP/3, as in ReMixed). Still to see: Braver and Omnislash
-  (ReMixed's weapon-skill formula), and the tester's own case (which battle, enemies hit). *small*
+  enemy only, though all in its area took damage; Cloud's Limit showed none in his first battle). Not reproduced:
+  in random battles on the laptop (`tests/quick/damage-numbers.txt`, 2026-11-28/29) Unholy Sacrifice showed a
+  number over each ally it hit and the user's own recoil (one Max HP/3, as in ReMixed), and Braver (ReMixed's
+  weapon-skill formula) its number over its target. Omnislash's animation outran the case's 32-second frames, so its
+  numbers weren't caught. Waits on the tester's own case: which battle, and whether the units hit were enemies with
+  reactions. *small*
 
+- [x] Side chapter 1-A with a New Game+ party (a tester on 0.9.45). Three faults, fixed 2026-11-28. Seen in the
+  laptop's game (2026-11-29, `tests/quick/side-chapter-new-game-plus.txt`): Agrias leading from Ramza's place and not
+  away, one Agrias, Mustadio and Beowulf (moved up from Ramza's aside place) away, the old Alicia 1-A's, Whitney
+  joined. 1-A sets the old party aside as it starts,
+  but only the first 20 roster places, the PS1's; a big party's later recruits (monsters, Beowulf, Reis...) stayed
+  in its battles. Now everyone goes aside, and comes back at 1-A's end. An Agrias already in the party was set aside
+  too, and no new one joined, so Whitney, the first to join, took Ramza's place: the formation called her "Ramza",
+  and the battles' lines came from an Agrias who wasn't there: with no face (Finath River, Bervenia), or as a line
+  of caption text flashing across the screen instead of a box (Dugeura Pass, the Raise route). Finath River's scene
+  in the battle (Bryn: "Do those tentacled horrors ride upon chocobos now?!", then Agrias's choice to count the
+  chocobo riders as allies, strike at both, or still hold them as allies) never came: ReMixed starts it on Bryn's
+  turn only with Agrias on the field (a tester on 0.9.45, who guessed as much). Grogh Heights' lines in the battle
+  the same: ReMixed runs them on Agrias's own turn. Now the party's Agrias leads 1-A, at her
+  level and as the Holy Knight she is (1-A's own Agrias is a Holy Knight in the port; ReMixed would have made her its
+  "Lionsguard Agrias", a young knight on unit and job number 0x22, which the remaster gives Mustadio). And Mustadio came out of the lockout, as 1-A looked for its young
+  Agrias by his number; not any more. And a party of 20 or more never had 1-A's offer at all (ReMixed wants its last
+  two places free, which in the remaster are party places): those two units move up first. The old Lv 8 Alicia and Lavian are 1-A's knights again rather than new ones:
+  that's ReMixed's own way (it takes the party's Alicia and Lavian if it has them). Past 1-A, the same run kept
+  Whitney, stuck as the stand-in "Ramza" (critical for the tester): 1-A's end puts Ramza back where Agrias is, and
+  sends Whitney away, but the remaster never sends away whoever is in Ramza's place. With Agrias leading, Ramza
+  comes back to his place and Whitney goes; a save already like that is put right as it loads (Whitney dismissed,
+  her gear to the inventory, Ramza back in his place; seen in the laptop's game, `tests/quick/whitney-as-ramza-repair.txt`). 1-A's Agrias becoming chapter 2's guest
+  at her own level, with a fixed set of chapter-2 gear and her own going to the inventory (the tester's Excalibur),
+  is ReMixed's own end of 1-A. *small*
+- [ ] 1-A's roads on the world map were drawn backwards, from the place just shown to the party (a tester on 0.9.45,
+  with arrows drawn on a screenshot; the Argath campaign's two roads too). 0.9.5 had turned the road data round; the
+  remaster's own roads name where the party is first. Fixed 2026-11-28, not seen in the game yet (the same test
+  films them). *small*
+- [ ] The title's "IVALICE REMIXED" plaque ran into the menu once New Game+ is unlocked, as the menu gets a row
+  more (a tester on 0.9.45). It's raised 28 pixels, into the empty band under "THE IVALICE" (fixed 2026-11-28,
+  `tests/quick/title-plaque.txt` for a frame of it; the New Game+ menu itself needs a cleared save). *small*
+- [ ] Bervenia's battle in 1-A started with battle music, then changed to a town scene's music partway and kept
+  it (a tester on 0.9.45, New Game+). The battle plays ReMixed's two tracks for it, 8 and then 0x55, the second the
+  same one ReMixed's scene plays on that map just before; the scene itself opens on 0x53. Not heard yet (the hidden
+  game is muted): to hear against ReMixed on the PS1, and to try again once Agrias leads 1-A as she should. *small*
+- [x] "Objective: Defeat all enemies!" over chapter 1's end, as it hands on to 1-A's offer, with Cid alone on the
+  map (a tester on 0.9.45, New Game+: "I can't beat Cid. It just ain't happening"; the offer then came up as
+  expected). No fight: it was the remaster's battle banner over the scene, put there by the port. Since 0.9.8 the
+  offer called up one of the remaster's screens before its question, taken for its save prompt; it is the banner
+  (seen in the laptop's game, 2026-11-29, for several seconds before "Chapter 1 has been completed"). ReMixed on the
+  PS1 shows neither there, so it's gone (fixed 2026-11-29; seen in the laptop's game: the explanation straight after
+  the fade-in). A real save prompt there is
+  the same tester's idea ("I would LOVE a save prompt right after completing chapter 1"), for you to decide on: it
+  needs the remaster's save screen found. *small*
+- [ ] ReMixed's Extra Options and the maps paid for with Reveal Treasures start afresh in New Game+ (a tester on
+  0.9.45; they asked whether it's by design). Both are kept in the save's story variables, as ReMixed keeps them,
+  and New Game+ starts those afresh; a new save takes the mod's settings (Configure Mod) as its options. Carrying
+  them over needs the mod to tell a New Game+ start from a new game and read the cleared save's variables, which
+  hasn't been looked into. Until then, setting Configure Mod's options as wanted before New Game+ gives them to it.
+  *medium*
+- [ ] Luso's battle at Mandalia plays again in New Game+ (a tester on 0.9.45: could it make a second Luso, or write
+  the new one over the old?). ReMixed's own: its events make the battle's Luso a guest and offer his join only when
+  the party hasn't him, and the mod keeps a story character who'd join twice out. Not seen in the game yet
+  (`tests/quick/mandalia-luso-again.txt`: one Luso after the battle, the old one). *small*
+- [x] "To falsely claim the title title of Lionsguard" in Grogh Heights' second scene (a tester on 0.9.45): a slip in
+  ReMixed's own text (its PSP script), put right in the port (fixed 2026-11-28, checked in the build). *small*
+- [x] The speaker "Dancer" over "We are players in a company of minstrels..." in Bryn and Lorne's scene (a tester
+  on 0.9.45): ReMixed's own. It's Bryn's line, and ReMixed calls her the Dancer (and Lorne the Bard) until they
+  give their names later in the scene; its PSX script heads the same line "Dancer".
 - [x] Mount Bervenia's dark-Agrias battle (VOLCANO) showed no move or target highlights on its lava, though
   abilities could still be aimed there, and some highlights on the ground went partly into it (the user,
   2026-11-28). The tile highlights are panels the build makes for the maps it draws itself (`tools/maps.py`), and two
@@ -706,6 +812,11 @@ the Lionel scene's event art and Two Shots have sessions of their own):
   - The dream's knight, reported with no sprite and no portrait on the Deck: on the PC he draws, under the name
     "Knight" with a knight's own face, not Orlandeau's (the dream is played on the way in
     `tests/quick/side-chapter-roads.txt`). Not seen on a Deck.
+    Later (2026-11-29), a tester saw the wrong face on his lines: a brown-haired man in armour instead of Gareth's
+    fair-haired one. The build had been sending his face to another man's portrait, and his first line ("Caught
+    you!") names a portrait the remaster doesn't take. All of his lines now show Gareth's face, seen in the PC game
+    beside ReMixed on the PS1 (`tests/quick/dream-gareth-portrait.txt`). His sprite is right but drawn darker than on
+    the PS1; that goes with the missing ghostly tint (the Mount Bervenia copies' look), still open.
   - Agrias "walking in place while Valmafra and Elias talk on": the scene is the chapel at Riovanes, after the
     Yuguewood. She stands at the foot of the aisle seen from behind, in poses of ReMixed's own with her feet apart
     as in mid-stride, and holds each while the others speak. Seen on the PC both ways through the scene (her first
@@ -752,6 +863,18 @@ the Lionel scene's event art and Two Shots have sessions of their own):
   loaded guest Beowulf who joins. A save that has already lost him doesn't get him back. Seen in the hidden PC game
   (2026-11-28, `tests/quick/gollund-end-beowulf-joins.txt`): Beowulf's join screen, then the dragon Reis's, and each
   into the party (roster slots 3 and 4), no unit kept out. *small*
+- [x] No chance to save between the Gollund colliery's first and second battles: the first battle (ReMixed's dragon
+  hunters) went straight into the second (a tester, 2026-11-28). In ReMixed, as in the remaster's own colliery battles,
+  a battle that leaves the next one queued goes back to the world map, which asks to save and then starts it. The port
+  had joined such battles directly. Now each goes back to the world map with the next one queued, wherever ReMixed's
+  battles do it: Gollund's first battle, Beowulf's Lionel arc (the gate battle to Bremondt's, and the ambush scene to
+  the gate), Mount Bervenia's first battle to its summoning scene, and the Argath campaign's run of four battles
+  to Fort Zeakden. The hunters' scene has no voices because all of its lines are ReMixed's own: the remaster's
+  first colliery battle has no dialogue to keep. Seen on the laptop (2026-11-29,
+  `tests/quick/gollund-first-battle-world-map.txt` and `lionel-gate-world-map.txt`): each battle ends with the next
+  one queued, the world map puts up the remaster's between-battles Units screen ("Return to World Map"), and leaving
+  it starts the next battle ("Colliery Slope", "Lionel Castle Oratory"). Mount Bervenia and the Argath campaign's
+  battles are built the same way but weren't run. *small*
 - [x] The road from the Zeklaus Desert to Dorter was drawn grey in side chapter 1-A, though the party walks it (a
   tester, 2026-11-22), and the objective's diamond stood on Dorter all through the chapter, whatever its objective line
   said. The remaster keeps its own count of the story, which only its own scenes move on. From it the world map takes
@@ -1719,8 +1842,8 @@ In order:
   exits had jumped straight to display state 7, which tears down the map, so the results UI appeared over black as
   soon as the final enemy fell. They now run the stock state 2-6 sequence before the roster writer. A Mandalia
   victory showed “THE ENEMY IS VANQUISHED”, Spoils of War and gil over the still-rendered battlefield.
-- [x] The end of chapter 1 offers a save before the 1-A / chapter-2 decision (built 2026-11-17). Event 0x0EC invokes
-  the remaster's native save display state 8 immediately before the choice and closes it with state 0 afterward.
+- [x] The end of chapter 1 offered a save before the 1-A / chapter-2 decision (built 2026-11-17). It never did: the
+  screen it called up is the remaster's battle objective banner, taken out 2026-11-29 (the item in Open).
 - [x] Luso's Mandalia/Araguay return scenes defer their roster writer to the scene's join (2026-11-17). This was
   meant to let the remaster's join screen show him, but the join it used then never shows one (found 2026-11-18, when
   Boco was reported joining with no screen); the scenes keep ReMixed's own join now, which does (Reported by a

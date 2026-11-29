@@ -17,6 +17,7 @@ import ctypes
 import ctypes.wintypes as wt
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -113,13 +114,162 @@ def screenshot(desktop: int, path: Path) -> str:
     return f"{width}x{height}, PrintWindow {ok}"
 
 
+GAME, LAUNCHER = "FFT_enhanced.exe", "Reloaded-II.exe"
+# The harness's own drivers: a quick_test, harness, smoke or headless_pc run left going (a background task stopped
+# without its children, a script that gave up) can start or drive a game after a stop, so a stop ends them too.
+DRIVERS = re.compile(r"[\\/](quick_test|harness|smoke|headless_pc)\.py\b", re.IGNORECASE)
+
+_kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+_kernel32.CreateToolhelp32Snapshot.restype = wt.HANDLE
+_kernel32.CreateToolhelp32Snapshot.argtypes = (wt.DWORD, wt.DWORD)
+_kernel32.OpenProcess.restype = wt.HANDLE
+_kernel32.OpenProcess.argtypes = (wt.DWORD, wt.BOOL, wt.DWORD)
+_kernel32.TerminateProcess.argtypes = (wt.HANDLE, wt.UINT)
+_kernel32.WaitForSingleObject.argtypes = (wt.HANDLE, wt.DWORD)
+_kernel32.WaitForSingleObject.restype = wt.DWORD
+_kernel32.CloseHandle.argtypes = (wt.HANDLE,)
+INVALID_HANDLE = wt.HANDLE(-1).value
+PROCESS_TERMINATE, SYNCHRONIZE, QUERY_LIMITED = 0x0001, 0x00100000, 0x1000
+
+
+class PROCESSENTRY32W(ctypes.Structure):
+    _fields_ = [("dwSize", wt.DWORD), ("cntUsage", wt.DWORD), ("th32ProcessID", wt.DWORD),
+                ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wt.DWORD), ("cntThreads", wt.DWORD),
+                ("th32ParentProcessID", wt.DWORD), ("pcPriClassBase", wt.LONG), ("dwFlags", wt.DWORD),
+                ("szExeFile", wt.WCHAR * 260)]
+
+
+_kernel32.Process32FirstW.argtypes = _kernel32.Process32NextW.argtypes = (wt.HANDLE, ctypes.POINTER(PROCESSENTRY32W))
+
+
+def processes() -> list[tuple[int, int, str]]:
+    """Every process as (PID, parent PID, exe name), read in this process (no tasklist to start, which can fail to
+    start itself on a loaded PC and then reads as "no game"). Raises OSError when Windows won't list them."""
+    snapshot = _kernel32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    if snapshot in (None, INVALID_HANDLE):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        entry = PROCESSENTRY32W(dwSize=ctypes.sizeof(PROCESSENTRY32W))
+        found = []
+        more = _kernel32.Process32FirstW(snapshot, ctypes.byref(entry))
+        while more:
+            found.append((entry.th32ProcessID, entry.th32ParentProcessID, entry.szExeFile))
+            more = _kernel32.Process32NextW(snapshot, ctypes.byref(entry))
+        return found
+    finally:
+        _kernel32.CloseHandle(snapshot)
+
+
+def pids(image: str) -> list[int]:
+    return [pid for pid, _, name in processes() if name.lower() == image.lower()]
+
+
 def game_running() -> bool:
-    out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq FFT_enhanced.exe", "/NH"], capture_output=True, text=True).stdout
-    return "FFT_enhanced.exe" in out
+    return bool(pids(GAME))
 
 
-def end(image: str) -> None:
-    subprocess.run(["taskkill", "/F", "/IM", image], capture_output=True)
+def command_line(pid: int) -> str:
+    """A process's command line ("" when it can't be read), by NtQueryInformationProcess's
+    ProcessCommandLineInformation (60)."""
+    handle = _kernel32.OpenProcess(QUERY_LIMITED, False, pid)
+    if not handle:
+        return ""
+    try:
+        ntdll = ctypes.WinDLL("ntdll")
+        size = wt.ULONG(0)
+        buffer = ctypes.create_string_buffer(8192)
+        for _ in range(2):
+            status = ntdll.NtQueryInformationProcess(wt.HANDLE(handle), 60, buffer, len(buffer), ctypes.byref(size))
+            if status & 0xFFFFFFFF == 0xC0000004 and size.value > len(buffer):  # STATUS_INFO_LENGTH_MISMATCH
+                buffer = ctypes.create_string_buffer(size.value)
+                continue
+            break
+        if status != 0:
+            return ""
+        length = ctypes.c_ushort.from_buffer(buffer, 0).value  # a UNICODE_STRING whose text follows it
+        address = ctypes.c_void_p.from_buffer(buffer, ctypes.sizeof(ctypes.c_void_p)).value
+        return ctypes.wstring_at(address, length // 2) if address else ""
+    finally:
+        _kernel32.CloseHandle(handle)
+
+
+def terminate(pid: int, wait: float = 10) -> bool:
+    """End one process and wait for it to be gone (TerminateProcess returns before the process has exited, and a game
+    still exiting reads as running to the next start). True once it's gone."""
+    handle = _kernel32.OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE | QUERY_LIMITED, False, pid)
+    if not handle:
+        if ctypes.get_last_error() == 87:  # ERROR_INVALID_PARAMETER: no such process any more
+            return True
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True)
+        return pid not in {p for p, _, _ in processes()}
+    try:
+        if _kernel32.WaitForSingleObject(handle, 0) == 0:
+            return True
+        _kernel32.TerminateProcess(handle, 1)
+        return _kernel32.WaitForSingleObject(handle, int(wait * 1000)) == 0
+    finally:
+        _kernel32.CloseHandle(handle)
+
+
+def end(image: str) -> list[int]:
+    """End every process of this exe; the PIDs still running after it."""
+    return [pid for pid in pids(image) if not terminate(pid)]
+
+
+def desktop_pids() -> set[int]:
+    """The processes with a window on the hidden desktop (the game, a dialog of its own)."""
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    user32.OpenDesktopW.restype = wt.HANDLE
+    desktop = user32.OpenDesktopW(DESKTOP, 0, False, 0x0001 | 0x0040)  # DESKTOP_READOBJECTS | DESKTOP_ENUMERATE
+    if not desktop:
+        return set()
+    found: set[int] = set()
+
+    @ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+    def each(hwnd, _):
+        pid = wt.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        found.add(pid.value)
+        return True
+    try:
+        user32.EnumDesktopWindows(wt.HANDLE(desktop), each, 0)
+    finally:
+        user32.CloseDesktop(wt.HANDLE(desktop))
+    return found - {0}
+
+
+def end_game(timeout: float = 30) -> list[str]:
+    """End everything a harness run starts: its drivers still running (quick_test, harness, smoke, headless_pc; not
+    this process or the ones that started it), Reloaded-II, the game and a crash report's window on the hidden
+    desktop, in that order so nothing left can start another game. Waits until each is gone, and returns what is
+    still running after `timeout` seconds ("FFT_enhanced.exe (PID 26172)"), so a caller can report it: an empty list
+    means no FFT_enhanced.exe is left."""
+    listed = processes()
+    parents = {pid: parent for pid, parent, _ in listed}
+    mine, pid = set(), os.getpid()
+    while pid and pid not in mine:
+        mine.add(pid)
+        pid = parents.get(pid, 0)
+    deadline = time.monotonic() + timeout
+    while True:
+        listed = processes()
+        names = {pid: name for pid, _, name in listed}
+        drivers = [pid for pid, _, name in listed if name.lower().startswith("python") and pid not in mine
+                   and DRIVERS.search(command_line(pid))]
+        # A window on the hidden desktop counts only when it's a crash report's (the game's console goes with the
+        # game), never a shared process's that happened to open one there.
+        reports = [pid for pid in desktop_pids() if names.get(pid, "").lower() == "werfault.exe"]
+        targets = drivers + pids(LAUNCHER) + pids(GAME) + sorted(reports)
+        targets = list(dict.fromkeys(pid for pid in targets if pid not in mine and pid in names))
+        left = [pid for pid in targets
+                if not terminate(pid, wait=max(1.0, min(10.0, deadline - time.monotonic())))]
+        if not left and not game_running():
+            return []
+        if time.monotonic() > deadline:
+            names = {pid: name for pid, _, name in processes()}
+            still = set(left) | set(pids(GAME))
+            return [f"{names.get(pid, '?')} (PID {pid})" for pid in sorted(still) if pid in names]
+        time.sleep(1)
 
 
 def main() -> None:
@@ -186,9 +336,7 @@ def main() -> None:
     finally:
         if args.shots:
             stop.set()
-        end("FFT_enhanced.exe")
-        end("Reloaded-II.exe")
-        time.sleep(1)
+        left = end_game()
         user32.CloseDesktop(desktop)
         (mod / "autopilot.txt").unlink(missing_ok=True)
     new = sorted(set(logs.glob("*.txt")) - before, key=lambda p: p.stat().st_mtime)
@@ -200,6 +348,9 @@ def main() -> None:
     if crash.exists():
         print("--- crash.txt")
         print(crash.read_text(encoding="utf-8"))
+    if left:
+        sys.exit(f"the game could not be stopped: {', '.join(left)} still running")
+    print("stopped: no FFT_enhanced.exe left")
 
 
 if __name__ == "__main__":

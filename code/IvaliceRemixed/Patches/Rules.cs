@@ -793,7 +793,8 @@ internal static unsafe class Rules
             try
             {
                 data.TryGetProperty("side-chapter-objectives", out var objectives);
-                RemixedScenarios.Install(game, objectives);
+                data.TryGetProperty("scenario-objectives", out var battleObjectives);
+                RemixedScenarios.Install(game, objectives, battleObjectives);
                 enabled.Add("ReMixed's own scenarios (its missions, side stories and campaigns) in the remaster's tables");
                 enabled.Add(SpriteScale.Install(game));
             }

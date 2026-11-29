@@ -780,8 +780,11 @@ def check_bervenia() -> str:
         raise AssertionError("Bervenia must stage the summon before the second deployment on map 119")
     if len({r[7:9] for r in (first, scene, battle)}) != 3:
         raise AssertionError("Bervenia's successive setups reuse cached units")
-    if bytes.fromhex("cd 81 b6 01") not in event(0x2EA) or bytes.fromhex("cd 81 eb 02") not in event(0x1B6):
-        raise AssertionError("Bervenia does not reach the summoning scene and then the formation")
+    # The first battle goes back to the world map with the summoning scene in var 0x55, as ReMixed's event 8 queues it
+    # (build_mod.py's world_queue: 438 as 200 + 200 + 38), so the world map asks to save between the two.
+    queued = bytes.fromhex("be 55 00 b0 55 00 c8 00 b0 55 00 c8 00 b0 55 00 26 00 cd 80 00 00")
+    if queued not in event(0x2EA) or bytes.fromhex("cd 81 eb 02") not in event(0x1B6):
+        raise AssertionError("Bervenia does not reach the summoning scene through the world map, then the formation")
     if MENU_FADE_IN + bytes.fromhex("0d fa") not in event(0x2EB):
         raise AssertionError("the manifestation battle replays its summoning scene")
     entries = scenario_own_entries()
@@ -926,8 +929,9 @@ def check_side_chapter_opening_route() -> str:
         entries.setdefault(entry, []).append((kind, json.loads(values), variable, first, second))
     db.close()
     for flag, kind, place, other in expected:
-        action_operands = ((other, place) if kind == WORLD_ROUTE else
-                           (place, WORLD_EVENT_UNUSED if other is None else other))
+        # A route's source first, its destination second, as the remaster's own rows have them (build_mod.py
+        # write_world_starts).
+        action_operands = (place, WORLD_EVENT_UNUSED if other is None else other)
         candidates = [rows for rows in entries.values()
                       if (kind, [], 0, *action_operands) in rows
                       and (1, [0], flag, WORLD_EVENT_UNUSED, WORLD_EVENT_UNUSED) in rows]

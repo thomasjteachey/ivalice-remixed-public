@@ -134,6 +134,7 @@ try
         problems += SelfTest.DismissByNameRule(game, log);
         problems += SelfTest.SideChapterRepair(log);
         problems += SelfTest.RepeatJoins(log);
+        problems += SelfTest.SideChapterNewGamePlus(log);
         problems += SelfTest.WorldRoadRules(game, log);
         problems += SelfTest.QuestMarkerRules(game, log);
         problems += SelfTest.EventUnitNumbers(game, log);
@@ -5340,6 +5341,80 @@ internal static unsafe class SelfTest
     /// loaded from the roster, a random name and an empty slot do as before, and so does Ashley's join after the Lich's
     /// battle, which has her guest copy in the roster. Then a save an earlier build left with
     /// both Agrias (OldGuests.GuestSideChapterAgrias): 1-A's takes the guest slot while Agrias is a guest, once.</summary>
+    /// <summary>Side chapter 1-A's start and end with a New Game+ party (SideChapterRoster): after ReMixed's start has
+    /// set Ramza aside and marked the PS1's 20 slots away, the units past them are marked too and the roster's Agrias goes
+    /// into Ramza's empty slot 0, not away; at the end the mark comes off those units again, a real errand's bit kept.
+    /// A first game's start (no Agrias) and a slot 0 that isn't empty move nobody.</summary>
+    public static int SideChapterNewGamePlus(Log log)
+    {
+        const int size = UnitTables.RosterSize;
+        var roster = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(UnitTables.RosterSlots * size);
+        for (var k = 0; k < UnitTables.RosterSlots; k++)
+            roster[k * size + 1] = 0xFF;
+        byte* Record(int slot, byte sprites, int name, byte errand)
+        {
+            var r = roster + slot * size;
+            r[0] = sprites;
+            r[1] = (byte)slot;
+            r[OldGuests.RosterErrand] = errand;
+            *(int*)(r + OldGuests.RosterName) = name;
+            return r;
+        }
+        // As ReMixed's start leaves it: Ramza in 19, slot 0 empty, slots 1-18 marked; past them unmarked.
+        Record(19, 0x01, 0x01, SideChapterRoster.Away);
+        Record(5, 0x80, 0x123, SideChapterRoster.Away);
+        Record(12, OldGuests.Agrias, OldGuests.Agrias, SideChapterRoster.Away); // Lv 78 Holy Knight Agrias
+        Record(23, 0x82, 0x150, 0);                                               // a monster
+        Record(31, 0x1F, 0x1F, 0x01);                                             // Beowulf, on an errand
+        var (marked, from) = SideChapterRoster.Aside(roster);
+        var again = SideChapterRoster.Aside(roster);
+        var first = roster;
+        var ok = marked == 2 && from == 12 && again == (0, -1) && first[1] == 0 && first[0] == OldGuests.Agrias
+                 && *(int*)(first + OldGuests.RosterName) == OldGuests.Agrias && first[OldGuests.RosterErrand] == 0
+                 && roster[12 * size + 1] == 0xFF && roster[23 * size + OldGuests.RosterErrand] == SideChapterRoster.Away
+                 && roster[31 * size + OldGuests.RosterErrand] == (0x01 | SideChapterRoster.Away);
+        var back = SideChapterRoster.Back(roster);
+        ok &= back == 2 && roster[23 * size + OldGuests.RosterErrand] == 0 && roster[31 * size + OldGuests.RosterErrand] == 0x01
+              && roster[19 * size + OldGuests.RosterErrand] == SideChapterRoster.Away; // the PS1's 20 are the event's own
+        // A first game: no Agrias in the roster, slot 0 left empty for 1-A's own to join into.
+        for (var k = 0; k < UnitTables.RosterSlots; k++)
+            roster[k * size + 1] = 0xFF;
+        Record(19, 0x01, 0x01, SideChapterRoster.Away);
+        Record(2, 0x80, 0x123, SideChapterRoster.Away);
+        var fresh = SideChapterRoster.Aside(roster);
+        ok &= fresh == (0, -1) && roster[1] == 0xFF;
+        // A party of 20 or more: 18 and 19 taken. They move to the first free slots past the PS1's 20 (20 is taken).
+        Record(18, 0x80, 0x124, 0);
+        Record(20, 0x80, 0x125, 0);
+        var room = SideChapterRoster.MakeRoom(roster);
+        var roomAgain = SideChapterRoster.MakeRoom(roster);
+        ok &= room.Count == 2 && room[0] == (18, 21) && room[1] == (19, 22) && roomAgain.Count == 0
+              && roster[18 * size + 1] == 0xFF && roster[19 * size + 1] == 0xFF && roster[21 * size + 1] == 21
+              && *(int*)(roster + 21 * size + OldGuests.RosterName) == 0x124 && roster[22 * size] == 0x01;
+        // An earlier build's chapter 2 after 1-A with a New Game+ party: Whitney in slot 0, Ramza in 12, Excalibur on her.
+        for (var k = 0; k < UnitTables.RosterSlots; k++)
+            roster[k * size + 1] = 0xFF;
+        var inventory = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(OldGuests.Items);
+        var whitneyRecord = Record(0, 0x81, OldGuests.Whitney, 0);
+        *(ushort*)(whitneyRecord + OldGuests.Equipment) = 0x24;
+        Record(12, 0x02, 0x02, SideChapterRoster.Away);
+        var during = OldGuests.RepairWhitneyAsRamza(roster, inventory, 0x10, sideChapter: true);
+        var early = OldGuests.RepairWhitneyAsRamza(roster, inventory, OldGuests.ChapterTwoOpening - 1, false);
+        var whitneyFix = OldGuests.RepairWhitneyAsRamza(roster, inventory, 0x10, false);
+        var whitneyAgain = OldGuests.RepairWhitneyAsRamza(roster, inventory, 0x10, false);
+        ok &= during == (-1, 0) && early == (-1, 0) && whitneyFix == (12, 12) && whitneyAgain == (-1, 0)
+              && roster[0] == 0x02 && roster[1] == 0 && roster[OldGuests.RosterErrand] == 0 && roster[12 * size + 1] == 0xFF
+              && inventory[0x24] == 1;
+        System.Runtime.InteropServices.NativeMemory.Free(inventory);
+        System.Runtime.InteropServices.NativeMemory.Free(roster);
+        log.Info($"self-test: 1-A's start with a New Game+ party marks {marked} unit(s) past the PS1's 20 away and moves "
+                 + $"Agrias from slot {from} into slot 0, its end brings {back} back; a first game's moves nobody; a full "
+                 + $"party's 18 and 19 make room ({string.Join(", ", room.Select(m => $"{m.From} to {m.To}"))}); an earlier build's "
+                 + $"Whitney as Ramza after 1-A: dismissed from {whitneyFix.Whitney}, Ramza back from {whitneyFix.Ramza}"
+                 + (ok ? "" : ": WRONG"));
+        return ok ? 0 : 1;
+    }
+
     public static int RepeatJoins(Log log)
     {
         const int size = UnitTables.RosterSize;
@@ -7686,6 +7761,25 @@ internal static unsafe class SelfTest
         var elsewhere = Test(0x25, 1, 1, 4, 0);
         Check($"a team on a tile: team 1 {team1}, team 0 {team0}, any enemy {anyEnemy}, another tile {elsewhere}",
               team1 == 1 && team0 == 0 && anyEnemy == 1 && elsewhere == 0);
+        // The plain victory (0x16) as the game's own test has it: an enemy out of the battle by any status the status
+        // table marks so (offline, the vanilla table's: Crystal, Dead, Petrify, Invite, Blood Suck, Treasure), so a
+        // petrified or vampire enemy no longer holds a round open (the Shrine Knights' first round).
+        RemixedScenarios.ResetVictoryObservation();
+        var standing = Test(0x16);
+        var outcomes = new List<string>();
+        foreach (var (name, at, bit) in new[] { ("Dead", 0x61, 0x20), ("Crystal", 0x61, 0x40), ("Petrify", 0x62, 0x80),
+                                                ("Invite", 0x62, 0x40), ("Blood Suck", 0x62, 0x04), ("Treasure", 0x62, 0x01) })
+        {
+            enemy[at] = (byte)bit;
+            outcomes.Add($"{name} {Test(0x16)}");
+            enemy[at] = 0;
+        }
+        enemy[0x62] = 0x20; // Darkness (status 10): still standing
+        var darkened = Test(0x16);
+        enemy[0x62] = 0;
+        RemixedScenarios.ResetVictoryObservation();
+        Check($"the plain victory: an enemy standing {standing}, in Darkness {darkened}; out by {string.Join(", ", outcomes)}",
+              standing == 0 && darkened == 0 && outcomes.All(o => o.EndsWith(" 1")));
         // Araguay's absent save-backed Boco leaves battle id 0x80 in a zeroed slot. An HP-at-most-zero condition
         // about that placeholder must be false; once it has an actual unit record, the stock checker owns the test.
         var emptyActor = units;
@@ -7967,6 +8061,23 @@ internal static unsafe class SelfTest
         Check($"the scenario table, the formation table, the start, the running event, the party's location, the condition "
               + $"walker and its checker: {places}",
               places == "0x8ECAB0 0x7AE2D0 0x2D28C8 0x782A94 0xD493E8 0x2391C4 0x239294");
+        // The pause menu's objective (0xD3AD54, kept by DisplayConditions' handler 0x2CA3AC) and the statuses that put a
+        // unit out of the battle (the first row of masks, 0x11A6A70, read by 0x278FA8); a ReMixed battle's own
+        // objective goes in as it's set up, and a scenario the build gave none keeps what's there.
+        var objectivePlaces = $"0x{(nint)RemixedScenarios.Objective - game.Image.ImageStart:X} "
+                              + $"0x{(nint)RemixedScenarios.OutMask - game.Image.ImageStart:X} "
+                              + $"0x{(nint)RemixedScenarios.EventReload - game.Image.ImageStart:X}";
+        var objectiveBefore = *RemixedScenarios.Objective;
+        RemixedScenarios.Objectives[0x7FF0] = 0;
+        *RemixedScenarios.Objective = 12; // "Protect Cloud!", the last battle's
+        var objectiveSet = RemixedScenarios.SetObjective(0x7FF0) && *RemixedScenarios.Objective == 0;
+        *RemixedScenarios.Objective = 12;
+        var objectiveLeft = !RemixedScenarios.SetObjective(0x7FF1) && *RemixedScenarios.Objective == 12;
+        RemixedScenarios.Objectives.Remove(0x7FF0);
+        *RemixedScenarios.Objective = objectiveBefore;
+        Check($"the battle objective, the out-of-battle statuses and the event-reload mark at {objectivePlaces}; a ReMixed battle's own set over "
+              + $"the last battle's {objectiveSet}, another scenario's left {objectiveLeft}",
+              objectivePlaces == "0xD3AD54 0x11A6A70 0xD408F4" && objectiveSet && objectiveLeft);
         var hooks = $"0x{RemixedScenarios.SetupAt - game.Image.ImageStart:X} "
                     + $"0x{RemixedScenarios.ButtonsAt - game.Image.ImageStart:X} "
                     + $"0x{PackFiles.ReadFileAt - game.Image.ImageStart:X} 0x{RemixedScenarios.LoadEventAt - game.Image.ImageStart:X} "
