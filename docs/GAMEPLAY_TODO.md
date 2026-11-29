@@ -1473,8 +1473,9 @@ or new art, none of which the offline check can exercise; the rules behind them 
   keep the remaster's text. The rumor in the same event (the Lionsguard, 0x2EC) is ReMixed's tavern rumor 0x1B, posted
   since 2026-11-28 (REMIXED_RUMORS). Seen on the laptop (2026-11-29, `tests/quick/brave-story-pages.txt`): Agrias's
   and Orlandeau's 1-A pages and Ashley's, Balthier's and Luso's, beside ReMixed on the PS1. Not seen in the game: the
-  later states, the departures, and the five other new people. Left over: the new people have no small portrait in
-  the list. *medium*
+  later states, the departures, and the five other new people. The new people with a face (Ashley, Balthier, Luso,
+  Bryn, Lorne, Elias) have small portraits in the list too, cells the build adds to the remaster's list picture (seen
+  on the laptop for the first three, 2026-11-29). *medium*
 - [ ] The status chance tier in the battle info window. The hit chance the remaster shows already follows the ported
   tiers, as its preview runs the same formula code (simulated); only ReMixed's tier label is missing. Looked at 2026-11-28: ReMixed draws the
   tag as a UI sprite from 0x8015C540, reached from the info window's draw (0x8013527C, every redraw); the remaster's

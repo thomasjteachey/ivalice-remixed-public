@@ -92,6 +92,7 @@ try
         problems += SelfTest.RewrittenFormulas(game, log);
         problems += SelfTest.AngleClear(game, log);
         problems += SelfTest.TwoSpellsCommands(game, log);
+        problems += SelfTest.CommandPanelScroll(game, log);
         problems += SelfTest.TwoSpellsTurn(game, log);
         problems += SelfTest.KatanaBreaks(game, log);
         problems += SelfTest.BreakFormula(game, log);
@@ -9129,6 +9130,83 @@ internal static unsafe class SelfTest
     /// list as the game's builder leaves it; the menu's list builder for a made-up Calculator, as an extra list and
     /// as its own; Math Skill's spells through its hook; the AI's extra lists, with a stand-in for the game's part.
     /// </summary>
+    /// <summary>The Abilities panel's window (bug 46): the help box's six reads go to the mirror, and the window follows the cursor.</summary>
+    public static int CommandPanelScroll(Game game, Log log)
+    {
+        var failures = 0;
+        void Check(string name, bool ok)
+        {
+            if (!ok) failures++;
+            log.Info($"self-test: the Abilities panel, {name}{(ok ? "" : ": WRONG")}");
+        }
+        if (CommandPanel.Mirror == null)
+        {
+            Check("isn't installed", false);
+            return failures;
+        }
+        // Each read is a call of its register's stub, and its "row < 4" jump is gone.
+        var calls = CommandPanel.ReadSites.Count(site =>
+        {
+            var at = (byte*)site;
+            var target = site + 5 + *(int*)(at + 1);
+            return at[0] == 0xE8 && at[5] == 0x90 && at[6] == 0x90 && (target == CommandPanel.EdiStub || target == CommandPanel.EbxStub);
+        });
+        Check($"the help box's reads ({string.Join(" ", CommandPanel.ReadSites.Select(s => $"0x{s - game.Image.ImageStart:X}"))}) call the stubs: {calls} of 6",
+              CommandPanel.ReadSites.Count == 6 && calls == 6);
+        // The stubs as the menu loop calls them: the row in rax, the text id back in edi or ebx.
+        var saved = new int[CommandPanel.Rows * 2];
+        new Span<int>(CommandPanel.Mirror, saved.Length).CopyTo(saved);
+        int[] ids = [0xB001, 0xB00E, 0xB028, 0xB00A, 0xB00B, 0xB002];
+        for (var k = 0; k < ids.Length; k++)
+            CommandPanel.SetRow(k, ids[k], k == 4 ? 4 : 0);
+        string Read(nint stub, bool ebx)
+        {
+            var code = GameImage.AllocateCode(64);
+            var bytes = new List<byte> { 0x57, 0x53, 0x48, 0x63, 0xC1, 0x49, 0xBB };      // push rdi; push rbx; movsxd rax, ecx; mov r11, stub
+            bytes.AddRange(BitConverter.GetBytes((long)stub));
+            bytes.AddRange([0x41, 0xFF, 0xD3, 0x8B, (byte)(ebx ? 0xC3 : 0xC7), 0x5B, 0x5F, 0xC3]); // call r11; mov eax, e?x; pop rbx; pop rdi; ret
+            bytes.ToArray().CopyTo(new Span<byte>(code, bytes.Count));
+            var run = (delegate* unmanaged<int, int>)code;
+            return string.Join(" ", new[] { -1, 0, 3, 4, 5, 6, 0x7FFF }.Select(row => $"{run(row):X}"));
+        }
+        var edi = Read(CommandPanel.EdiStub, false);
+        var ebx = Read(CommandPanel.EbxStub, true);
+        Check($"the stubs read rows -1 0 3 4 5 6 0x7FFF as {edi} (edi) and {ebx} (ebx)",
+              edi == "0 B001 B00A B00B B002 0 0" && ebx == edi);
+        // The window: moved the least that shows the cursor, within the list; none for four rows or fewer.
+        var tops = string.Join(" ", new[] { (0, 3, 6), (0, 4, 6), (0, 5, 6), (2, 4, 6), (2, 1, 6), (2, 0, 6), (2, 5, 4), (1, 4, 5), (2, -1, 5) }
+            .Select(t => CommandPanel.WindowTop(t.Item1, t.Item2, t.Item3)));
+        Check($"the window's tops: {tops}", tops == "0 1 2 2 1 0 0 1 1");
+        // The slots of a made-up widget for the cursor on row 5 of 6, then on row 0, then a list of three.
+        var widget = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(0x1600);
+        string Slots() => string.Join(" ", Enumerable.Range(0, 4).Select(k => $"{*(int*)(widget + 0xA4 + 8 * k):X}/{*(int*)(widget + 0xA8 + 8 * k)}"));
+        CommandPanel.SetCursor(5, 0);
+        var changed = CommandPanel.Fill(widget);
+        var low = Slots();
+        var again = CommandPanel.Fill(widget);
+        CommandPanel.SetCursor(0, CommandPanel.Top);
+        CommandPanel.Fill(widget);
+        var high = Slots();
+        CommandPanel.SetRow(0, 0, 0);
+        for (var k = 0; k < 3; k++)
+            CommandPanel.SetRow(k, ids[k], 0);
+        CommandPanel.SetCursor(2, 2);
+        CommandPanel.Fill(widget);
+        var three = Slots();
+        Check($"the slots for row 5 of 6: {low} (changed {changed}, then {again}); for row 0: {high}; for a list of 3: {three}, top {CommandPanel.Top}",
+              low == "B028/0 B00A/0 B00B/4 B002/0" && changed && !again && high == "B001/0 B00E/0 B028/0 B00A/0"
+              && three == "B001/0 B00E/0 B028/0 0/0" && CommandPanel.Top == 0);
+        // The widget's reported cursor (its button) back as the row: only the panel's window (4) in the widget mode (1).
+        CommandPanel.SetCursor(4, 1);
+        var reads = string.Join(" ", new[] { CommandPanel.ToRow(3, 4, 1), CommandPanel.ToRow(0, 4, 1), CommandPanel.ToRow(-1, 4, 1),
+                                             CommandPanel.ToRow(3, 4, 0), CommandPanel.ToRow(3, 10, 1) });
+        Check($"the panel's button read back as its row, window top 1: {reads}", reads == "4 1 -1 3 3");
+        System.Runtime.InteropServices.NativeMemory.Free(widget);
+        saved.CopyTo(new Span<int>(CommandPanel.Mirror, saved.Length));
+        CommandPanel.SetCursor(-1, 0);
+        return failures;
+    }
+
     public static int TwoSpellsCommands(Game game, Log log)
     {
         var failures = 0;

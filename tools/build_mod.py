@@ -40,6 +40,7 @@ import fft_text  # noqa: E402
 import music  # noqa: E402
 import remixed_help  # noqa: E402
 import sprites  # noqa: E402
+import textures  # noqa: E402
 import title_plaque  # noqa: E402
 from names import Names  # noqa: E402
 from psxdisc import Disc  # noqa: E402
@@ -815,7 +816,7 @@ CODE_RULES = ["unevadable", "team-targeting", "auras", "limit-charge", "status-t
               "taken-equipment", "victory-bonus",
               "move-find", "nemesis", "separate-saves", "remixed-events", "pack-files", "remixed-sprites",
               "remixed-faces", "old-guests", "guest-lookup", "map-movements", "remixed-scenarios", "world-roads",
-              "quest-markers", "unit-presets", "story-ai", "ability-looks", "brave-story-pages"]
+              "quest-markers", "unit-presets", "story-ai", "ability-looks", "brave-story-pages", "command-panel"]
 
 
 GEOMANCY_TABLE = 0x8015D350  # ReMixed's BATTLE.BIN: 12 x (status set, element, effect), one per Elemental
@@ -4704,6 +4705,98 @@ def sorted_table(db: sqlite3.Connection, table: str) -> None:
                    f'({", ".join("?" for _ in names)})', rows)
 
 
+# The list's small portraits: cells of 200 x 76 in one picture, ui/ffto/bravestory/texture/ui_bs_glossary_img_list_uitx
+# (1620 x 784, BC7; pack 0008), 8 columns of 10 rows a column, each 202 x 78 apart from (2, 2); its parts file names
+# them, in turn, after the whole picture (part 0), and a page's +0x44 is its cell's part (the remaster's people 1-50
+# and 75, its places 51-69). The picture is full but for 76-80. Each of ReMixed's people with a face gets a cell in a
+# ninth column (parts 81 on): the face the game shows for it (ui/ffto/common/face, its "All" frame at palette 08,
+# 0.85 its size, its left edge 87 into the cell and 50 above it, as the remaster's own cells frame them) on the
+# cells' light ground, under the remaster's fade and point (Agrias's cell's alpha). Bremondt and Aliste have no
+# portrait, as on the PS1, and no cell (0, as the remaster's Ajora).
+PORTRAIT_LIST = "ui/ffto/bravestory/texture/ui_bs_glossary_img_list_uitx"
+PORTRAIT_PARTS = "ui/ffto/bravestory/textureparts/ui_bs_glossary_img_list_uitx"
+PORTRAIT_CELL, PORTRAIT_STEP, PORTRAIT_COLUMNS, PORTRAIT_ROWS = (200, 76), (202, 78), 8, 10
+PORTRAIT_TEMPLATE_KEY = 1500  # Agrias's page, whose cell gives the fade and point
+PORTRAIT_FRAME = (0.85, 87, -50)  # the face's scale, and where its frame's corner lands in the cell
+FIRST_NEW_PORTRAIT = PORTRAIT_COLUMNS * PORTRAIT_ROWS + 1
+
+
+def portrait_cell(key: int) -> int:
+    """The list portrait's part for one of ReMixed's people (REMIXED_PEOPLE), 0 for none."""
+    faced = [k for k, person in REMIXED_PEOPLE.items() if person[3]]
+    return FIRST_NEW_PORTRAIT + faced.index(key) if key in faced else 0
+
+
+def write_brave_story_portraits(cfg: dict, faces: dict[int, int]) -> str:
+    """The list's portrait picture with a cell for each of ReMixed's people with a face (PORTRAIT_LIST), and its parts.
+    faces: graphic -> the face the game shows for it (the mod's own or a fold of the remaster's). Returns a line."""
+    tools_dir = Path(cfg["tools"]["ff16tools"]).parent
+    pack = Path(cfg["target"]["tic_dir"]) / "data" / "enhanced" / "0008.pac"
+    extract = WORK / "remaster" / "extract" / "enhanced"
+
+    def game_file(name: str) -> Path:
+        if not (extract / name).exists():
+            ff16tools(cfg, "unpack", "-i", pack, "-f", name, "-o", extract)
+        if not (extract / name).exists():
+            raise SystemExit(f"the remaster has no {name}")
+        return extract / name
+
+    texture_path, parts = sprites.texture_parts(game_file(f"{PORTRAIT_PARTS}.utexpt").read_bytes())
+    atlas = textures.read_tex(game_file(f"{PORTRAIT_LIST}.tex"), tools_dir)
+    names = list(parts)
+    if texture_path != f"{PORTRAIT_LIST}.tex" or len(names) != FIRST_NEW_PORTRAIT or parts[names[0]] != (0, 0, *atlas.size):
+        raise SystemExit(f"the remaster's list portraits ({PORTRAIT_PARTS}) aren't laid out as the build expects")
+    db = sqlite3.connect(nxd_sqlite(cfg, "loredictionary.en", "0004.en.pac"))
+    (template_cell,) = db.execute('select Unknown44 from "LoreDictionary-en" where Key = ? and Key2 = 0',
+                                  (PORTRAIT_TEMPLATE_KEY,)).fetchone()
+    db.close()
+    template = atlas.crop(parts[names[template_cell]])
+    mask = template.getchannel("A")
+    ground = template.crop((40, 0, 80, PORTRAIT_CELL[1])).resize((1, 1)).getpixel((0, 0))[:3]
+    face_parts = sprites.texture_parts(game_file(f"{FACE_FOLDER}/textureparts/{FACE_TEMPLATE}.utexpt").read_bytes())[1]
+    scale, left, top = PORTRAIT_FRAME
+    width = atlas.size[0] + PORTRAIT_STEP[0]
+    image = textures.pillow()
+    out = image.new("RGBA", (width, atlas.size[1]), (0, 0, 0, 0))
+    out.paste(atlas, (0, 0))
+    new_parts = [(names[0], (0, 0, width, atlas.size[1]))] + [(n, parts[n]) for n in names[1:]]
+    made = []
+    for key, (_, name, _, face_graphic, *_) in REMIXED_PEOPLE.items():
+        cell = portrait_cell(key)
+        if not cell:
+            continue
+        face = faces.get(face_graphic, REMASTER_FACE_FOLDS.get(face_graphic, face_graphic))
+        file = f"wldface_{face:03d}_08_uitx.tex"
+        own = MOD_DIR / "FFTIVC" / "data" / "enhanced" / FACE_FOLDER / "texture" / file
+        picture = textures.read_tex(own if own.exists() else game_file(f"{FACE_FOLDER}/texture/{file}"), tools_dir)
+        frame = picture.crop(face_parts["All"])
+        frame = frame.resize((round(frame.size[0] * scale), round(frame.size[1] * scale)), image.BILINEAR)
+        tile = image.new("RGBA", PORTRAIT_CELL, (*ground, 255))
+        tile.alpha_composite(frame.crop((0, -top, min(frame.size[0], PORTRAIT_CELL[0] - left), -top + PORTRAIT_CELL[1])),
+                             (left, 0))  # top: above the cell
+        tile.putalpha(mask)
+        k = cell - FIRST_NEW_PORTRAIT
+        x, y = 2 + PORTRAIT_COLUMNS * PORTRAIT_STEP[0], 2 + k * PORTRAIT_STEP[1]
+        if k >= PORTRAIT_ROWS:
+            raise SystemExit("the list portraits' ninth column is full")
+        out.paste(tile, (x, y))
+        new_parts.append((f"Untitled{cell - 1:02d}", (x, y, x + PORTRAIT_CELL[0], y + PORTRAIT_CELL[1])))
+        made.append(f"{name} {cell} (face {face:03d})")
+    staging = WORK / "remaster" / "build" / "portraits"
+    shutil.rmtree(staging, ignore_errors=True)
+    png = staging / f"{Path(PORTRAIT_LIST).name}.png"
+    sprites.write_rgba_png(png, out.tobytes(), *out.size)
+    subprocess.run([cfg["tools"]["ff16tools"], "img-conv", "-i", png], check=True, capture_output=True)
+    if not png.with_suffix(".tex").exists():
+        raise SystemExit(f"FF16Tools made no texture of {png}")
+    target = MOD_DIR / "FFTIVC" / "data" / "enhanced"
+    (target / PORTRAIT_LIST).parent.mkdir(parents=True, exist_ok=True)
+    (target / PORTRAIT_PARTS).parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(png.with_suffix(".tex"), target / f"{PORTRAIT_LIST}.tex")
+    (target / f"{PORTRAIT_PARTS}.utexpt").write_bytes(textures.texture_parts_file(texture_path, new_parts))
+    return f"{len(made)} cells in a ninth column ({', '.join(made)}), {width} x {atlas.size[1]}"
+
+
 def brave_story_pages(messages: list[bytes]) -> tuple[list[tuple[int, int, dict]], list[dict], list[str]]:
     """The added pages: (key, the remaster's page it copies or -1, fields), their situations, and a note per person."""
     pages, situations, notes = [], [], []
@@ -4734,7 +4827,7 @@ def brave_story_pages(messages: list[bytes]) -> tuple[list[tuple[int, int, dict]
                                     "SortOrder1": 50 + n, "SortOrder2": 50 + n,
                                     "LoreAffiliationId": AFFILIATION[affiliation], "Unknown1C": face, "Unknown20": sprite,
                                     "FullName_Title": name, "NormalizedName": name, "LastName_FirstName": last_first,
-                                    "Description": persons_text(messages, var, state), "Unknown44": 0,
+                                    "Description": persons_text(messages, var, state), "Unknown44": portrait_cell(key),
                                     "Unknown4C": 255, "UnkBool4D": 0, "UnkBool4E": int(state in DEPARTURES),
                                     "UnkBool4F": 0, "Unknown50": 0}))
         notes.append(f"{name} ({', '.join(map(str, states))})")
@@ -10097,7 +10190,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.50"
+RELEASE_VERSION = "0.9.51"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:
@@ -10530,6 +10623,7 @@ def main() -> None:
         own_faces = dict((graphic, face) for graphic, face in face_data)
         face_data += [[graphic, own_faces.get(source, REMASTER_FACE_FOLDS.get(source, source))]
                       for graphic, _, source in sprite_aliases]
+        print(f"  {'Brave Story portraits':24} " + write_brave_story_portraits(cfg, dict(face_data)))
         print(f"  {'Dark Knight shapes':24} " + write_dark_knight_shapes(cfg))
         print(f"  {'Table list':24} " + update_root_nxl(cfg))
         print(f"  {'Story stages (offline)':24} " + check_story_stages(cfg))

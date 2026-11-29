@@ -757,6 +757,18 @@ internal static unsafe class Rules
                 game.Log.Error($"rules: ReMixed's characters' faces not given: {e.Message}");
             }
         }
+        if (rules.Remove("command-panel"))
+        {
+            try
+            {
+                CommandPanel.Install(game);
+                enabled.Add("the battle menu's Abilities panel scrolls to its fifth and sixth commands");
+            }
+            catch (Exception e)
+            {
+                game.Log.Error($"rules: the Abilities panel's scrolling not applied: {e.Message}");
+            }
+        }
         if (rules.Remove("brave-story-pages"))
         {
             try
