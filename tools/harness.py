@@ -1,6 +1,7 @@
 """Drive the running game on this PC for the mod's tests: started once, unseen and unheard, then told what to do.
 
     python -I tools/harness.py start --world --location 2                # boots a disposable save at Eagrose
+    python -I tools/harness.py start --world --new-game-plus             # the same save made a New Game+
     python -I tools/harness.py send key F                                  # one command, its answer printed
     python -I tools/harness.py send peek +0x782A94 4
     python -I tools/harness.py shot work/harness/now.png                   # a screenshot of its window
@@ -66,7 +67,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from headless_pc import (DESKTOP, GENERIC_ALL, MOD_ID, PROCESS_INFORMATION, STARTUPINFOW, end_game,  # noqa: E402
-                         game_running, reloaded, screenshot)
+                         game_running, grab, luma_grid, reloaded, screenshot)
 from make_story_regression_saves import (EVENTS as SAVE_EVENTS, HEADER as SAVE_HEADER,  # noqa: E402
                                          SLOT as SAVE_SLOT, SLOTS as SAVE_SLOTS,
                                          WORLD_LOCATION as SAVE_WORLD_LOCATION,
@@ -112,11 +113,43 @@ def patch_save_data_location(data: bytearray, location: int) -> int:
     return changed
 
 
+# A New Game+ (the remaster's, begun from a cleared save at the title): the GameFlowManager's byte that says so, which a
+# slot keeps with the manager's +0x18-0x67 at +0x9460 (so its +0x5B at +0x94A3) and in its summary at +0x11E, the
+# byte the save list's clear mark reads (code mod: RemixedScenarios.NewGamePlusPattern).
+SAVE_NEW_GAME_PLUS, SAVE_NEW_GAME_PLUS_SUMMARY = 0x9460 + 0x5B - 0x18, 0x11E
+
+
+def patch_save_data_new_game_plus(data: bytearray) -> int:
+    """Make every occupied manual-save slot a New Game+ and rebuild its checksum: the fixture for what New Game+
+    changes (every mission posted, the Treasure Wheel's late-game prizes), without playing to an ending."""
+    if len(data) != SAVE_HEADER + SAVE_SLOTS * SAVE_SLOT or struct.unpack_from("<I", data, 0)[0] != SAVE_HEADER:
+        raise ValueError("not the enhanced manual-save layout")
+    if zlib.crc32(data[SAVE_HEADER:]) != struct.unpack_from("<I", data, 4)[0]:
+        raise ValueError("the manual save's CRC does not match")
+    changed = 0
+    for slot in range(SAVE_SLOTS):
+        base = SAVE_HEADER + slot * SAVE_SLOT
+        if data[base:base + 2] != b"SC":
+            continue
+        data[base + SAVE_NEW_GAME_PLUS] = 1
+        data[base + SAVE_NEW_GAME_PLUS_SUMMARY] = 1
+        changed += 1
+    if not changed:
+        raise ValueError("the manual save has no occupied slots")
+    struct.pack_into("<I", data, 4, zlib.crc32(data[SAVE_HEADER:]))
+    return changed
+
+
 def patch_packed_save_location(path: Path, location: int) -> int:
     """Patch one restored private harness save through the repository's configured save packer."""
+    return patch_packed_save(path, lambda data: patch_save_data_location(data, location))
+
+
+def patch_packed_save(path: Path, patch) -> int:
+    """Unpack a restored harness save, patch its data (patch(bytearray) -> slots changed), and pack it again."""
     tool = load_config().get("tools", {}).get("ff16tools")
     if not tool:
-        raise RuntimeError("Set tools.ff16tools in local.toml to use --location")
+        raise RuntimeError("Set tools.ff16tools in local.toml to use --location or --new-game-plus")
     with tempfile.TemporaryDirectory() as temporary:
         work = Path(temporary)
         unpacked = work / "save"
@@ -124,7 +157,7 @@ def patch_packed_save_location(path: Path, location: int) -> int:
                        capture_output=True)
         save = unpacked / "fftsave.bin"
         data = bytearray(save.read_bytes())
-        changed = patch_save_data_location(data, location)
+        changed = patch(data)
         save.write_bytes(data)
         output = work / "patched.png"
         subprocess.run([tool, "pack-save", "-i", unpacked, "-o", output, "-s", "-g", "fft"], check=True,
@@ -133,12 +166,13 @@ def patch_packed_save_location(path: Path, location: int) -> int:
     return changed
 
 
-def restore_saves(location: int | None = None) -> str:
-    """The save folder as START_SAVES has it, optionally relocated only in its disposable restored copy."""
+def restore_saves(location: int | None = None, new_game_plus: bool = False) -> str:
+    """The save folder as START_SAVES has it, optionally relocated or made a New Game+ only in its disposable restored
+    copy."""
     folders = [p for p in SAVES.iterdir() if p.is_dir()] if SAVES.exists() else []
     if len(folders) != 1:
-        if location is not None:
-            raise RuntimeError(f"--location needs exactly one PC test-save folder, found {len(folders)}")
+        if location is not None or new_game_plus:
+            raise RuntimeError(f"--location and --new-game-plus need exactly one PC test-save folder, found {len(folders)}")
         return f"saves left as they are ({len(folders)} save folders)"
     folder = folders[0]
     if not START_SAVES.exists():
@@ -152,10 +186,15 @@ def restore_saves(location: int | None = None) -> str:
         if not 0 <= location <= 255:
             raise ValueError("--location must be 0..255")
         changed = patch_packed_save_location(folder / "enhanced.png", location)
+        result += f"; {changed} manual slot(s) relocated to world location {location}"
+    if new_game_plus:
+        changed = patch_packed_save(folder / "enhanced.png", patch_save_data_new_game_plus)
+        result += f"; {changed} manual slot(s) made a New Game+"
+    if location is not None or new_game_plus:
         auto = folder / "autoenhanced.png"
         if auto.exists():
             auto.replace(folder / "autoenhanced.png.harness-disabled")
-        result += f"; {changed} manual slot(s) relocated to world location {location} (autosave disabled for this run)"
+        result += " (autosave disabled for this run)"
     else:
         (folder / "autoenhanced.png.harness-disabled").unlink(missing_ok=True)
     return result
@@ -199,10 +238,11 @@ def start(args: argparse.Namespace) -> None:
     launcher, mods = reloaded()
     mod = mods / MOD_ID
     (mod / "crash.txt").unlink(missing_ok=True)
-    if args.keep_saves and args.location is not None:
-        sys.exit("--location needs the disposable restored save; remove --keep-saves")
+    new_game_plus = getattr(args, "new_game_plus", False)
+    if args.keep_saves and (args.location is not None or new_game_plus):
+        sys.exit("--location and --new-game-plus need the disposable restored save; remove --keep-saves")
     if not args.keep_saves:
-        print(restore_saves(args.location))
+        print(restore_saves(args.location, new_game_plus))
     if args.script:
         shutil.copy(args.script, mod / "autopilot.txt")
     else:
@@ -242,6 +282,21 @@ def shot(args: argparse.Namespace) -> None:
     args.file.parent.mkdir(parents=True, exist_ok=True)
     print(screenshot(desktop, args.file), args.file)
     user32.CloseDesktop(desktop)
+
+
+def frame_luma(columns: int = 32, rows: int = 18) -> list[int] | None:
+    """The hidden window's frame as a columns x rows grid of brightness (each cell its area's average, 0-255), for
+    telling a still screen from a moving one; None without a window or desktop. Nothing is written."""
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    user32.OpenDesktopW.restype = wt.HANDLE
+    desktop = user32.OpenDesktopW(DESKTOP, 0, False, GENERIC_ALL)
+    if not desktop:
+        return None
+    try:
+        frame = grab(desktop, columns, rows)
+    finally:
+        user32.CloseDesktop(desktop)
+    return luma_grid(frame[2]) if frame and frame[3] else None
 
 
 def log(args: argparse.Namespace) -> None:
@@ -285,9 +340,38 @@ def log_lines() -> list[str]:
     seen = set(json.loads(STATE.read_text())["logs"]) if STATE.exists() else set()
     out = []
     for path in sorted((p for p in LOGS.glob("*.txt") if p.name not in seen), key=lambda p: p.stat().st_mtime):
-        out += [line for line in path.read_text(encoding="utf-8", errors="replace").splitlines()
-                if "[Ivalice ReMixed]" in line or "[Event Instruction Upgrade] step " in line]
+        out += _log_file_lines(path)
     return out
+
+
+# Each log's lines read so far: {path: (bytes read up to the last line break, its kept lines)}. A wait reads the logs
+# every quarter second, and a traced event's log runs to megabytes, so only what was added since is read.
+_LOG_CACHE: dict[Path, tuple[int, list[str]]] = {}
+
+
+def _kept(text: str) -> list[str]:
+    return [line for line in text.splitlines()
+            if "[Ivalice ReMixed]" in line or "[Event Instruction Upgrade] step " in line]
+
+
+def _log_file_lines(path: Path) -> list[str]:
+    """A log's kept lines (log_lines'), reading only the bytes added since the last call; a line still being written
+    (no line break yet) is read each time, as a whole read would, but not kept."""
+    done, lines = _LOG_CACHE.get(path, (0, []))
+    try:
+        with open(path, "rb") as file:
+            if file.seek(0, 2) < done:  # shorter than read: a new file under the old name
+                done, lines = 0, []
+            file.seek(done)
+            added = file.read()
+    except OSError:
+        return list(lines)
+    cut = added.rfind(b"\n") + 1
+    if cut:
+        lines = lines + _kept(added[:cut].decode("utf-8", errors="replace"))
+        done += cut
+    _LOG_CACHE[path] = (done, lines)
+    return lines + _kept(added[cut:].decode("utf-8", errors="replace"))
 
 
 def all_log_lines() -> list[str]:
@@ -410,12 +494,15 @@ def defeat(units: list[int] | None) -> list[int]:
     Reraise (innate or current), so they stay down. A battle's own events (ReMixed's all) run after the turn, not between
     actions, and by then a unit with Reraise was up again: Brave Story's second round, whose 0x19 wears an Angel Ring,
     fired its victory at the poke and went on (seen on the PC, 2026-11-19). The enemies are those on the field (+1 not
-    0xFF), as the victory checks count them: a unit still to come (The Shrine Knights' reinforcements, brought in by
-    their rounds' events) is left as it is."""
+    0xFF, or a sprite drawing the unit), as the victory checks count them: a unit still to come (The Shrine Knights'
+    reinforcements, brought in by their rounds' events) has neither and is left as it is. 1-A's Grogh Heights (the
+    mod's 0x197) fields its chocobos with +1 0xFF from the start: until 2026-11-29 they were left up, and the battle
+    went on (batch A, the laptop)."""
     base, listed = battle_units()
     if not base:
         raise SystemExit("no battle units (not in a battle?)")
-    chosen = units or [u["index"] for u in listed if u["team"] & TEAM_BITS and u["id"] != 0xFF]
+    chosen = units or [u["index"] for u in listed
+                       if u["team"] & TEAM_BITS and (u["id"] != 0xFF or u["sprite_palette"] != -1)]
     for k in chosen:
         at = base + k * UNIT_SIZE
         status = peek_bytes(at + UNIT_STATUS, 1)[0] | DEAD
@@ -430,7 +517,7 @@ def defeat(units: list[int] | None) -> list[int]:
 
 
 # ReMixed's Treasure Wheel (its event 0x0C3, shipped as 0x368), which a won mission hands on to. It waits in a loop for
-# a button (Left/Right turn the ring, F/Enter opens the chest in front, Space cashes in the rest), and its top and
+# a button (Left/Right turn the ring, F/Enter opens the chest in front, B (Select) cashes in the rest), and its top and
 # bottom lines go on without a press, so once the chest in front is open, Enter changes nothing and it waits for good.
 WHEEL = 872
 
@@ -1201,6 +1288,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--timeout", type=float, default=120)
     p.add_argument("--keep-saves", action="store_true", help="leave the saves as the last run left them")
     p.add_argument("--location", type=int, help="relocate the disposable restored manual save before launch (0-255)")
+    p.add_argument("--new-game-plus", action="store_true",
+                   help="make the disposable restored manual save a New Game+ (the remaster's) before launch")
     p = sub.add_parser("send")
     p.add_argument("command", nargs="+")
     p = sub.add_parser("shot")

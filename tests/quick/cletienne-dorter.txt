@@ -1,0 +1,24 @@
+# Cletienne at Dorter (ReMixed's 0x09A, the mod's 0x34C, a number 1-A's folded post-battle copies gave back): after
+# Limberry, the story at 0x33 with Meliadoul in the party (the world map's party check takes a roster slot's sprite
+# set or its name id: here a full copy, sprite set, job and name 0x2A; on 2026-11-29, batch A on the laptop, a copy of
+# Ramza only named 0x2A crashed the game as the battle began, exe+0x268068, with the battle's own Meliadoul made from
+# the roster's, at the party's level, and the copy deployed beside her as a second 0x2A). A scene played at Dorter (the mod's 0x353) leaves the party on the
+# world map with the start true, and the world map starts the battle by itself (mode 1); its conditions run 0x09A
+# again on its units' turns. Won, it sets flag 0xB0 and goes back to the world map. Run with --restart --location 9.
+#   python -I tools/quick_test.py --restart --location 9 tests/quick/cletienne-dorter.txt
+name Cletienne at Dorter, started by the world map
+wait world depth=1 state=0 timeout=20
+setvar 0x6E 0x33
+copy roster 0 3 sprites=0x2A job=0x2A name_id=0x2A right_hand=0x13
+send speed 5
+scenario 0x353
+wait seconds 20
+shot meeting
+wait log "scenario 0x34C takes ReMixed's battle conditions" press=RETURN every=3 timeout=900
+wait log "formation: screen open" press=RETURN every=2 timeout=200
+formation units=1
+wait unit present=1 turn=1 press=RETURN every=2 timeout=240
+shot battle
+defeat
+advance world timeout=300
+expect var 0xB0 1

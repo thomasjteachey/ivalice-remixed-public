@@ -21,6 +21,9 @@ internal static unsafe class RemixedEvents
 
     /// <summary>The per-event map-settings words (<see cref="EventTables.MapSettings"/>), for ReMixed's scenarios.</summary>
     internal static ushort* MapSettings;
+    /// <summary>The PS1's inventory, a byte per item (0x800596E0), mapped onto the remaster's.</summary>
+    internal const uint Ps1Inventory = 0x800596E0;
+    internal const int Ps1InventoryBytes = 0x100;
 
     private static Log _log = null!;
 
@@ -59,6 +62,9 @@ internal static unsafe class RemixedEvents
         api.MapMemory(TavernStorage.Ps1States, TavernStorage.StatesBytes, (nint)TavernStorage.States);
         // ReMixed's location battles read each enemy's skillsets' types.
         api.MapMemory(Ps1Memory.SkillsetTypeTable, Ps1Memory.SkillsetTypeBytes, (nint)SkillsetTypes.Find(game.Image));
+        // The inventory, an owned count per item (PS1 0x800596E0, the remaster's 0x11A7C00): Agrias's birthday (0x09F)
+        // adds its Tynar Rouge there by PEEK and POKE.
+        api.MapMemory(Ps1Inventory, Ps1InventoryBytes, TakenEquipment.FindCount(game.Image).Inventory);
         MapUnitPlaces(api.MapMemory, game.TurnCode.Units);
         MapRosterJobLevels(api.MapMemory, game.Units.Roster);
         MapTavernJobData(api.MapMemory, game.Units.Jobs);

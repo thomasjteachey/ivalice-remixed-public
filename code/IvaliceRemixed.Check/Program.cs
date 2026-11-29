@@ -144,6 +144,7 @@ try
         problems += SelfTest.EventGraphicTextures(game, log);
         problems += SelfTest.FaceFold(log);
         problems += SelfTest.FacePortraits(game, log);
+        problems += SelfTest.BraveStoryPageChecks(game, log);
         problems += SelfTest.OldGuestMoves(game, log);
         problems += SelfTest.GuestLookupRule(game, log);
         problems += SelfTest.MapMovementRules(game, log);
@@ -2863,6 +2864,48 @@ internal static unsafe class SelfTest
     }
 
     /// <summary>
+    /// Brave Story's pages by ReMixed's Persons states: the UserSituation check hooked, the event variable reader it
+    /// calls found where the game's own departure check calls it, and ReMixed's people keeping their own faces.
+    /// </summary>
+    public static int BraveStoryPageChecks(Game game, Log log)
+    {
+        var failures = 0;
+        void Check(string name, bool ok)
+        {
+            if (!ok) failures++;
+            log.Info($"self-test: Brave Story pages, {name}{(ok ? "" : ": WRONG")}");
+        }
+        if (BraveStoryPages.CheckAt == 0)
+        {
+            log.Info("self-test: Brave Story pages, not in this build's rules: installed on this copy");
+            try
+            {
+                BraveStoryPages.Install(game);
+            }
+            catch (Exception e)
+            {
+                Check($"can't be installed: {e.Message}", false);
+                return failures;
+            }
+        }
+        var entry = (byte*)BraveStoryPages.CheckAt;
+        var reader = (byte*)BraveStoryPages.ReaderAt;
+        Check($"the check (0x{BraveStoryPages.CheckAt - game.Image.ImageStart:X}) is hooked",
+              entry[0] == 0xE9 || entry[0] == 0xFF);
+        // 0x2332D8: mov [rsp+8], rbx; mov [rsp+0x10], rsi; push rdi; sub rsp, 0x30.
+        Check($"the event variable reader at 0x{BraveStoryPages.ReaderAt - game.Image.ImageStart:X}",
+              reader[0] == 0x48 && reader[1] == 0x89 && reader[2] == 0x5C && reader[10] == 0x57
+              && reader[11] == 0x48 && reader[12] == 0x83 && reader[13] == 0xEC && reader[14] == 0x30);
+        RemixedFaces.InstallPeople(System.Text.Json.JsonDocument.Parse("[5000, 5100, 5200]").RootElement);
+        Check($"ReMixed's people keep their faces: Ashley 0x{RemixedFaces.PersonOf(5000, 0x34):X2}, Balthier "
+              + $"0x{RemixedFaces.PersonOf(5100, 0x19):X2}, Luso 0x{RemixedFaces.PersonOf(5200, 0x12):X2}; Agrias's page "
+              + $"0x{RemixedFaces.PersonOf(1500, 0x34):X2}",
+              RemixedFaces.PersonOf(5000, 0x34) == 0x34 && RemixedFaces.PersonOf(5100, 0x19) == 0x19
+              && RemixedFaces.PersonOf(5200, 0x12) == 0x12 && RemixedFaces.PersonOf(1500, 0x34) == RemixedFaces.Person(0x34));
+        return failures;
+    }
+
+    /// <summary>
     /// The monster dismissal's poach, through the hooked dismissal, with stand-ins for the game's roll, its poach table
     /// (not loaded offline), its stock and its own dismissal, on a made-up menu record and roster.
     /// </summary>
@@ -5207,6 +5250,31 @@ internal static unsafe class SelfTest
         Check($"ReMixed's own stories (flags {string.Join(", ", WorldRoads.OwnStories.Select(f => $"0x{f:X}"))}): the main " +
               $"story {main}, side chapter 1-A {sideChapter}, the Algus campaign {campaign}",
               !main && sideChapter && campaign && WorldRoads.OwnStories.Length == 2);
+        // 1-A's flag stays set once it's taken: past 1-A's last progress (0xE) it's chapters 2-4, the remaster's
+        // roads, markers, stage floors and objective line. The Algus campaign's flag is cleared at its end.
+        bool At(int flag, int story)
+        {
+            set.Clear();
+            set[flag] = 1;
+            set[RemixedScenarios.StoryProgress] = story;
+            return WorldRoads.OwnStory(Variable);
+        }
+        bool CaptionAt(int story)
+        {
+            set.Clear();
+            set[0x2EC] = 1;
+            set[RemixedScenarios.StoryProgress] = story;
+            return RemixedScenarios.SideChapterRuns(Variable);
+        }
+        Check($"side chapter 1-A runs through its last progress, 0x{WorldRoads.LastProgress.GetValueOrDefault(0x2EC):X}: " +
+              $"at 0, 0xE {At(0x2EC, 0)}, {At(0x2EC, 0xE)}; with its flag still set after it, at 0xF, 0x22, 0x34 " +
+              $"{At(0x2EC, 0xF)}, {At(0x2EC, 0x22)}, {At(0x2EC, 0x34)}; its objective line at 0xE, 0xF {CaptionAt(0xE)}, " +
+              $"{CaptionAt(0xF)}; the Algus campaign at 0x34 {At(0xAF, 0x34)}",
+              WorldRoads.LastProgress.GetValueOrDefault(0x2EC, -1) == 0xE && At(0x2EC, 0) && At(0x2EC, 0xE)
+              && !At(0x2EC, 0xF) && !At(0x2EC, 0x22) && !At(0x2EC, 0x34) && CaptionAt(0xE) && !CaptionAt(0xF)
+              && At(0xAF, 0x34) && !WorldRoads.LastProgress.ContainsKey(0xAF));
+        set.Clear();
+        set[0xAF] = 1;
         var campaignPlace = WorldRoads.Destination(Variable, 3);
         set.Clear();
         var mainPlace = WorldRoads.Destination(Variable, 0xC);
@@ -5235,7 +5303,8 @@ internal static unsafe class SelfTest
     /// <summary>
     /// ReMixed's own quests on the world map (QuestMarkers): the marker function and the part lookup where the game has
     /// them; the build's starts (Biggs and Wedge at Gariland, Beowulf and Reis's ambush at Lionel) open by their checks
-    /// as the remaster's world-map program works them out, and shut once their scene has played or in 1-A.
+    /// as the remaster's world-map program works them out, and shut once their scene has played or in 1-A. 9 quests:
+    /// main's 6, the Hokuten deserters' 2, Luso's second (Cletienne's and the birthday's held: HELD_WORLD_STARTS).
     /// </summary>
     public static int QuestMarkerRules(Game game, Log log)
     {
@@ -5271,7 +5340,7 @@ internal static unsafe class SelfTest
         var goland = QuestMarkers.Open(3, Variable, InRoster)?.Event;
         Check($"{QuestMarkers.Quests.Length} quests; Gariland at the story's 4: 0x{gariland:X}, once seen {seen}, in 1-A " +
               $"{sideChapter}; Lionel without Beowulf and Reis {alone}, with them 0x{goland:X}",
-              QuestMarkers.Quests.Length == 6 && gariland == 0xA4 && seen == null && sideChapter == null && alone == null
+              QuestMarkers.Quests.Length == 9 && gariland == 0xA4 && seen == null && sideChapter == null && alone == null
               && goland == 0x9C);
         return failures;
     }
@@ -7925,7 +7994,7 @@ internal static unsafe class SelfTest
         }
         // Preset 0xEF as ReMixed has it, then the Nemesis's return as the build adds it.
         Put(0, 1, 0x1FD, 1, 0x19, 0x196);                    // the opening
-        Put(1, 1, 0x8E, 1, 0x19, 0x352);                     // the post-battle run: block 1
+        Put(1, 1, 0x8E, 1, 0x19, 0x2F1);                     // the post-battle run: block 1
         Put(2, 1, 0x82, 0, 1, 0x81, 0, 0x14, 0x93, 15, 0x19, 0x2F1);  // Hirame a Treasure: block 2
         Put(3, 1, 0x82, 0, 1, 0x81, 0, 0x14, 0x93, 1, 0x19, 0x2F1);   // Crystal: block 3
         Put(4, 1, 0x81, 0, 1, 0x82, 0, 0x15, 0x93, 2, 0x19, 0x2F1);   // revived: block 4
@@ -8189,6 +8258,11 @@ internal static unsafe class SelfTest
         var early = (listed(23, 6), listed(27, 6));
         vars[0x1B7] = 1;
         var afterBiggs = listed(23, 6);
+        // A New Game+ (or a game past ReMixed's Depths): ReMixed's flag 0x1BB posts every mission at the story's start.
+        vars.Remove(0x1B7);
+        vars[RemixedScenarios.ClearedFlag] = 1;
+        var newGamePlus = (listed(23, 6), listed(27, 6), listed(28, 6));
+        vars.Remove(RemixedScenarios.ClearedFlag);
         // Fort Zeakden's squatters (REMIXED_RUMORS): listed from chapter 3 while the branch is open (0x2ED, Hirame saved),
         // its text sets 0xAE (the branch's start waits on it) and it stays listed, until the branch is taken (0x2ED clear).
         var write = RemixedScenarios.WriteVariable;
@@ -8256,8 +8330,27 @@ internal static unsafe class SelfTest
         RemixedScenarios.ConditionalRumors.Clear();
         Check($"{posted} postings read; at progress 24 Chocobo Defense's {midway.Item1}, Lost Heirloom's {midway.Item2}, "
               + $"The Ball's {midway.Item3}; at progress 4 Chocobo Defense's {early.Item1} (Lost Heirloom's {early.Item2}), "
-              + $"after Biggs and Wedge {afterBiggs}",
-              posted == 3 && midway == (1, 1, 0) && early == (0, 0) && afterBiggs == 1);
+              + $"after Biggs and Wedge {afterBiggs}; in a New Game+ at progress 4 {newGamePlus}",
+              posted == 3 && midway == (1, 1, 0) && early == (0, 0) && afterBiggs == 1 && newGamePlus == (1, 1, 1));
+        {
+            // The remaster's New Game+ byte: the GameFlowManager's +0x5B, or +0xAB with its +0x10 bit 0 set; == 1.
+            var manager = stackalloc byte[0x100];
+            var plain = RemixedScenarios.NewGamePlus((nint)manager);
+            manager[RemixedScenarios.NewGamePlusAt] = 1;
+            var first = RemixedScenarios.NewGamePlus((nint)manager);
+            manager[RemixedScenarios.FlowBanks] = 1;
+            var otherBank = RemixedScenarios.NewGamePlus((nint)manager);
+            manager[RemixedScenarios.OtherNewGamePlusAt] = 1;
+            var second = RemixedScenarios.NewGamePlus((nint)manager);
+            manager[RemixedScenarios.FlowBanks] = 0;
+            manager[RemixedScenarios.NewGamePlusAt] = 0xFF;
+            var stray = RemixedScenarios.NewGamePlus((nint)manager);
+            Check($"the remaster's New Game+ byte from the GameFlowManager at "
+                  + $"0x{RemixedScenarios.FlowManagerAt - game.Image.ImageStart:X}: a new game {plain}, New Game+ {first}, "
+                  + $"the other bank picked {otherBank} then set {second}, 0xFF {stray}, no manager {RemixedScenarios.NewGamePlus(0)}",
+                  RemixedScenarios.FlowManagerAt - game.Image.ImageStart == 0x3CD9DE0 && !plain && first && !otherBank
+                  && second && !stray && !RemixedScenarios.NewGamePlus(0));
+        }
         Check($"the Fort Zeakden rumor: {conditional} conditional rows; before chapter 3 {beforeChapter3}, the branch open "
               + $"{branchOpen}, read: 0xAE {squattersRead.Item1} and still listed {squattersRead.Item2}, the branch taken "
               + $"{branchTaken}; the Greene family's bridge before 1-A's 0x2EB {greeneBefore}, after it {greene}",

@@ -813,7 +813,7 @@ CODE_RULES = ["unevadable", "team-targeting", "auras", "limit-charge", "status-t
               "taken-equipment", "victory-bonus",
               "move-find", "nemesis", "separate-saves", "remixed-events", "pack-files", "remixed-sprites",
               "remixed-faces", "old-guests", "guest-lookup", "map-movements", "remixed-scenarios", "world-roads",
-              "quest-markers", "unit-presets", "story-ai", "ability-looks"]
+              "quest-markers", "unit-presets", "story-ai", "ability-looks", "brave-story-pages"]
 
 
 GEOMANCY_TABLE = 0x8015D350  # ReMixed's BATTLE.BIN: 12 x (status set, element, effect), one per Elemental
@@ -2044,6 +2044,32 @@ def script_twins(code: bytes, lengths: bytes) -> dict[int, int]:
     return twins
 
 
+def ramza_box_slips(code: bytes, lengths: bytes, speakers: list[str]) -> list[str]:
+    """Each ChangeDialog (0x51) of ReMixed's event code (the PS1 layout, SCRIPT_VERSION and EVENT_CODE_PATCHES applied)
+    that puts a line of Ramza's into a box another named speaker's MESSAGE opened, or another's line into Ramza's, as
+    words for an error. speakers: each message's speaker by number ('' for none), nameless PSP lines named from their
+    PSX twins. The box keeps its opener's unit, so the line shows beside the other's portrait (a tester, 0.9.46:
+    Balthier's talk, 0x099, three of Ramza's lines in Balthier's box, as ReMixed's code has them). Other speakers aren't
+    judged: one character can go by two names across the scripts (Zalbaag and Zalbag, a priest who is Simon)."""
+    shown: list[tuple[int, int | None]] = []
+    message_numbers(code, lengths, shown)
+    boxes: dict[int, str] = {}
+    out = []
+
+    def speaker(n: int | None) -> str:
+        return speakers[n - 1] if n and 0 < n <= len(speakers) else ""
+
+    for at, n in shown:
+        if code[at] == 0x10:
+            boxes[code[at + 2] & 0x0F] = speaker(n)
+        elif code[at] == 0x51 and u16(code, at + 2) != CLOSE_BOX:
+            who, owner = speaker(n), boxes.get(code[at + 1], "")
+            line = f"message {n} ({who}) into box {code[at + 1]}, {owner}'s"
+            if who and owner and who != owner and "Ramza" in (who, owner) and line not in out:
+                out.append(line)
+    return out
+
+
 def named_line(speaker: str, text: str) -> tuple[str, str]:
     if "<cursor>" in text and not text.startswith(("<speaker=", "<hidespeaker>")):
         text = f'<speaker="{speaker}">{text}'
@@ -2574,6 +2600,28 @@ REMIXED_SCENARIOS |= {0xA4: 0x2FF}
 # offered again; 0x099 takes the remaster's 439, behind Zalbag at Eagrose's start like 433-438. Found 2026-11-28 (a
 # player on 0.9.45 never got the rumor); before then nothing set 0xB7 and 0x099 wasn't shipped.
 REMIXED_SCENARIOS |= {0x98: 0x369, 0x99: 0x1B7}
+# The Hokuten deserters (found 2026-11-28 by a scan of ReMixed's events against vanilla's and the remaster's text: own
+# content no list had). Agrias meets Ovelia again at Zeltennia (0x09B, map 45, a scene: "Familiar Voice: My lady.",
+# her dagger for Ovelia, Delita's promise), once Mullonde is on the map (flag 0x210, which the remaster's Eagrose row
+# sets at story 0x34) with Agrias in the party (REMIXED_WORLD_STARTS); it sets flag 0xB1 and posts rumor 0x18, the
+# deserters in the old thieves' fort (flag 0x2E9, REMIXED_RUMORS), whose text sets flag 0xB4. That opens their battle
+# at the Brigands' Den (0x0A1, location 17, map 91), whose conditions (preset 0xA0) run 0x110 on its units' turns and at
+# its end: the deserters knowing Orlandu, Agrias's lines, then flag 0xB5 and the rumor taken down. The free numbers
+# below 0x377 were used up, so the battle and its scenes take the remaster's 454-455 (behind the temple's,
+# TEMPLE_SECOND_WAVE) and 0x09B a number 1-A's folded post-battle copies gave back (AFTER_SPLITS; it first took the
+# remaster's 440, which the Depths of Murond's way in keeps as its Regular Ending's number, REGULAR_ENDING).
+HOKUTEN_DESERTERS = {0x9B: 0x353, 0xA1: 0x1C6, 0x110: 0x1C7}
+REMIXED_SCENARIOS |= HOKUTEN_DESERTERS
+# Two more found with them, on numbers 1-A's post-battle copies gave back (AFTER_SPLITS, folded 2026-11-28; 0x353 went
+# to 0x09B, 0x354 is left). Cletienne at Dorter (0x09A, map 31, a battle whose conditions, preset 0x99, run it again on its
+# units' turns): after Limberry (the story at 0x33) with Meliadoul (0x2A) in the party, Folmarv's knight traps Ramza
+# in a time magick ("Where is Alma!?") and Meliadoul comes to fight him; it sets flag 0xB0, and the remaster's Persons
+# state 0x3EB as its 457 does later. Agrias's birthday (0x09F, map 96): in any town on month 6, day 22 (vars 0x2E,
+# 0x2F) with Mustadio, Lavian and Alicia along, Mustadio gives her the Tynar Rouge, 50,000 gil (var 0x2C), which goes
+# into the PS1's inventory (0x800596E0 + 0xEE: the code mod maps it onto the remaster's) and raises her raw HP and MP a
+# tenth (roster +0x22, +0x25); flag 0xB6. Their starts are in REMIXED_WORLD_STARTS.
+OWN_EVENTS_ON_FOLDED_NUMBERS = {0x9A: 0x34C, 0x9F: 0x352}
+REMIXED_SCENARIOS |= OWN_EVENTS_ON_FOLDED_NUMBERS
 # Zalbag at Eagrose (docs/analysis/story-flow-plan.md, "Zalbag at Eagrose"): ReMixed's own turn of chapter 4, where
 # Zalbag can live. With the story at 0x33 the remaster starts its 433 there (Ramza's arrival, on through 434-440:
 # Zalbaag confronts Dycedarg, the battle on map 10, Dycedarg's change, Adramelk striking Zalbaag down, Ramza alone).
@@ -2653,6 +2701,7 @@ REMIXED_SCENARIOS |= BEOWULF_QUEST
 # back to a free number's (EVENT_ID_FREE_FROM), so the remaster's pre-battle prompts don't come up for ReMixed's events.
 REUSED_SCENARIO_NUMBERS = {0x1B1, 0x1B2, 0x1B3, 0x1B4, 0x1D4, 0x1D5, 0x1D6}
 REUSED_SCENARIO_NUMBERS |= {REMIXED_SCENARIOS[0x99]}  # Balthier's talk after his battle (above)
+REUSED_SCENARIO_NUMBERS |= {HOKUTEN_DESERTERS[0xA1], HOKUTEN_DESERTERS[0x110]}  # the Hokuten deserters' battle
 EVENT_ID_FREE_FROM = 0x36A
 # The temple (docs/analysis/story-flow-plan.md, "The temple's second wave"): ReMixed's 0x073 is the remaster's
 # battle at the temple (its 451-455: Vormav's coffins, Zalbag undead, his plea to be killed) with a second wave of its
@@ -2841,10 +2890,17 @@ def world_queue(scenario: int) -> bytes:
 # The remaster's end of chapter 1 (0x05A, the explosion at Ziekden) hands on to the mod's 0x0EC (ReMixed's offer of
 # 1-A, in a menu; its start) rather than to 0x074 (RemixedScenarios reads it from the file).
 CHAPTER_1_END = 0x5A
-# The mark that side chapter 1-A is running: ReMixed's flag 0x2EC, which 0x0EC and 0x111 set when the player takes the
+# The mark that side chapter 1-A was taken: ReMixed's flag 0x2EC, which 0x0EC and 0x111 set when the player takes the
 # chapter (vanilla's events never name it; nor do the remaster's world-map conditions). 1-A counts its story on var 0x6E
 # from 0, so the remaster's world-map starts on var 0x6E = 1-13 (chapter 1) get "flag 0x2EC = 0" and 1-A's get "= 1".
+# Nothing clears the flag, in ReMixed either (its rumor 0x1B, the Lionsguard, stays posted on it after 1-A), so 1-A runs
+# while it's set and the story is at most SIDE_CHAPTER_A_LAST_PROGRESS: 1-A's last step, Orbonne (0xE), as 0x0FB and
+# 0x119 leave it; 0x11A hands on to the remaster's chapter 2, whose 0x075 sets 0xF. The code mod's world map (its
+# objective line, roads, objective marker and stage floors) reads it so ("own-story-last-progress"); until 2026-11-28 it
+# read the flag alone, and every world map of chapters 2-4 after 1-A said "Continue Chapter 1-A.", greyed no road, had
+# no objective marker and kept the stage floors off (found by the Hokuten deserters' session).
 SIDE_CHAPTER_A_FLAG = 0x2EC
+SIDE_CHAPTER_A_LAST_PROGRESS = 0xE
 CHAPTER_1_PROGRESS = range(1, 14)
 # Single instructions of ReMixed's events the port changes, by event: (the instruction's bytes, its replacement, of the
 # same length). 0x0EC asks "Continue to Chapter Two / Play Chapter 1-A" only with flag 0x20F set, which no event script
@@ -3057,12 +3113,21 @@ EVENT_CODE_PATCHES: dict[int, list[tuple[bytes, bytes]]] = {
             bytes.fromhex("10 10 9b 01 00 99 00 00 00 00 04 00 00 00 03")),
            (bytes.fromhex("10 10 9a ff ff 9a 00 00 00 00 00 00 00 00 03"),
             bytes.fromhex("10 10 9a 01 00 9a 00 00 00 00 00 00 00 00 03"))],
-    # Start (0x0800) is Pause/scene skip in the remaster. Triangle is already the Wheel's paid-upgrade button and has
-    # no scene-level action, so it safely takes cash-in too.
-    WHEEL: [(bytes.fromhex("06 00 08 9d 00 07 00"), bytes.fromhex("06 10 00 9d 00 07 00"))],
+    # The Wheel's cash-in (its input SWITCH's CASE 0x0800, Start) is on Select (0x0100) in the port: Start is the
+    # remaster's Pause and skips scenes on the Deck. Triangle (0x0010) can't take it: it's the same SWITCH's gold-chest
+    # upgrade (a CASE further on, which a second CASE 0x0010 would never reach), and the remaster gives its action
+    # ("menu") no keyboard key. Select is "select" in the remaster's key settings (B on the keyboard, the pad's Select),
+    # with no scene-level action, and no CASE of the Wheel's. A patch is one whole instruction (the CASE alone).
+    WHEEL: [(bytes.fromhex("06 00 08"), bytes.fromhex("06 00 01"))],
     # The Nemesis's return (NEMESIS_SCENE) gives the Nemesis a secondary skillset by its weapon's type; ReMixed's 0x16
     # (for a katana or an axe) is the remaster's 0xE0, as the battle data's units have it (REMIXED_UNIT_SKILLSETS).
-    0x11D: [(bytes([0xAE, 0x18, 0x00, 0x16, 0x00]), bytes([0xAE, 0x18, 0x00, 0xE0, 0x00]))]}
+    0x11D: [(bytes([0xAE, 0x18, 0x00, 0x16, 0x00]), bytes([0xAE, 0x18, 0x00, 0xE0, 0x00]))],
+    # Balthier's talk keeps both boxes open and swaps their text (ChangeDialog), and three of Ramza's lines go into box
+    # 1, Balthier's: "Beauty? Trust me...", "No, it's just... You're better off without it." and "And YOU say you're a
+    # sky pirate..." showed beside Balthier's portrait under Ramza's name (a tester on 0.9.46, bug 44: "a few lines
+    # off"). ReMixed's code has them so in both scripts; they go to box 2, Ramza's (ramza_box_slips checks the rest).
+    0x099: [(bytes.fromhex(f"51 01 {n:02x} 00 00 00"), bytes.fromhex(f"51 02 {n:02x} 00 00 00"))
+            for n in (0x06, 0x08, 0x0F)]}
 # Runs of whole instructions the port leaves out of ReMixed's events, by event. 0x11D opens by taking 999 off every unit's
 # CT (ChangeStats 0x83 on 0x0204, stat 2), undoing its Preparation Menu's 100, which the menu gives everyone so that
 # the battle's conditions are checked at once and 0x11D runs before any turn; the mod has no menu, so it would take a
@@ -3327,7 +3392,7 @@ EVENT_CODE_INSERTS: dict[int, list[tuple[bytes, bytes]]] = {
             (bytes([0xAF, 0x00, 0x00, 0x81, 0x00, 0x01, 0xAE, 0x71, 0x00, 0x0B, 0x00]),
              bytes([0xAE, CHAPTER_3_BRANCH_OPEN & 0xFF, CHAPTER_3_BRANCH_OPEN >> 8, 0x01, 0x00]))],
     # Grog Hill's battle entry reveals the map before formation, but its later 0x114 runs still open their dialogue
-    # over black: Agrias's turn (labels 03/04) and Bryn's post-battle scene (label 02, copied as 0x353).
+    # over black: Agrias's turn (labels 03/04) and Bryn's post-battle scene (label 02, its post-battle run).
     # Reveal in each run, after the scene's own colour fade starts for label 02, so its map is drawn behind the boxes.
     # Label 02 reads the scene actors' graphics from battle ids 0x9A/0x9B, which are absent after a resumed battle.
     # Default to Bryn's Dancer and Lorne's Bard; a present source actor still replaces the default.
@@ -3788,7 +3853,10 @@ REMIXED_WORLD_STEPS = [
 # which counts its own story from 0 on the same variable.
 REMIXED_WORLD_STARTS += [(6, [(0x6E, 4), (0x92, 0), (SIDE_CHAPTER_A_FLAG, 0), (ALGUS_FLAG, 0)], 0xA4, 2)]
 # Balthier at Dorter: ReMixed's (WLDCORE's program before its 0x19 0x98 1) is flag 0xB7 = 1 and flag 0xB8 = 0, mode 1.
-REMIXED_WORLD_STARTS += [(9, [(0xB7, 1), (0xB8, 0), (SIDE_CHAPTER_A_FLAG, 0), (ALGUS_FLAG, 0)], 0x98, 1)]
+# Not "1-A not running" (SIDE_CHAPTER_A_FLAG = 0): nothing clears that flag once 1-A is taken, and his rumors come in
+# chapter 4, long after 1-A, so the check kept him out of every game that played 1-A (0.9.46; found 2026-11-28). The
+# chapter-1 starts (Biggs and Wedge's, Luso's) keep it: 1-A counts its story on var 0x6E in their range.
+REMIXED_WORLD_STARTS += [(9, [(0xB7, 1), (0xB8, 0), (ALGUS_FLAG, 0)], 0x98, 1)]
 # The Algus campaign's: ReMixed's own (its chapter 1's, on the main story's progress as the remaster counts it), each
 # with "flag ALGUS_FLAG = 1"; every start of the remaster's own waits with "= 0" (write_world_starts).
 _G = (ALGUS_FLAG, 1)
@@ -3840,6 +3908,7 @@ STORY_STAGES_LEFT = {
     (436, 0, 1730): "Eagrose, inside its scenes: as 1720",
     (439, 0, 1760): "Eagrose, inside its scenes: as 1720",
     (452, 0, 1830): "the temple: the same roads and objective as 1820",
+    (455, 0, 1850): "the temple: the same roads and objective as 1820 (GameProgress 100, 270); its battle hands on past it",
     (469, 2, 35): "a side quest's stage (quest 2): the same roads and objective as its 30",
 }
 STAGE_OPCODE = 0xE9  # the remaster's own events': a u32 quest and a u32 stage (0x23B5xx hands them to 0xFF660)
@@ -3902,13 +3971,48 @@ REMIXED_WORLD_STARTS += [(15, [(ZEAKDEN_RUMOR_READ, 1), (CHAPTER_3_BRANCH_OPEN, 
 WORLD_PARTY_HAS = 4
 REMIXED_WORLD_STARTS += [(3, [(0, 0x1F, WORLD_PARTY_HAS), (0, 0x0F, WORLD_PARTY_HAS), (0xAB, 1), (0xB3, 0),
                               (ALGUS_FLAG, 0)], 0x9C, 2)]
+# The Hokuten deserters (HOKUTEN_DESERTERS), ReMixed's two starts (WLDCORE's table 0x80097234): Zeltennia's (location 5,
+# its third entry) is flag 0x210 = 1 (Mullonde shown), flag 0xB1 = 0 (0x09B sets it) and Agrias (0x1E) in the party,
+# then 0x09B, mode 2; the Brigands' Den's (17, its second, WORLD 0x80149AA8) is flag 0xB4 = 1 (rumor 0x18's text),
+# flag 0xB5 = 0 (0x110 sets it) and Agrias in the party, then 0x0A1, mode 1. Each outside the Algus campaign; not
+# checking 1-A, which is long over by chapter 4 and whose flag stays set (Balthier's start above).
+REMIXED_WORLD_STARTS += [(5, [(0x210, 1), (0xB1, 0), (0, 0x1E, WORLD_PARTY_HAS), (ALGUS_FLAG, 0)], 0x9B, 2),
+                         (17, [(0xB4, 1), (0xB5, 0), (0, 0x1E, WORLD_PARTY_HAS), (ALGUS_FLAG, 0)], 0xA1, 1)]
+# Cletienne at Dorter (OWN_EVENTS_ON_FOLDED_NUMBERS): ReMixed's is location 9's fourth entry, the story at 0x33,
+# Meliadoul (0x2A) in the party and flag 0xB0 = 0, mode 1.
+# HELD_WORLD_STARTS: held back from the world map until its battle stops closing the game (below).
+HELD_WORLD_STARTS = [(9, [(0x6E, 0x33), (0, 0x2A, WORLD_PARTY_HAS), (0xB0, 0), (ALGUS_FLAG, 0)], 0x9A, 1)]
+# Agrias's birthday: the same program in every one of locations 0-14's lists (WLDCORE 0x80097548 and its copies): flag
+# 0x94 = 1 (Malak back, the remaster's 298 sets it as ReMixed's 0x051 does), gil at least the gift's price, the month
+# 6 and the day 22, flag 0xB6 = 0 (0x09F sets it), Lavian (0x78), Alicia (0x79), Agrias (0x1E) and Mustadio (0x16, as
+# the remaster's own Goug rows name him) in the party, mode 2. ReMixed checks gil 0x50C3 (20,675), the halfword of
+# 50,000 byte-swapped, and takes 0xC350 (50,000) in the scene: the port checks 50,000, so the gil can't go below 0.
+TYNAR_ROUGE_PRICE = 50000
+HELD_WORLD_STARTS += [(location, [(0x94, 1), (0x2C, TYNAR_ROUGE_PRICE, WORLD_AT_LEAST), (0x2E, 6), (0x2F, 0x16),
+                                     (0xB6, 0), (0, 0x78, WORLD_PARTY_HAS), (0, 0x79, WORLD_PARTY_HAS),
+                                     (0, 0x1E, WORLD_PARTY_HAS), (0, 0x16, WORLD_PARTY_HAS), (ALGUS_FLAG, 0)], 0x9F, 2)
+                         for location in range(15)]
+# Cletienne's and the birthday's starts are held out of the world map (2026-11-29): seen on the laptop, each closes
+# the game. Cletienne's battle opens with ReMixed's ghost of Ramza (AddGhostUnit, a sprite with no battle unit), which
+# the remaster's battle sprite update reads a unit from (exe+0x268068); the birthday's scene closes it as it loads
+# (its event graphic 0x7A, given no slot, the likely cause). Both events still ship. Their cases
+# (tests/quick/cletienne-dorter.txt, agrias-birthday.txt) need the starts: build with WITH_HELD_STARTS = True for
+# them. Each start goes back into REMIXED_WORLD_STARTS once its event plays through.
+WITH_HELD_STARTS = False
+if WITH_HELD_STARTS:
+    REMIXED_WORLD_STARTS += HELD_WORLD_STARTS
 # Luso at Mandalia (LUSO_AT_MANDALIA): ReMixed's is location 24's fifth entry (WLDCORE's table 0x80097234, its program at
 # WORLD 0x80149D28): flag 0x92 = 1 (Biggs and Wedge's scene, 0x0A4, sets it), flag 0x93 = 0 (0x0EB sets it), the story
 # at most 0xF (op 3, which fails while the variable is above the value), then 0x0EA, mode 1; after the remaster's own
 # entries there, as ReMixed's is after its. The story at most 0xF is chapter 1 and chapter 2's start, before Araguay
 # Woods (0x10), where 0x107 reads flag 0x93. Outside side chapter 1-A, which counts its own story from 0 on var 0x6E;
 # ReMixed's start doesn't check the Algus campaign (0x0EA has his lines for it), and the mod's 0x0A4 doesn't run there.
-REMIXED_WORLD_STARTS += [(24, [(0x92, 1), (0x93, 0), (0x6E, 0xF, WORLD_AT_MOST), (SIDE_CHAPTER_A_FLAG, 0)], 0xEA, 1)]
+# Two starts, as 1-A's flag stays set after it: chapter 1 outside 1-A (the story at most 0xE, the flag clear), and
+# chapter 2's start (0xF, past 1-A's last, either way). Until 2026-11-28 the one start wanted the flag clear at 0xF
+# too, so no game that played 1-A met Luso.
+REMIXED_WORLD_STARTS += [(24, [(0x92, 1), (0x93, 0), (0x6E, SIDE_CHAPTER_A_LAST_PROGRESS, WORLD_AT_MOST),
+                               (SIDE_CHAPTER_A_FLAG, 0)], 0xEA, 1),
+                         (24, [(0x92, 1), (0x93, 0), (0x6E, SIDE_CHAPTER_A_LAST_PROGRESS + 1)], 0xEA, 1)]
 # The remaster's own starts that run one of ReMixed's scenarios in place of its event, where ReMixed's story replaces
 # the remaster's at the same point: (location, the remaster's event) -> ReMixed's (in REMIXED_SCENARIOS). The start's
 # conditions stay the remaster's (they're ReMixed's too). Eagrose with the story at 51 (0x33): Zalbag at Eagrose.
@@ -4198,20 +4302,24 @@ if TAVERN_POSTED:
 #   script (SCRIPT_VERSION): left out.
 # - 0x1A, the Greene family's bridge, and 0x1B, the Lionsguard: posted by side chapter 1-A's events the port ships
 #   (0x0F5/0x115 set 0x2EB at its story 9; 0x0EC/0x111 set 0x2EC as it starts), never taken down; no variables.
-# - Left out: 0x18 (Hokuten deserters in an old thieves' fort), posted by 0x09B (Agrias and Ovelia meeting again) and
-#   taken down by 0x110 (the deserters and Orlandu), both ReMixed's own and not shipped yet; listed, it would point at
-#   nothing. ReMixed's 0x2FA-0x2FD (set by 0x16-0x19's texts too) are the remaster's rows 41-44's flags and read by
-#   nothing the port ships.
+# - 0x18, Hokuten deserters in an old thieves' fort (HOKUTEN_DESERTERS): posted by 0x09B (Agrias and Ovelia meeting
+#   again, flag 0x2E9: a posting's row of the mod's, which the code mod lists by its mission's unlock, not by the flag),
+#   from the story's 0x34 (Mullonde shown, 0x09B's start), until 0x110 (the deserters and Orlandu) clears it and sets
+#   0xB5. Its text sets 0xB4, which their battle's start waits on (shipped 2026-11-28).
+# - ReMixed's 0x2FA-0x2FD (set by 0x16-0x19's texts too, and 0x2FC by 0x18's) are the remaster's rows 41-44's flags and
+#   read by nothing the port ships: left out.
 ZEAKDEN_RUMOR, BALTHIER_JOINED, BALTHIER_STORY = 0x1C, 0xB8, 0x2C
+HOKUTEN_RUMOR, HOKUTEN_RUMOR_READ, HOKUTEN_DONE, HOKUTEN_STORY = 0x2E9, 0xB4, 0xB5, 0x34
 REMIXED_RUMORS = {
     ZEAKDEN_RUMOR: ("Squatters at Fort Zeakden", [(ZEAKDEN_RUMOR_READ, 1)], (0x22, CHAPTER_3_BRANCH_OPEN, 0, ALGUS_FLAG)),
     0x16: ("Thefts from the Church", [(0x2E8, 1)], (BALTHIER_STORY, 0, BALTHIER_JOINED, ALGUS_FLAG)),
     0x17: ("Bervenia's Gift to Dorter", [(0xB7, 1)], (BALTHIER_STORY, 0x2E8, BALTHIER_JOINED, ALGUS_FLAG)),
     0x19: ("Lionel's New Liege", [], (BALTHIER_STORY, 0, 0xB3, ALGUS_FLAG)),
     0x1A: ("The Greene Family's Bridge", [], (0, 0x2EB, 0, 0)),
-    0x1B: ("The Lionsguard", [], (0, SIDE_CHAPTER_A_FLAG, 0, 0))}
+    0x1B: ("The Lionsguard", [], (0, SIDE_CHAPTER_A_FLAG, 0, 0)),
+    0x18: ("The Hokuten Deserters", [(HOKUTEN_RUMOR_READ, 1)], (HOKUTEN_STORY, HOKUTEN_RUMOR, HOKUTEN_DONE, ALGUS_FLAG))}
 # Their Gossip rows after the postings, in this order, so the rows earlier builds shipped keep their numbers (Fort
-# Zeakden's 42 from 0.9.1, Balthier's 43 and 44 from 0.9.46).
+# Zeakden's 42 from 0.9.1, Balthier's 43 and 44 from 0.9.46; the deserters' 48 after 0.9.46).
 REMIXED_RUMOR_ROWS = {message: MISSION_RUMORS + len(MISSIONS) + k for k, message in enumerate(REMIXED_RUMORS)}
 CONDITIONAL_RUMORS = {REMIXED_RUMOR_ROWS[m]: conditions for m, (_, _, conditions) in REMIXED_RUMORS.items()}
 # A conditional rumor's variables, set as its text is shown: row -> [(variable, value)].
@@ -4238,14 +4346,18 @@ VISIT_ACCEPT = ("(Press Start to view event.)", "(Select this to view it. It beg
 # unlock) and its cash-in for JP (from All-Star Melee's), and Be A Beta's loot set. The remaster's story never sets
 # them (its own event 117 sets 0x1A4-0x1AA for something else), so the Wheel stayed at its lowest stage until then and
 # jumped to the fifth there. Each read of the unlock of a mission posted from a progress (MISSIONS) reads the story
-# instead: var = var 0x6E / that progress, nonzero once the mission is posted, other variables untouched.
+# instead: var = var 0x6E / that progress, nonzero once the mission is posted, other variables untouched. A game after
+# an ending has them all (asked 2026-11-28, a tester's idea on 0.9.45): ReMixed's New Game+ keeps flags 0x1A4-0x1FB,
+# so its Wheel starts at its top stage, and the mod marks a New Game+ (the remaster's) with ReMixed's flag 0x1BB, which
+# its Depths of Murond set (the code mod's RemixedScenarios.ClearedFlag). So the read ORs that flag in: 1 at the least.
 STORY_PROGRESS = 0x6E
 MISSION_UNLOCK_PROGRESS = {0x1A4 + entry: progress for entry, (_, progress, _) in MISSIONS.items() if progress}
+CLEARED_FLAG = 0x1BB
 
 
 def mission_unlock_reads(code: bytes, lengths: bytes) -> list[tuple[bytes, bytes]]:
     """Patches (location_scenario_code's) for an event's reads of missions' unlocks (SET_VAR var, flag): the story's
-    progress over the mission's, as the mod posts it (MISSION_UNLOCK_PROGRESS)."""
+    progress over the mission's, as the mod posts it (MISSION_UNLOCK_PROGRESS), or set after an ending (CLEARED_FLAG)."""
     out, at = [], 0
     while at < len(code):
         op = code[at]
@@ -4253,7 +4365,8 @@ def mission_unlock_reads(code: bytes, lengths: bytes) -> list[tuple[bytes, bytes
         if op == 0xAF and len(ins) == 5 and u16(ins, 3) in MISSION_UNLOCK_PROGRESS:
             var = ins[1:3]
             out.append((ins, bytes([0xAF]) + var + STORY_PROGRESS.to_bytes(2, "little")  # SET_VAR var, var 0x6E
-                        + bytes([0xB6]) + var + MISSION_UNLOCK_PROGRESS[u16(ins, 3)].to_bytes(2, "little")))  # DIV
+                        + bytes([0xB6]) + var + MISSION_UNLOCK_PROGRESS[u16(ins, 3)].to_bytes(2, "little")  # DIV
+                        + bytes([0xBD]) + var + CLEARED_FLAG.to_bytes(2, "little")))  # OR_VAR var, flag 0x1BB
         if op == 0xDB and at + len(ins) >= len(code):
             break
         at += len(ins)
@@ -4269,8 +4382,18 @@ LINE_CHANGES = {0xA4: {"Check out \"Bonus Content\" in the Brave Story if you're
                        "Look over the Missions in any tavern if you're thinking about giving them a try!",
                        "New Bonus Content unlocked! Check it out in the Brave Story.":
                        "Rendezvous missions are now posted under Missions in taverns."},
-                WHEEL: {"Start: Cash In": "Triangle: Cash In"},
+                WHEEL: {"Start: Cash In": "<keyicon=select> Cash In"},  # its cash-in on Select (EVENT_CODE_PATCHES)
                 0x113: {"to falsely claim the title title of Lionsguard": "to falsely claim the title of Lionsguard"}}
+
+
+def changed_line(event: int, text: str) -> str:
+    """A line of ReMixed's event with the mod's wording (LINE_CHANGES), for the copies of its text a slotted event's
+    lines are filled from as it runs (its templates and parts), which LINE_CHANGES' own pass over its lines misses."""
+    for was, now in LINE_CHANGES.get(event, {}).items():
+        text = text.replace(was, now)
+    return text
+
+
 # Lines that only size a box, by event and message number: the tavern's picker opens its card's box with message 0x25
 # ("1234567890123456789012345", its message written in as it runs), and the remaster sizes a box by the line its
 # MESSAGE names: as a card of three lines, so the box is one of three lines too.
@@ -4389,6 +4512,213 @@ def write_mission_postings(cfg: dict) -> str:
     line = add_nxd_rows(cfg, "gossip.en", "Gossip-en", rows, "0004.en.pac")
     rumors = ", ".join(title for title, _, _ in REMIXED_RUMORS.values())
     return f"{len(MISSIONS) + len(VISITS)} postings ({', '.join(titles)}) and {len(REMIXED_RUMORS)} rumors ({rumors}); {line}"
+
+
+# Brave Story's character pages. On the PS1 a person's page is chosen by their Persons state, event variable 0x3C0 + the
+# person (ReMixed's events set them: 1-A's start 0x0EC sets Agrias's 0x3CE to 3 and Orlandu's 0x3CF to 4): state s
+# shows WORLD/WLDMES.BIN message 0x148 + 0x10 * person + s, and 12-15 are a party member's departure (dismissed,
+# deserted for Brave, for Faith, killed), which the game sets. The remaster's Brave Story is its own: LoreDictionary
+# (NXD 237, loredictionary.en) has a row per page (Key the person, Key2 the page), each shown while its UserSituation
+# (NXD 0x5A, usersituation) holds; the list's lookup (0x1E4BDC) shows the last page that holds among those with +0x4E
+# clear, then one with +0x4E set (a departure) after it overrides. Its situations check its own story progress
+# (CheckType 3-11 on "121:n", the remaster's own counters) and, 12-15, a Persons state's departure ("154:var", through
+# the event variable reader 0x2332D8); none checks a state's value. So the remaster's pages showed for ReMixed's states
+# (a tester, 2026-11-28, after 1-A's start) and ReMixed's own characters had none.
+#
+# The port adds a page for each state ReMixed gives new text (or a story the remaster's pages don't tell), after the
+# remaster's own pages (Key2 200 + the state) so it shows while its state holds; a departure is one of the remaster's
+# own checks (12-15) with +0x4E set. A state's value is the code mod's check type (BRAVE_STORY_STATE_CHECK, Patches/
+# BraveStoryPages.cs): the event variable Index1 names equals Index2's number. Where ReMixed only rewords a page whose
+# story is the remaster's (ReMixed's reworded vanilla pages, and states that bring an early page back, its prequels
+# and the Argath campaign), the remaster's page and text stay: a state of the second kind gets a page with the text of
+# the remaster's page it names (keep-remaster-text). ReMixed's text is converted as its events' lines are
+# (remixed_line), names in the remaster's spellings (BRAVE_STORY_SPELLINGS).
+BRAVE_STORY_STATE_CHECK = 0x40
+BRAVE_STORY_SITUATIONS = 900000  # the added situations: this + the page's person key + its state
+BRAVE_STORY_FIRST_KEY2 = 200
+BRAVE_STORY_EVENT_VARIABLES = 154  # the union type of a situation's "154:var" (the remaster's own departure checks)
+PERSONS_STATES, PERSONS_MESSAGES = 0x3C0, 0x148
+DEPARTURES = (12, 13, 14, 15)
+# Affiliations (LoreAffiliation): the remaster's Ramza's Company 22, Ramza's Former Ally 23, and the rest by name.
+AFFILIATION = {"none": 13, "unknown": 21, "company": 22, "former ally": 23, "southern sky": 3, "northern sky": 4,
+               "church": 15, "lionsguard": 16, "limberry guard": 17, "lionel": 11, "academy": 1,
+               "liege lord of limberry": 18}
+# The remaster's people: key -> (Persons state, {state: (the remaster's page whose title (and text, with "keep") the
+# page takes, affiliation, "keep" or None for ReMixed's text)}).
+BRAVE_STORY_STATES: dict[int, tuple[int, dict[int, tuple[int, str, str | None]]]] = {
+    200: (0x3C1, {10: (0, "academy", "keep")}),              # Delita: ReMixed's wording of his first page
+    400: (0x3C3, {5: (0, "none", "keep"),                    # Alma, back from the convent (the remaster's first page)
+                  6: (30, "company", None),                  # ... joined after the final battle; then her departures
+                  **{s: (30, "former ally", None) for s in DEPARTURES}}),
+    500: (0x3C4, {4: (0, "northern sky", "keep"),            # Zalbaag's first page again (the Argath campaign)
+                  5: (0, "northern sky", None),              # ... with Argath under his wing before Ziekden
+                  6: (10, "company", None),                  # he lives (ReMixed's Eagrose) and joins
+                  7: (10, "northern sky", None),             # ... or fakes his death
+                  **{s: (10, "former ally", None) for s in DEPARTURES}}),
+    1300: (0x3CC, {4: (20, "limberry guard", None),          # Argath raised by the Lucavi, defeated
+                   5: (10, "limberry guard", None)}),        # the Argath campaign's "true hero"
+    1500: (0x3CE, {3: (0, "lionsguard", None), 4: (0, "lionsguard", None)}),  # 1-A: the Holy Knight's ritual
+    1600: (0x3CF, {4: (0, "southern sky", None)}),           # 1-A: Agrias's guard arranged
+    2000: (0x3D6, {3: (10, "company", None)}),               # ReMixed's Beowulf quest (Aliste, Bremondt's abduction)
+    2200: (0x3D8, {3: (10, "company", None)}),
+    2300: (0x3D9, {3: (0, "church", None), 4: (0, "church", None)}),  # Valmafra in 1-A
+    2700: (0x3DE, {4: (0, "liege lord of limberry", "keep"), 5: (0, "liege lord of limberry", "keep")}),  # kidnapped
+    4200: (0x3EF, {4: (0, "none", "keep")}),                 # Tietra's first page again
+}
+# ReMixed's own characters, new people after the remaster's (its keys go 100-4900): key -> (Persons state, full name,
+# family name first, the face graphic (+0x1C; 0 none, as ReMixed's pages for Bremondt and Aliste have no portrait), the
+# sprite (+0x20), {state: affiliation}, more states whose departures count (Balthier's on Gafgarion's 0x3CD too, where
+# ReMixed has his departure pages), states that must hold as well).
+REMIXED_PEOPLE = {
+    5000: (0x3F4, "Ashley Riot", "Riot Ashley", 0x34, 0x34,
+           {1: "company", **{s: "former ally" for s in DEPARTURES}}, (), {}),
+    5100: (0x3F5, "Balthier", "Balthier", 0x19, 0x19,
+           {1: "company", **{s: "former ally" for s in DEPARTURES}}, (0x3CD,), {}),
+    5200: (0x3F6, "Luso Clemens", "Clemens Luso", 0x12, 0x12,
+           {1: "company", 2: "none", **{s: "former ally" for s in DEPARTURES}}, (), {}),
+    5300: (0x3F8, "Bryn Harrison", "Harrison Bryn", 0x83, 0x83, {1: "none", 2: "none", 3: "none"}, (), {}),
+    5400: (0x3F9, "Lorne Harrison", "Harrison Lorne", 0x38, 0x38, {1: "none", 2: "none", 3: "none"}, (), {}),
+    # Elias's pages are Delita's states 8 and 9 on the PS1 (ReMixed's 1-A gives him Delita's slot); here a person.
+    5500: (0x3C1, "Elias Rahill", "Rahill Elias", 0x6C, 0x6C, {8: "church", 9: "church"}, (), {}),
+    # Bremondt's is ReMixed's 0x3D4, vanilla's Simon's, which the remaster's own scenes may still set: his page also
+    # wants Beowulf's state 3, which ReMixed's 0x0A0 sets with it.
+    5600: (0x3D4, "Celebrant Bremondt Freitberg", "Freitberg Bremondt", 0, 0, {1: "lionel"}, (), {0x3D6: 3}),
+    5700: (0x3D5, "Aliste Rosenheim", "Rosenheim Aliste", 0, 0, {1: "none", 2: "none"}, (), {}),
+}
+BRAVE_STORY_SPELLINGS = [  # ReMixed's (the PSX translation's) names -> the remaster's, in turn
+    (r"\bthe Hokuten Knights\b", "the Order of the Northern Sky"), (r"\bHokuten Knights\b", "Order of the Northern Sky"),
+    (r"\bthe Hokuten\b", "the Order of the Northern Sky"),
+    (r"\bthe Nanten Knights\b", "the Order of the Southern Sky"), (r"\bex-Nanten knights\b", "former knights of the Southern Sky"),
+    (r"\bthe Nanten\b", "the Order of the Southern Sky"),
+    (r"\bFort Zeakden\b", "Ziekden Fortress"), (r"\bZeakden\b", "Ziekden"), (r"\bDeath Corps\b", "Corpse Brigade"),
+    (r"\bZalbag\b", "Zalbaag"), (r"\bAlgus'", "Argath's"), (r"\bAlgus\b", "Argath"), (r"\bSadalfas\b", "Thadalfus"),
+    (r"\bRuofons\b", "Lefondes"), (r"\bElmdor\b", "Elmdore"), (r"\bTeta\b", "Tietra"), (r"\bBalmafula\b", "Valmafra"),
+    (r"\bIgros\b", "Eagrose"), (r"\bGallione\b", "Gallionne"), (r"\bOmdoria\b", "Ondoria"),
+    (r"\bKing Denamunda\b", "King Denamda IV"), (r"\bBalbanes\b", "Barbaneth"), (r"\bDraclau\b", "Delacroix"),
+    (r"\bGoland\b", "Gollund"), (r"\bFifty Year War\b", "Fifty Years' War"),
+    (r"\bLionel Holy Knights\b", "Gryphon Knights of Lionel"), (r"\bGariland Academy\b", "the Royal Military Akademy at Gariland"),
+    (r"\bAcademy\b", "Akademy"), (r"\bSilver Noble\b", "Silver Prince"), (r"\bSilver Ogre\b", "Silver Demon"),
+    (r"\bOrlandu\b", "Orlandeau"),
+]
+
+
+def respelled(text: str) -> str:
+    for pattern, name in BRAVE_STORY_SPELLINGS:
+        text = re.sub(pattern, name, text)
+    return text
+
+
+def persons_text(messages: list[bytes], var: int, state: int) -> str:
+    """ReMixed's page for a Persons state (WLDMES.BIN), its header (portrait, name, age) left out, in the remaster's
+    spellings."""
+    message = messages[PERSONS_MESSAGES + 0x10 * (var - PERSONS_STATES) + state]
+    # Its header ends at the first F8; its portrait (EC) is in it, after a text sync on Orlandeau's state 4 (F5..F6..)
+    if b"\xf8" not in message or b"\xec" not in message[:message.index(0xF8)]:
+        raise SystemExit(f"ReMixed's Persons page for 0x{var:X} state {state} isn't one (message "
+                         f"0x{PERSONS_MESSAGES + 0x10 * (var - PERSONS_STATES) + state:X})")
+    _, text = remixed_line(message[message.index(0xF8) + 1:] + b"\xfe")
+    return respelled(" ".join(text.split()))
+
+
+def situation_row(key: int, key2: int, checks: list[tuple[int, int, int]]) -> dict:
+    """A UserSituation row: up to three checks (type, variable, Index2's number), any of which holds it."""
+    row = {"Key": key, "Key2": key2, "DLCFlags": 0, "Comment": None}
+    for k in range(3):
+        check, var, value = checks[k] if k < len(checks) else (0, None, None)
+        row |= {f"CheckType{k + 1}": check,
+                f"Check{k + 1}_Index1": f"{BRAVE_STORY_EVENT_VARIABLES}:{var}" if var is not None else "0:0",
+                f"Check{k + 1}_CheckValue1": 0,
+                f"Check{k + 1}_Index2": f"{BRAVE_STORY_EVENT_VARIABLES}:{value}" if value else "0:0",
+                f"Check{k + 1}_CheckValue2": 0, f"Check{k + 1}_IsTrueForSuccess": 0}
+    return row
+
+
+def sorted_table(db: sqlite3.Connection, table: str) -> None:
+    """The table's rows in (Key, Key2) order, as the game's lookups expect them."""
+    rows = db.execute(f'select * from "{table}" order by Key, Key2').fetchall()
+    names = [c[1] for c in db.execute(f'pragma table_info("{table}")')]
+    db.execute(f'delete from "{table}"')
+    db.executemany(f'insert into "{table}" ({", ".join(chr(34) + n + chr(34) for n in names)}) values '
+                   f'({", ".join("?" for _ in names)})', rows)
+
+
+def brave_story_pages(messages: list[bytes]) -> tuple[list[tuple[int, int, dict]], list[dict], list[str]]:
+    """The added pages: (key, the remaster's page it copies or -1, fields), their situations, and a note per person."""
+    pages, situations, notes = [], [], []
+
+    def situation(key: int, var: int, state: int, also: tuple[int, ...], wants: dict[int, int]) -> int:
+        sid = BRAVE_STORY_SITUATIONS + key + state
+        if state in DEPARTURES:
+            checks = [(state, v, 0) for v in (var, *also)]  # the remaster's own departure check, by its number
+        else:
+            checks = [(BRAVE_STORY_STATE_CHECK, var, state)]
+        situations.append(situation_row(sid, 0, checks))
+        for k, (other, value) in enumerate(wants.items(), 1):
+            situations.append(situation_row(sid, k, [(BRAVE_STORY_STATE_CHECK, other, value)]))
+        return sid
+
+    for key, (var, states) in BRAVE_STORY_STATES.items():
+        for state, (like, affiliation, keep) in states.items():
+            fields = {"Key2": BRAVE_STORY_FIRST_KEY2 + state, "UserSituationId": situation(key, var, state, (), {}),
+                      "LoreAffiliationId": AFFILIATION[affiliation], "UnkBool4E": int(state in DEPARTURES)}
+            if not keep:
+                fields["Description"] = persons_text(messages, var, state)
+            pages.append((key, like, fields))
+        notes.append(f"{key}: {', '.join(str(s) + ('=' if k[2] else '') for s, k in states.items())}")
+    for n, (key, (var, name, last_first, face, sprite, states, also, wants)) in enumerate(REMIXED_PEOPLE.items()):
+        for state, affiliation in states.items():
+            pages.append((key, -1, {"Key": key, "Key2": BRAVE_STORY_FIRST_KEY2 + state,
+                                    "UserSituationId": situation(key, var, state, also, wants),
+                                    "SortOrder1": 50 + n, "SortOrder2": 50 + n,
+                                    "LoreAffiliationId": AFFILIATION[affiliation], "Unknown1C": face, "Unknown20": sprite,
+                                    "FullName_Title": name, "NormalizedName": name, "LastName_FirstName": last_first,
+                                    "Description": persons_text(messages, var, state), "Unknown44": 0,
+                                    "Unknown4C": 255, "UnkBool4D": 0, "UnkBool4E": int(state in DEPARTURES),
+                                    "UnkBool4F": 0, "Unknown50": 0}))
+        notes.append(f"{name} ({', '.join(map(str, states))})")
+    return pages, situations, notes
+
+
+def write_brave_story_pages(cfg: dict) -> tuple[str, list[int]]:
+    """ReMixed's Brave Story pages (BRAVE_STORY_STATES, REMIXED_PEOPLE) into LoreDictionary and UserSituation. Returns a
+    line for the report and the keys of ReMixed's people (for the face lookup, Patches/RemixedFaces.cs)."""
+    with Disc(remixed_bin(cfg)) as disc:
+        messages = disc.read(disc.find("WORLD/WLDMES.BIN")).split(b"\xfe")
+    pages, situations, notes = brave_story_pages(messages)
+
+    def lore(db: sqlite3.Connection) -> str:
+        table = "LoreDictionary-en"
+        names = [c[1] for c in db.execute(f'pragma table_info("{table}")')]
+        template = dict(zip(names, db.execute(f'select * from "{table}" where Key = 1500 and Key2 = 0').fetchone()))
+        for key, like, fields in pages:
+            if like >= 0:
+                found = db.execute(f'select * from "{table}" where Key = ? and Key2 = ?', (key, like)).fetchone()
+                if not found:
+                    raise SystemExit(f"LoreDictionary has no page {key}/{like} for a ReMixed page to follow")
+                row = dict(zip(names, found)) | fields
+            else:
+                row = template | fields
+            if db.execute(f'select 1 from "{table}" where Key = ? and Key2 = ?', (row["Key"], row["Key2"])).fetchone():
+                raise SystemExit(f"LoreDictionary already has a page {row['Key']}/{row['Key2']}")
+            db.execute(f'insert into "{table}" ({", ".join(chr(34) + n + chr(34) for n in row)}) values '
+                       f'({", ".join("?" for _ in row)})', list(row.values()))
+        sorted_table(db, table)
+        return ""
+
+    def conditions(db: sqlite3.Connection) -> str:
+        taken = {k for (k,) in db.execute('select Key from "UserSituation"')}
+        if taken & {row["Key"] for row in situations}:
+            raise SystemExit("UserSituation already has keys the Brave Story pages take")
+        for row in situations:
+            db.execute(f'insert into "UserSituation" ({", ".join(chr(34) + n + chr(34) for n in row)}) values '
+                       f'({", ".join("?" for _ in row)})', list(row.values()))
+        sorted_table(db, "UserSituation")
+        return ""
+
+    add_nxd_rows(cfg, "loredictionary.en", "LoreDictionary-en", {}, "0004.en.pac", edit=lore)
+    add_nxd_rows(cfg, "usersituation", "UserSituation", {}, edit=conditions)
+    return (f"{len(pages)} pages, {len(situations)} situation rows; the remaster's people by key, states (= with the "
+            f"remaster's text) {'; '.join(notes[:len(BRAVE_STORY_STATES)])}; new: {', '.join(notes[len(BRAVE_STORY_STATES):])}", sorted(REMIXED_PEOPLE))
 
 
 # ROUND_SLOTS: the battle entries of the missions in rounds (MISSION_ROUND_CHAINS) go in runs of consecutive slots, one
@@ -4844,14 +5174,16 @@ FRESH_ENTRY_BATTLES = {0x6F, 0x9D, 0xF8}
 # (0x21F14C, 0x1DB06C) but keeps the loaded event's number ([0x782A94]), and the loader (0x23F37C) loads only an event
 # of another number, so the same event run again had its code and no text. The code mod's walker now has such a run
 # loaded afresh (RemixedScenarios.ReloadOnRerun), which is what ReMixed's other in-battle runs of one event needed
-# (their boxes came up empty); the splits stay, as seen working.
+# (their boxes came up empty). So on 2026-11-28 the four copies past 0x2E7 (0x115's 0x34C, 0x112's 0x352, 0x114's 0x353,
+# 0x119's 0x354) went back into their events, as ReMixed has them, to free their numbers for its own events that had
+# none (the user: "Yes, fold and re-check 1-A"); each post-battle run is its event run again under its own number.
 # 0x0F7's copy had 0x355 from 0.9.32, the number the dispatch tavern's scene (TAVERN_SCENE) already had: the closing ran
 # 0x0F7's code on the tavern's record, so its map reload brought the tavern's battle entry in, Ramza placeholders, in
 # Agrias's and Valmafra's places (their boxes with Ramza's face, a stray Ramza at the map's edge) and the scene stuck
 # (a player on 0.9.40, 2026-11-27). The free numbers below 0x377 are used up, so it takes the remaster's 453, a temple
 # scene that can't run since TEMPLE_SECOND_WAVE took the battle before it; check_scenario_numbers stops the build on
 # two events at one number.
-AFTER_SPLITS = {0x115: 0x34C, 0x112: 0x352, 0x114: 0x353, 0x119: 0x354, 0x0F7: 0x1C5}
+AFTER_SPLITS = {0x0F7: 0x1C5}  # the fold's freed numbers: OWN_EVENTS_ON_FOLDED_NUMBERS
 REUSED_SCENARIO_NUMBERS |= {AFTER_SPLITS[0x0F7]}
 # Every generated event that contains an AFTER_BATTLE_RETURN hand-off. This deliberately includes inactive copies of
 # a split scene's victory label: keeping the transform global prevents a later condition or checkpoint from reviving
@@ -5911,8 +6243,14 @@ def write_world_starts(cfg: dict) -> str:
         last = db.execute(f'select max(Key2) from "{table}" where Key = ?', (location,)).fetchone()[0]
         entry = 0 if last is None else last + 1
         # Types 2 and 3 take the variable and the value from Unknown8 (WORLD_AT_LEAST); type 1 the variable from Unknown10.
+        # Unknown8 is an array of signed halfwords in the table, which the interpreter reads unsigned (0x3440AC: a value
+        # past 0x7FFF, such as Agrias's birthday's 50,000 gil, goes in as the same 16 bits, negative).
+        def halfwords(values: list[int]) -> str:
+            if any(not 0 <= v <= 0xFFFF for v in values):
+                raise SystemExit(f"a world-map start's value isn't a halfword: {values}")
+            return json.dumps([v - 0x10000 if v > 0x7FFF else v for v in values])
         rows = [(kind[0] if kind else 1,
-                 json.dumps([variable, value] if kind and kind[0] in (WORLD_AT_LEAST, WORLD_AT_MOST) else [value]),
+                 halfwords([variable, value] if kind and kind[0] in (WORLD_AT_LEAST, WORLD_AT_MOST) else [value]),
                  variable) for variable, value, *kind in checks]
         rows += [(25, json.dumps([ours, mode]), 0)]
         for k, (kind, values, variable) in enumerate(rows):
@@ -6787,6 +7125,16 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
             if theirs not in SLOTTED:
                 lines, made = twin_speakers(lines, script_twins(raw_code, lengths), pages)
                 twin_named += made
+            fixes = [SCRIPT_VERSION, *(p for p in EVENT_CODE_PATCHES.get(theirs, []) if isinstance(p, tuple))]
+            fixed, k = bytearray(), 0
+            while k < len(raw_code):
+                ins = raw_code[k:k + 1 + lengths[raw_code[k]]]
+                fixed += next((now for was, now in fixes if ins == was), ins)
+                k += len(ins)
+            slips = ramza_box_slips(bytes(fixed), lengths, [speaker for speaker, _ in lines[:len(messages)]])
+            if slips:
+                sys.exit(f"ReMixed's event 0x{theirs:X} shows a line in another speaker's box: {'; '.join(slips)} "
+                         "(EVENT_CODE_PATCHES: a ChangeDialog to the speaker's own box)")
             if theirs not in SLOTTED and theirs not in DYNAMIC_MENU_PLACEHOLDERS and theirs not in TAVERN:
                 lines, leads = menu_leads(lines, menus, len(messages))
                 menu_leads_shown += len(leads)
@@ -6798,6 +7146,7 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
                 speaker, text = remixed_line(m, slots=True, markup=True)
                 if n > len(lines) or n in pages or (speaker, text) == remixed_line(m, markup=True):
                     continue
+                text = changed_line(theirs, text)  # the text shown is this one (the Wheel's top line)
                 if "{" in speaker:  # a name line made of slots (a unit's card): shown at the line's start
                     lines[n - 1] = ("", lines[n - 1][1])
                     text = f"{speaker} {text}"
@@ -6836,7 +7185,8 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
                                     "twins": {str(n): t for n, t in twins.items()},
                                     "layout": laid_out,
                                     "plain": frameless_messages(raw_code, lengths),
-                                    "parts": {str(n): slot_part(m) for n, m in enumerate(messages, 1)}})
+                                    "parts": {str(n): changed_line(theirs, slot_part(m))
+                                              for n, m in enumerate(messages, 1)}})
             elif templated:  # only its speakers' names (NEMESIS_SPEAKER)
                 slot_events.append({"event": ours, "first": first, "lines": {str(n): t for n, t in templated.items()},
                                     "twins": {}, "layout": [], "plain": [], "parts": {}})
@@ -6883,6 +7233,8 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
                                         patches=patches, idle=idle - unsafe,
                                         returned_to=ours in returned_to, return_presets=return_presets,
                                         defer_return_writeback=theirs in DEFER_RETURN_WRITE_BACK)
+        if theirs == WHEEL and ps1.count(bytes.fromhex("06 00 01 9d 00 07 00")) != 1:
+            sys.exit("ReMixed's Treasure Wheel doesn't take its cash-in on Select as the build expects (EVENT_CODE_PATCHES)")
         if theirs == 0x11A and any(ps1.count(new) != 1 or ps1.count(old) for old, new in SIDE_CHAPTER_A_GUEST):
             sys.exit("ReMixed's 0x11A doesn't move 1-A's Agrias as the build expects (SIDE_CHAPTER_A_GUEST)")
         made = ps1.count(AFTER_BATTLE_HOME) - raw_code.count(AFTER_BATTLE_HOME)
@@ -7562,6 +7914,27 @@ def check_story_stages(cfg: dict) -> str:
     wrong += [f"STORY_STAGE_FLOORS: the stage has to rise ({low} to {to})"
               for _, low, to in STORY_STAGE_FLOORS if low >= to]
     marks = {mark for _, _, mark in OWN_STORY_STEPS}
+    # 1-A's flag outlives it (SIDE_CHAPTER_A_LAST_PROGRESS): the code mod's world map takes 1-A as over past its last
+    # progress, which has to be its last destination's; a start of the mod's that wants the flag clear without holding
+    # the story in 1-A's range misses every game that played 1-A (Balthier's and Luso's did until 2026-11-28), and one
+    # that wants it set past that range never runs.
+    last = max(side_chapter_destinations())
+    if last != SIDE_CHAPTER_A_LAST_PROGRESS:
+        wrong.append(f"1-A's last destination is at progress 0x{last:X}, not SIDE_CHAPTER_A_LAST_PROGRESS "
+                     f"0x{SIDE_CHAPTER_A_LAST_PROGRESS:X}: the code mod's world map would end 1-A early or late")
+    for location, checks, event, _ in REMIXED_WORLD_STARTS:
+        held = [value for variable, value, *kind in checks
+                if variable == 0x6E and (not kind or kind[0] == WORLD_AT_MOST)]
+        wanted = {value for variable, value, *kind in checks if variable == SIDE_CHAPTER_A_FLAG and not kind}
+        if 0 in wanted and not any(value <= SIDE_CHAPTER_A_LAST_PROGRESS for value in held):
+            wrong.append(f"ReMixed's 0x{event:X} at location {location} wants 1-A's flag clear past 1-A's range: "
+                         "that flag stays set after 1-A, so it never starts in a game that played 1-A")
+        if 1 in wanted and not any(value <= SIDE_CHAPTER_A_LAST_PROGRESS for value in held):
+            wrong.append(f"ReMixed's 0x{event:X} at location {location} wants 1-A's flag set past 1-A's range")
+    for location, story, _ in REMIXED_WORLD_STEPS:
+        comparison, value = story if isinstance(story, tuple) else (None, story)
+        if comparison == WORLD_AT_LEAST or value > SIDE_CHAPTER_A_LAST_PROGRESS:
+            wrong.append(f"1-A's world-map step at location {location} reaches past 1-A's range (story {story})")
     for flag in (SIDE_CHAPTER_A_FLAG, ALGUS_FLAG):
         if flag not in marks:
             wrong.append(f"flag 0x{flag:X}'s story isn't in OWN_STORY_STEPS: the remaster's stage would grey its roads")
@@ -9662,7 +10035,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.48"
+RELEASE_VERSION = "0.9.49"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:
@@ -10064,6 +10437,8 @@ def main() -> None:
         print(f"  {'Item names (English)':24} " + write_item_names(cfg))
         print(f"  {'Dark Knight page':24} " + write_dark_knight_page(cfg))
         print(f"  {'Mission postings':24} " + write_mission_postings(cfg))
+        line, brave_story_people = write_brave_story_pages(cfg)
+        print(f"  {'Brave Story pages':24} " + line)
         print(f"  {'Options page, reveal':24} " + write_options_page(cfg))
         print(f"  {'Dispatch Missions':24} " + write_dispatch_text(cfg, test_evt))
         print(f"  {'World-map starts':24} " + write_world_starts(cfg))
@@ -10117,6 +10492,7 @@ def main() -> None:
                                                       "equip-supports": equip_supports(scus_new),
                                                       "sprites": sprite_data + palette_sheets,
                                                       "faces": face_data,
+                                                      "brave-story-people": brave_story_people,
                                                       "sprite-aliases": sprite_aliases,
                                                       "old-guests": old_guest_rows(),
                                                       "guest-lookup": guest_lookup_rows(),
@@ -10126,6 +10502,8 @@ def main() -> None:
                                                                               sorted(SCENARIO_OBJECTIVES.items())},
                                                       "own-story-flags": [mark for _, _, mark in OWN_STORY_STEPS],
                                                       "own-story-destinations": own_story_destinations(),
+                                                      "own-story-last-progress": {
+                                                          str(SIDE_CHAPTER_A_FLAG): SIDE_CHAPTER_A_LAST_PROGRESS},
                                                       "quest-markers": remixed_quest_markers(),
                                                       "story-stage-floors": [list(row) for row in STORY_STAGE_FLOORS]}}
     shipped = code is not None and bool(code_patches)

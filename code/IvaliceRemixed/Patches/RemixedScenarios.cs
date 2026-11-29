@@ -102,12 +102,59 @@ internal static unsafe class RemixedScenarios
     internal const int StoryProgress = 0x6E, NoProgress = 0xFFFF;
     private const int SideChapter = 0x2EC;
 
+    /// <summary>
+    /// ReMixed's mark of a game played to its end (a tester's idea on 0.9.45: New Game+ posts every mission, and the
+    /// Treasure Wheel offers its late-game prizes, from the start). ReMixed's Depths of Murond (0x0A3) set it with its
+    /// missions' unlocks (flags 0x1A4, 0x1B0-0x1B3) as the hub opens, and its New Game+ clears the story's flags but
+    /// not 0x1A4-0x1FB, so a ReMixed New Game+ starts with every mission it had unlocked; nothing of ReMixed's reads
+    /// 0x1BB, and no event of the remaster's names it. The remaster's own New Game+ (the title's, from a cleared save)
+    /// starts the event flags afresh, so the mod sets 0x1BB while the remaster says the game is a New Game+
+    /// (<see cref="SyncNewGamePlus"/>), and every posting is unlocked by it (<see cref="Unlocked"/>). The build has the
+    /// events' reads of a mission's unlock (the Wheel's stage, Be A Beta's loot) read it too (build_mod.py
+    /// mission_unlock_reads).
+    /// </summary>
+    internal const int ClearedFlag = 0x1BB;
+
+    /// <summary>The new game's start of the party's goods (0x2842CC): New Game+ keeps the last game's, a new game gets
+    /// the starting items. It reads the GameFlowManager's ([0x3CD9DE0]) New Game+ byte, in the bank its +0x10 bit 0
+    /// picks (+0x5B, or +0xAB), as the saves do (0x218F78 writes it into a slot's summary, +0x11E, which the save
+    /// list's clear mark reads as == 1; a slot keeps the manager's +0x18-0x67 at +0x9460, so +0x94A3 holds it).
+    /// mov rax, [the manager]; test byte [rax+0x10], 1; je; mov cl, [rax+0xAB]; jmp; mov cl, [rax+0x5B]; test cl, cl;
+    /// jne; mov dword [the goods], ...</summary>
+    internal const string NewGamePlusPattern =
+        "48 8B 05 ?? ?? ?? ?? F6 40 10 01 74 08 8A 88 AB 00 00 00 EB 03 8A 48 5B 84 C9 75 ?? C7 05";
+    internal const int FlowBanks = 0x10, NewGamePlusAt = 0x5B, OtherNewGamePlusAt = 0xAB;
+    /// <summary>The GameFlowManager's pointer (from <see cref="NewGamePlusPattern"/>; 0 if not found).</summary>
+    internal static nint FlowManagerAt;
+    private static bool _newGamePlusNoted;
+
+    /// <summary>Whether the GameFlowManager says the game is a New Game+ (its byte == 1, as the save list reads it).</summary>
+    internal static bool NewGamePlus(nint manager) =>
+        manager != 0 && *(byte*)(manager + ((*(byte*)(manager + FlowBanks) & 1) != 0 ? OtherNewGamePlusAt : NewGamePlusAt)) == 1;
+
+    /// <summary>On the world map: a New Game+ has ReMixed's mark of a finished game (<see cref="ClearedFlag"/>), so its
+    /// missions are posted and the Wheel's reads find them unlocked. Never cleared here: ReMixed's Depths set it too.</summary>
+    private static void SyncNewGamePlus()
+    {
+        if (FlowManagerAt == 0 || Nemesis.GetVariable == null || Nemesis.SetVariable == null
+            || !NewGamePlus(*(nint*)FlowManagerAt) || Nemesis.GetVariable(ClearedFlag) != 0)
+            return;
+        Nemesis.SetVariable(ClearedFlag, 1, 0);
+        if (!_newGamePlusNoted)
+        {
+            _newGamePlusNoted = true;
+            _log.Info($"remixed scenarios: a New Game+: flag 0x{ClearedFlag:X} set, every mission posted");
+        }
+    }
+
     // WorldMapProgressInfo.Caption lookup (0x15E0FC). The world-map banner's caller selects a vanilla
     // GameProgress row, whose caption can describe a different chapter while 1-A is active.
     private const string WorldCaptionPattern =
         "48 89 5C 24 08 55 56 57 48 83 EC 40 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 44 24 30 41 8B D8 8B EA 85 D2";
     private static delegate* unmanaged<nint, int, int, byte*> GameWorldCaption;
     private static readonly Dictionary<int, byte[]> SideChapterCaptions = [];
+    /// <summary>The last objective line told in the log: the story's progress in 1-A, its complement outside.</summary>
+    private static int _captioned = int.MinValue;
     /// <summary>Per ReMixed event: the remaster's message number for its message 0 (its first line's Id less 0x40001
     /// plus 1), and how many it has.</summary>
     internal static readonly Dictionary<int, (int Base, int Count)> Messages = [];
@@ -401,6 +448,7 @@ internal static unsafe class RemixedScenarios
         EntryRecordsAt = image.FindUnique(EntryRecordsPattern);
         RevealTimer = (ushort*)GameImage.Rip(image.FindUnique(RevealPattern) + 0x10, 4, 8);
         EntryAsked = (int*)GameImage.Rip(EntryRecordsAt, 2, 6); // mov eax, [the entry]
+        FlowManagerAt = GameImage.Rip(image.FindUnique(NewGamePlusPattern), 3, 7);
         if (*(uint*)ButtonsAt != 0xC1058B48)  // mov rax, [first pad]
             throw new InvalidDataException("the world's button function isn't laid out as this DLL expects");
 
@@ -471,7 +519,15 @@ internal static unsafe class RemixedScenarios
     [UnmanagedCallersOnly]
     private static byte* WorldCaption(nint world, int chapter, int progress)
     {
-        if (Nemesis.GetVariable(SideChapter) == 0)
+        var runs = SideChapterRuns(id => Nemesis.GetVariable(id));
+        var story = Nemesis.GetVariable(StoryProgress);
+        if (_captioned != (runs ? story : ~story))
+        {
+            _captioned = runs ? story : ~story;
+            _log.Info($"remixed scenarios: the world map's objective line is {(runs ? "1-A's" : "the remaster's")} "
+                      + $"(the story's progress is 0x{story:X}, 1-A's flag {Nemesis.GetVariable(SideChapter)})");
+        }
+        if (!runs)
             return GameWorldCaption(world, chapter, progress);
 
         fixed (byte* caption = SideChapterCaption(Nemesis.GetVariable(StoryProgress)))
@@ -493,6 +549,11 @@ internal static unsafe class RemixedScenarios
             SideChapterCaptions.Add(int.Parse(entry.Name, System.Globalization.CultureInfo.InvariantCulture), caption);
         }
     }
+
+    /// <summary>Whether side chapter 1-A runs: its flag (0x2EC) set, which stays set once the chapter is taken, and the
+    /// story's progress no further than 1-A's last (<see cref="WorldRoads.LastProgress"/>; chapter 2 opens past it).
+    /// With the flag alone every world map after 1-A said "Continue Chapter 1-A.".</summary>
+    internal static bool SideChapterRuns(Func<int, int> variable) => WorldRoads.Runs(variable, SideChapter);
 
     private static ReadOnlySpan<byte> SideChapterCaption(int progress) =>
         SideChapterCaptions.TryGetValue(progress, out var caption) ? caption.AsSpan(0, caption.Length - 1) :
@@ -738,6 +799,7 @@ internal static unsafe class RemixedScenarios
         if (WorldFrames % 60 == 1)
             OldGuests.RepairLoadedSideChapterRoster();
         SaveOptions.Sync();
+        SyncNewGamePlus();
         TavernStorage.Tick();
         try
         {
@@ -1033,10 +1095,11 @@ internal static unsafe class RemixedScenarios
     internal static Func<int, int> ReadVariable = id => Nemesis.GetVariable(id);
 
     /// <summary>A mission ReMixed's story has unlocked by now: the story progress reached (var 0x6E, which side chapter
-    /// 1-A counts from 0 again), or the flag ReMixed's own event sets for it.</summary>
+    /// 1-A counts from 0 again), the flag ReMixed's own event sets for it, or every one in a game after an ending (a New
+    /// Game+, or past ReMixed's Depths: <see cref="ClearedFlag"/>).</summary>
     internal static bool Unlocked((int Rumor, int Scenario, int Progress, int Unlock) p) =>
         (p.Progress != NoProgress && ReadVariable(StoryProgress) >= p.Progress)
-        || (p.Unlock != 0 && ReadVariable(p.Unlock) != 0);
+        || (p.Unlock != 0 && ReadVariable(p.Unlock) != 0) || ReadVariable(ClearedFlag) != 0;
 
     /// <summary>In the self-playing test mode (RecordAndAutoBattle), the first of ReMixed's missions, wherever the player
     /// is. Not in the plain Record mode: a player recording a playthrough pressed Start for the world map's menu just

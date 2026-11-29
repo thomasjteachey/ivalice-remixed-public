@@ -1,7 +1,9 @@
 # Balthier's battle at Dorter (ReMixed's 0x098, the mod's 0x369), started directly, its enemies defeated, then his talk
 # with Ramza (0x099, the mod's 0x1B7, the remaster's 439), which shows his join screen and sets flag 0xB8 so the battle
 # isn't offered again. Until 2026-11-28 0x099 wasn't shipped: the battle went back to the world map, he never joined,
-# and with 0xB7 set it would have started again at every visit to Dorter.
+# and with 0xB7 set it would have started again at every visit to Dorter. Three of Ramza's lines in his talk showed in
+# Balthier's box (a tester on 0.9.46, bug 44): ReMixed's ChangeDialog swapped box 1's text to them; they go to box 2
+# now (build_mod.py EVENT_CODE_PATCHES), and the shots show each beside Ramza.
 #   python -I tools/quick_test.py --restart tests/quick/balthier-joins.txt
 name Balthier's battle, his talk and his join
 wait world depth=1 state=0 timeout=20
@@ -13,6 +15,16 @@ formation units=1
 wait unit present=1 turn=1 press=RETURN every=2 timeout=240
 defeat
 wait log "event 439.s message" press=RETURN every=3 timeout=180
+# Ramza's three lines that ReMixed's code put into Balthier's box (bug 44, 0.9.46): each in Ramza's own now.
+wait log "event 439.s message 22 shown" press=RETURN every=3 timeout=120
+wait seconds 2
+shot ramza-beauty
+wait log "event 439.s message 24 shown" press=RETURN every=3 timeout=60
+wait seconds 2
+shot ramza-better-off
+wait log "event 439.s message 31 shown" press=RETURN every=3 timeout=120
+wait seconds 2
+shot ramza-sky-pirate
 wait log "to the join screen" press=RETURN every=3 timeout=240
 wait seconds 5
 shot join-screen

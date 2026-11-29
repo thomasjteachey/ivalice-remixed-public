@@ -285,7 +285,8 @@ def check_rescue() -> None:
     say(f"rescue: Hirame (unit {hirame[0]}) revived from status 0x{status:02X}")
     end, seen, scenes, test = time.time() + 600, {}, set(), battle_on()
     # A place counts towards a loop only while no new line shows: ReMixed's scenes wait in one shared function (0x112's
-    # FUNCTION b0, after every line), and 0x352's opening takes 30 s before its first line, as on the PS1 (2026-11-13).
+    # FUNCTION b0, after every line), and 0x112's post-battle run (0x2F1 run again) takes 30 s before its first line,
+    # as on the PS1 (2026-11-13).
     lines = h.count_log(LINE_SHOWN)
     while time.time() < end:
         s = state()

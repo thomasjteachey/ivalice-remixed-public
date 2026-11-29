@@ -1,0 +1,45 @@
+# new-game-plus-unlocks.txt's twin in a game that isn't a New Game+: the harness's save as it is (story progress 4).
+# Flag 0x1BB stays clear, the Treasure Wheel is at its lowest stage (no box of features, no "For JP" under its cash-in;
+# Down and Enter take "For Gil" and then "Yes" to its "Collect N Gil?", which ends it), and the tavern's
+# Missions has nothing posted yet ("Missions chosen before any mission is posted; nothing opens"). Run with
+#   python -I tools/quick_test.py --restart --location 2 --stop tests/quick/new-game-plus-normal.txt
+name A normal game keeps its missions and the Treasure Wheel's features to the story
+wait world depth=1 state=0 timeout=20
+wait seconds 1
+expect var 0x6E 4
+expect var 0x1BB 0
+scenario 0x368
+wait log "event 0x368\) shows" press=RETURN every=4 timeout=120
+wait seconds 8
+shot wheel-opening
+key RIGHT
+wait seconds 3
+shot wheel-turned
+key B
+wait seconds 14
+shot wheel-cash-in
+key DOWN wait=1
+key RETURN
+wait seconds 8
+shot wheel-collect
+key DOWN wait=1
+key RETURN
+wait seconds 3
+# Enter through the Wheel's last lines, and none once the world map loads ("reading file 0x303"): one more
+# would open Eagrose's town menu.
+wait log "remixed scenarios: reading file 0x303" press=RETURN every=4 timeout=90
+wait world depth=1 state=0 timeout=30
+wait seconds 2
+key C wait=0.5
+key RETURN
+wait world depth=2 state=4 timeout=10
+key S wait=0.5
+key RETURN
+wait world depth=2 state=5 timeout=10
+wait seconds 2
+key UP wait=1
+shot tavern-menu
+key RETURN
+wait log "Missions chosen before any mission is posted; nothing opens" timeout=10
+wait seconds 1.5
+shot missions-none

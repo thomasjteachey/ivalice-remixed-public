@@ -1,0 +1,40 @@
+# Agrias's rescue in side chapter 1-A (ReMixed's 0x0F0, the mod's 0x196; story progress 4), with Hirame revived (battle
+# id 0x59, her Dead status cleared at +0x61 and its copy +0x1EF, as tools/smoke.py's rescue check does): the battle's
+# conditions run 0x112 (the mod's 0x2F1) for her revival, and its victory returns to 0x112 for its post-battle scene on
+# the branch where she lives. Until 2026-11-28 that post-battle run was a copy (0x352, build_mod.py AFTER_SPLITS); the
+# code mod loads such a run afresh now (RemixedScenarios.ReloadOnRerun), so the copy was folded back and the event
+# runs again under its own number. Its post-battle scene's lines show, and it goes on to the world map.
+# The party is the player's (test mode Record), and Ramza's turns are ended by hand (Wait, then the facing): on
+# 2026-11-29 (batch A, the laptop) the test mode's AI played a lone Ramza, the turn wait never caught one of its brief
+# turns, and he fell before the revival's block. Ending his first turn after the revival runs the conditions (set 4);
+# then the enemies go down on his next, and its end brings the victory.
+#   python -I tools/quick_test.py --restart tests/quick/onea-postbattle-rescue.txt
+name 1-A's rescue with Hirame revived, its post-battle scene as 0x112 run again
+send testmode record
+wait world depth=1 state=0 timeout=20
+setvar 0x6E 4
+setvar 0x2EC 1
+scenario 0x196 noted
+wait log "formation: screen open" press=RETURN every=2 timeout=150
+formation units=1
+wait unit player=1 present=1 turn=1 press=RETURN every=3 timeout=900
+poke unit battle_id=0x59 offset=0x61 hex=00
+poke unit battle_id=0x59 offset=0x1EF hex=00
+shot revived
+key DOWN wait=1.5
+key DOWN wait=1.5
+key RETURN wait=1.5
+wait seconds 3
+key RETURN wait=1.5
+wait log "condition set 4 fires" timeout=180
+wait unit player=1 present=1 turn=1 press=RETURN every=3 timeout=600
+defeat
+key DOWN wait=1.5
+key DOWN wait=1.5
+key RETURN wait=1.5
+wait seconds 3
+key RETURN wait=1.5
+wait log "event 753 runs again, loaded afresh for its text" press=RETURN every=3 timeout=600
+wait seconds 20
+shot post-battle
+advance world every=2 timeout=400

@@ -32,12 +32,12 @@ LIVE_BATTLE_WRITE_BACK = bytes([0xCF, 0xC5, 0x00, 0x00, 0x00])
 TAVERN_HOME = bytes([0xAE, 0xD4, 0x00, 0x01, 0x00])
 DISPLAY_STATE_7 = bytes([0x78, 0x07, 0x3C, 0xE5, 0x38, 0x00])
 DISPLAY_STATE_6 = bytes([0x78, 0x06, 0x3C, 0xE5, 0x38, 0x00])
-# Generated event -> (returned preset, event selected by that preset once flag 0x8E is set). Split scene/battle and
-# post-battle copies remain here deliberately: every encoded same-map edge must stay safe even if normally inactive.
+# Generated event -> (returned preset, event selected by that preset once flag 0x8E is set): 1-A's post-battle runs
+# are their events run again since 2026-11-28 (build_mod.AFTER_SPLITS). Split scene/battle and post-battle copies
+# remain here deliberately: every encoded same-map edge must stay safe even if normally inactive.
 LIVE_RETURN_EDGES = {
-    121: (0x01C, 122), 123: (0x1FC, 124), 746: (0x0F7, 453), 753: (0x0EF, 850),
-    756: (0x0F0, 851), 757: (0x0F2, 844), 766: (0x1FD, 852), 844: (0x0F2, 844),
-    845: (0x1FC, 124), 850: (0x0EF, 850), 851: (0x0F0, 851), 852: (0x1FD, 852),
+    121: (0x01C, 122), 123: (0x1FC, 124), 746: (0x0F7, 453), 753: (0x0EF, 753),
+    756: (0x0F0, 756), 757: (0x0F2, 757), 766: (0x1FD, 766), 845: (0x1FC, 124),
     453: (0x0F7, 453),
     886: (0x103, 886),
 }
@@ -58,7 +58,6 @@ POSTBATTLE_CLEANUP = {
     124: (0x01, 0x04, 0x07, 0x12, *range(0x80, 0x89), *range(0x78, 0x7D)),
     746: tuple(range(0x8B, 0x90)),
     757: tuple(range(0x80, 0x86)),
-    844: tuple(range(0x80, 0x86)),
 }
 LENGTHS = remaster_lengths(read_lengths((ROOT / "work" / "files" / "remixed" / "BATTLE.BIN").read_bytes()))
 SCENARIO_BYTES = 24

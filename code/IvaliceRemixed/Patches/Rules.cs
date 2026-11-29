@@ -749,10 +749,23 @@ internal static unsafe class Rules
             try
             {
                 enabled.Add(RemixedFaces.Install(game, data.GetProperty("faces")));
+                if (data.TryGetProperty("brave-story-people", out var people))
+                    enabled.Add(RemixedFaces.InstallPeople(people));
             }
             catch (Exception e)
             {
                 game.Log.Error($"rules: ReMixed's characters' faces not given: {e.Message}");
+            }
+        }
+        if (rules.Remove("brave-story-pages"))
+        {
+            try
+            {
+                enabled.Add(BraveStoryPages.Install(game));
+            }
+            catch (Exception e)
+            {
+                game.Log.Error($"rules: Brave Story's pages for ReMixed's Persons states not given: {e.Message}");
             }
         }
         if (rules.Remove("old-guests"))
@@ -809,7 +822,8 @@ internal static unsafe class Rules
             {
                 enabled.Add(WorldRoads.Install(game, data.GetProperty("own-story-flags"),
                                                data.GetProperty("story-stage-floors"),
-                                               data.GetProperty("own-story-destinations")));
+                                               data.GetProperty("own-story-destinations"),
+                                               data.TryGetProperty("own-story-last-progress", out var last) ? last : default));
             }
             catch (Exception e)
             {

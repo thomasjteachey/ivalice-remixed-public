@@ -12,7 +12,7 @@ every case also leaves pass.png (or fail.png) there as it ends. `expect field-vi
 exit flag after a midscene join, where a set flag leaves dialogue over black.
 `scenario 0x79 noted` starts a scene-first battle at its battle (its scene counted as seen). `defeat [UNIT...]`
 downs the enemies (or those units, or with `defeat job=0x29` the units that match); `expect peek +0x2FCF86C 29 00 00 00`
-wants those bytes at an address in the game's image; `orphan sprite job=0x29` takes that unit's sprite away from it
+wants those bytes at an address in the game's image; `expect reply 0x0 call +0x343AF8 9 8` wants that reply to a harness command (here: the world map's start check finds no event at Dorter); `orphan sprite job=0x29` takes that unit's sprite away from it
 (no sprite answers for the unit, as once its body has gone to a crystal); `expect roster name_id=0x76` wants exactly one roster record so, and
 `count=N` another number of them (`count=0`: a recruit turned down on its join screen isn't there).
 `show slots` (or `roster`) prints the battle units' roster slots and ids into the case's output, `show units` their
@@ -31,6 +31,9 @@ ORs them in), to set a unit up for a test: a skillset, a learned ability, a weap
 first party unit on the field as a rider to the next party unit (with `foe`, the first enemy) as its mount, the
 mount's primary skillset a monster's (the Chocobo's by default), as boarding would; they keep their own panels.
 
+Waits (`wait log/unit/entry/event`, `advance`) run at the game's ×5 fast-forward (FAST_FORWARD), and fail once the
+game has stalled, nothing changed for 45 s (Stall; `stall=S` on a wait, 0 never); docs/TESTING.md has both.
+
 Start or restart the hidden game and print strict PASS/FAIL lines:
 
     python -I tools/quick_test.py --start tests/quick/lorne-scene.txt
@@ -40,9 +43,11 @@ Start or restart the hidden game and print strict PASS/FAIL lines:
 from __future__ import annotations
 
 import argparse
+import re
 import shlex
 import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -54,6 +59,93 @@ SHOTS = harness.WORK / "harness" / "quick"
 
 class CaseFailure(RuntimeError):
     pass
+
+
+# How long a wait goes on with nothing changing (--stall, a wait's stall=S; 0 never) before it fails: no new log
+# line, the same `state` (its frame counters aside) and a still screen. A wait that can't match any more (an event stuck
+# on a black screen, a prompt nobody answers, a world map idle after the scene) then fails in under a minute instead of
+# running out its timeout (batch B, 2026-11-29: three 300 s waits on a black screen, a 120 s one on a Fight/Flee box).
+STALL = 45.0
+# Fast-forward wherever it can be (the harness's `speed 5`: the game's ×5 in battles and their events) while a case
+# waits, its shots, films, keys and `wait seconds` at the game's own speed. A case that sets the speed itself (`send
+# speed`) or says `fast-forward off` (one that times the game: a film, say) is left alone; --no-fast-forward for all.
+FAST_FORWARD = True
+
+
+class Stall:
+    """A wait's watch on the game: `check()` fails the wait once nothing has changed for `seconds` (see STALL). Looked
+    at every SAMPLE seconds: the `state` line without its frame counters, how many log lines there are, and the screen
+    as a small grid of brightness, which counts as moving once a cell has changed by more than MOVED since the last
+    change (idle sprites and water stay under it; a camera, a box, text, a fade go over). On the idle world map the
+    screen isn't counted (its animations go on while nothing happens). Anything it can't read counts as a change."""
+    SAMPLE = 5.0
+    MOVED = 24
+
+    def __init__(self, seconds: float | None = None):
+        self.seconds = STALL if seconds is None else seconds
+        self.state: tuple | None = None
+        self.frame: list[int] | None = None
+        self.since = self.next = time.monotonic()
+
+    @staticmethod
+    def moved(frame: list[int] | None, before: list[int] | None) -> bool:
+        if frame is None or before is None or len(frame) != len(before):
+            return True
+        return max(abs(a - b) for a, b in zip(frame, before)) > Stall.MOVED
+
+    def check(self) -> None:
+        if not self.seconds:
+            return
+        now = time.monotonic()
+        if now < self.next:
+            return
+        self.next = now + self.SAMPLE
+        try:
+            text = harness.send("state")
+            seen = (re.sub(r"world frames -?\d+, pad polls -?\d+,? ?", "", text), len(harness.log_lines()))
+            frame = harness.frame_luma()
+        except Exception:  # noqa: BLE001 - whatever can't be read counts as a change, never as a stall
+            self.since = now
+            return
+        idle_world = "running event -1," in text and "world depth 1, top state 0," in text
+        if seen != self.state or (not idle_world and self.moved(frame, self.frame)):
+            self.state, self.frame, self.since = seen, frame, now
+            return
+        if now - self.since >= self.seconds:
+            screen = ("the idle world map" if idle_world
+                      else "a black screen" if frame and max(frame) < 16 else "a still screen")
+            raise CaseFailure(f"stalled: nothing changed for {now - self.since:.0f} s (no log line, the same state, "
+                              f"{screen}): {text}")
+
+
+_SPEED_MISSING = False
+
+
+@contextmanager
+def fast_forward(on: bool):
+    """The game's ×5 for a wait (FAST_FORWARD), the setting's speed again after it, however the wait ends."""
+    global _SPEED_MISSING
+    if not on or _SPEED_MISSING:
+        yield
+        return
+    reply = harness.send("speed 5")
+    if reply.startswith("error"):
+        _SPEED_MISSING = True  # an older build's harness: waits at the game's own speed
+        print(f"  (no fast-forward: {reply})")
+        yield
+        return
+    try:
+        yield
+    finally:
+        try:
+            harness.send("speed off")
+        except OSError:
+            pass  # the game is gone: the case's own failure says so
+
+
+def sets_own_speed(lines: list[str]) -> bool:
+    """Whether a case sets the game's speed itself (`send speed ...`) or says `fast-forward off`."""
+    return any(re.match(r"\s*(send\s+speed\b|fast-forward\s+off\b)", line, re.IGNORECASE) for line in lines)
 
 
 def number(text: str) -> int:
@@ -150,7 +242,9 @@ def unit_records() -> list[dict]:
         for name, (offset, size) in UNIT_FIELDS.items():
             u[name] = int.from_bytes(record[offset:offset + size], "little")
         u["player"] = 1 if u["team"] & 0x08 else 0  # the player's to command (+5 & 8)
-        u["present"] = 0 if u["id"] == 0xFF else 1  # on the field (a formation's spare records have id 0xFF)
+        # on the field (a formation's spare records have id 0xFF and no sprite; Grogh Heights' chocobos have id 0xFF
+        # and a sprite, as harness.defeat counts them)
+        u["present"] = 0 if u["id"] == 0xFF and u["sprite_palette"] == -1 else 1
         # a body that has turned to a crystal (+0x61 & 0x40) or a treasure chest (+0x62 & 1)
         u["gone"] = 1 if record[0x61] & 0x40 or record[0x62] & 0x01 else 0
         u.update(job_fields(record, UNIT_JOBS))
@@ -278,7 +372,7 @@ def expect_record(kind: str, wanted: dict[str, int], case: str, line: int, items
 
 def wait_record(kind: str, wanted: dict[str, int], timeout: float, case: str, line: int,
                 press: str | None = None, every: float = 1.0, film: Path | None = None,
-                film_every: float = 1.0) -> list[dict]:
+                film_every: float = 1.0, stall: Stall | None = None) -> list[dict]:
     """Wait for a unit or entry record that matches, pressing `press` every `every` seconds meanwhile; with `film`,
     a frame every `film_every` seconds as wait_log_pressing takes them (a remaster scene, which logs nothing, framed
     up to its battle's first turn: tests/quick/wiegraf-duel-refused.txt)."""
@@ -296,6 +390,8 @@ def wait_record(kind: str, wanted: dict[str, int], timeout: float, case: str, li
             harness.shot(argparse.Namespace(file=film.with_name(f"{film.name}-{tenths:04d}.png")))
             next_frame = time.monotonic() + film_every
             continue
+        if stall:
+            stall.check()
         if press and time.monotonic() >= next_press:
             harness.send(f"key {press}")
             next_press = time.monotonic() + every
@@ -304,7 +400,7 @@ def wait_record(kind: str, wanted: dict[str, int], timeout: float, case: str, li
 
 
 def wait_log_pressing(pattern: str, timeout: float, before: int, press: str | None, every: float,
-                      film: Path | None = None, film_every: float = 1.0) -> bool:
+                      film: Path | None = None, film_every: float = 1.0, stall: Stall | None = None) -> bool:
     """Whether a log line matching pattern beyond the first `before` comes within timeout, pressing `press` (if any)
     every `every` seconds meanwhile, as a player confirming through a scene would. With `film` (a path's start), a
     frame every `film_every` seconds while waiting (film-NNNN.png, tenths of a second into the wait): the last one
@@ -321,6 +417,8 @@ def wait_log_pressing(pattern: str, timeout: float, before: int, press: str | No
             harness.shot(argparse.Namespace(file=film.with_name(f"{film.name}-{tenths:04d}.png")))
             next_frame = time.monotonic() + film_every
             continue  # the line may have come while the frame was taken: look before any press
+        if stall:
+            stall.check()
         if press and time.monotonic() >= next_press:
             harness.send(f"key {press}")
             next_press = time.monotonic() + every
@@ -339,7 +437,9 @@ def run_case(path: Path) -> None:
     snapshots: dict[str, list[dict]] = {}
     starting_logs = harness.log_lines()
     log_matches: dict[str, int] = {}
-    for line_number, source in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+    source_lines = path.read_text(encoding="utf-8").splitlines()
+    fast = FAST_FORWARD and not sets_own_speed(source_lines)
+    for line_number, source in enumerate(source_lines, 1):
         source = source.strip()
         if not source or source.startswith("#"):
             continue
@@ -424,8 +524,9 @@ def run_case(path: Path) -> None:
                     else:
                         positional.append(arg)
                 reached = " ".join(positional)
-                result = harness.advance(reached, timeout, every=every, shots=shots,
-                                         shot_dir=SHOTS / path_name(case_file) if shots else None)
+                with fast_forward(fast and not shots):
+                    result = harness.advance(reached, timeout, every=every, shots=shots,
+                                             shot_dir=SHOTS / path_name(case_file) if shots else None)
                 if reached == "world" and not harness.on_world_map(2):
                     raise CaseFailure("world map was not reached")
                 if reached == "opening" and result["op"] != 0xDB:
@@ -439,12 +540,14 @@ def run_case(path: Path) -> None:
                 kind = args[0].lower()
                 if kind in ("unit", "entry"):
                     wanted = {}
-                    timeout, press, every, film, film_every = 20.0, None, 1.0, None, 1.0
+                    timeout, press, every, film, film_every, stall = 20.0, None, 1.0, None, 1.0, None
                     for arg in args[1:]:
                         key, value = arg.split("=", 1)
                         key = key.replace("-", "_")
                         if key == "timeout":
                             timeout = float(value)
+                        elif key == "stall":
+                            stall = float(value)
                         elif key == "press":
                             press = value
                         elif key == "every":
@@ -455,17 +558,20 @@ def run_case(path: Path) -> None:
                             film_every = float(value)
                         else:
                             wanted[key] = number(value)
-                    snapshots[kind] = wait_record(kind, wanted, timeout, case, line_number, press, every, film,
-                                                  film_every)
+                    with fast_forward(fast and film is None):
+                        snapshots[kind] = wait_record(kind, wanted, timeout, case, line_number, press, every, film,
+                                                      film_every, Stall(stall))
                 elif kind == "log":
                     # wait log PATTERN [timeout=S] [press=KEY every=S] [film=NAME [film_every=S]]: with film, frames
                     # NAME-NNNN.png in the case's folder while waiting (tenths of a second in), the last one just
                     # before the line came.
-                    timeout, press, every, film, film_every = 20.0, None, 1.0, None, 1.0
+                    timeout, press, every, film, film_every, stall = 20.0, None, 1.0, None, 1.0, None
                     patterns = []
                     for arg in args[1:]:
                         if arg.startswith("timeout="):
                             timeout = float(arg.split("=", 1)[1])
+                        elif arg.startswith("stall="):
+                            stall = float(arg.split("=", 1)[1])
                         elif arg.startswith("press="):
                             press = arg.split("=", 1)[1]
                         elif arg.startswith("every="):
@@ -479,9 +585,9 @@ def run_case(path: Path) -> None:
                     pattern = " ".join(patterns)
                     if pattern not in log_matches:
                         log_matches[pattern] = harness.count_log(pattern, starting_logs)
-                    found = (wait_log_pressing(pattern, timeout, log_matches[pattern], press, every, film, film_every)
-                             if press or film
-                             else harness.wait_log(pattern, timeout, before=log_matches[pattern]) is not None)
+                    with fast_forward(fast and film is None):
+                        found = wait_log_pressing(pattern, timeout, log_matches[pattern], press, every, film,
+                                                  film_every, Stall(stall))
                     if not found:
                         raise CaseFailure(f"log did not match {pattern!r} in {timeout:g}s")
                     log_matches[pattern] += 1
@@ -491,11 +597,14 @@ def run_case(path: Path) -> None:
                 elif kind == "event":
                     # wait event none timeout=S: until no event runs (one that holds on a line fails it), no keys sent.
                     timeout = float(next((a.split("=", 1)[1] for a in args[2:] if a.startswith("timeout=")), "60"))
+                    stall = Stall(next((float(a.split("=", 1)[1]) for a in args[2:] if a.startswith("stall=")), None))
                     until = time.monotonic() + timeout
-                    while harness.game_state()["event"] != -1:
-                        if time.monotonic() > until:
-                            raise CaseFailure(f"an event still runs after {timeout:g}s")
-                        time.sleep(1)
+                    with fast_forward(fast):
+                        while harness.game_state()["event"] != -1:
+                            if time.monotonic() > until:
+                                raise CaseFailure(f"an event still runs after {timeout:g}s")
+                            stall.check()
+                            time.sleep(1)
                     print(f"PASS {case}: no event runs")
                 elif kind == "world":
                     options = {key: float(value) for key, value in (arg.split("=", 1) for arg in args[1:])}
@@ -507,6 +616,8 @@ def run_case(path: Path) -> None:
                     print(f"PASS {case}: world menu depth {int(options['depth'])}, state {int(options['state'])}")
                 else:
                     raise CaseFailure("wait supports unit, entry, log, world, event, or seconds")
+            elif command == "fast-forward":
+                pass  # `fast-forward off`: this case's waits at the game's own speed (read before the case runs)
             elif command == "key":
                 pause = 0.5
                 for arg in args[1:]:
@@ -553,6 +664,15 @@ def run_case(path: Path) -> None:
                     wanted = fields(args[1:])
                     count = wanted.pop("count", 1)
                     expect_record(kind, wanted, case, line_number, snapshots.get(kind), count)
+                elif kind == "reply":
+                    # expect reply EXPECTED COMMAND...: the harness's reply to a command, exactly (its first line):
+                    # `expect reply 0x0 call +0x343AF8 9 8`, no world-map start at Dorter
+                    expected, command = args[1], " ".join(args[2:])
+                    reply = harness.send(command).splitlines()
+                    actual = reply[0].strip() if reply else ""
+                    if actual != expected:
+                        raise CaseFailure(f"{command}: expected {expected}, got {actual}")
+                    print(f"PASS {case}: {command} -> {actual}")
                 elif kind == "var":
                     variable, expected = number(args[1]), number(args[2])
                     reply = harness.send(f"var {variable}")
@@ -594,12 +714,13 @@ def run_case(path: Path) -> None:
     print(f"PASS {case}: complete in {time.monotonic() - started:.1f}s")
 
 
-def start_game(location: int | None = None, boot_timeout: float = 160) -> None:
+def start_game(location: int | None = None, boot_timeout: float = 160, new_game_plus: bool = False) -> None:
     if harness.game_running():
         if not harness.answering():
             raise CaseFailure("the game is running without the quick-test harness; stop it first")
         return
-    args = argparse.Namespace(world=True, script=None, timeout=120.0, keep_saves=False, location=location)
+    args = argparse.Namespace(world=True, script=None, timeout=120.0, keep_saves=False, location=location,
+                              new_game_plus=new_game_plus)
     harness.start(args)
     harness.wait_world_ready(boot_timeout)
 
@@ -627,9 +748,16 @@ def main() -> int:
     parser.add_argument("--stop", action="store_true", help="stop the hidden game after the cases")
     parser.add_argument("--location", type=lambda text: int(text, 0), default=None,
                         help="start the save at this world location (2 is Eagrose, which has a tavern)")
+    parser.add_argument("--new-game-plus", action="store_true",
+                        help="start the save as a New Game+ (the remaster's, as from a cleared save)")
     parser.add_argument("--boot-timeout", type=float, default=160,
                         help="seconds to wait for the started game's world map (more on a busy PC)")
+    parser.add_argument("--stall", type=float, default=STALL,
+                        help=f"fail a wait once nothing has changed for this many seconds (0: never; {STALL:g} by default)")
+    parser.add_argument("--no-fast-forward", action="store_true",
+                        help="every wait at the game's own speed (by default a wait runs at x5 where the game can)")
     args = parser.parse_args()
+    configure(args)
     code = 1
     try:
         code = run_cases(args)
@@ -639,6 +767,13 @@ def main() -> int:
             print(f"FAIL stop: {problem}" if problem else "stopped: no FFT_enhanced.exe left")
             code = 1 if problem else code
     return code
+
+
+def configure(args: argparse.Namespace) -> None:
+    """--stall and --no-fast-forward, for every case of this run."""
+    global STALL, FAST_FORWARD
+    STALL = args.stall
+    FAST_FORWARD = not args.no_fast_forward
 
 
 def case_and_location(text: str, default: int | None) -> tuple[Path, int | None]:
@@ -651,26 +786,39 @@ def case_and_location(text: str, default: int | None) -> tuple[Path, int | None]
 def run_each(args: argparse.Namespace) -> int:
     """--restart-each: every case from a clean save (at its own location if it names one), all of them run."""
     failed = []
+    began = time.monotonic()
+    booting = 0.0
     for text in args.cases:
         case, location = case_and_location(text, args.location)
+        started = time.monotonic()
+        booted = started
         try:
             problem = harness.stop_game()
             if problem:
                 raise CaseFailure(f"the old game could not be stopped: {problem}")
             start_game(location, args.boot_timeout)
+            booted = time.monotonic()
             run_case(case)
             final_frame(case, "pass")
-            print(f"CASE PASS {case.stem}")
+            verdict = "PASS"
         except (CaseFailure, OSError) as error:
             try:
                 final_frame(case, "fail")
             except Exception as shot_error:  # the game may be gone: the verdict still counts
                 print(f"  no final frame: {shot_error}")
             print(f"FAIL {error}")
-            print(f"CASE FAIL {case.stem}")
+            verdict = "FAIL"
             failed.append(case.stem)
-    print(f"cases: {len(args.cases) - len(failed)} passed, {len(failed)} failed{': ' + ', '.join(failed) if failed else ''}")
+        booting += booted - started
+        print(f"CASE {verdict} {case.stem} ({timing(started, booted)})")
+    print(f"cases: {len(args.cases) - len(failed)} passed, {len(failed)} failed{': ' + ', '.join(failed) if failed else ''}"
+          f" in {(time.monotonic() - began) / 60:.1f} min ({booting / 60:.1f} min of it restarting the game)")
     return 1 if failed else 0
+
+
+def timing(started: float, booted: float) -> str:
+    """A case's time: the game's restart, then the case itself."""
+    return f"restart {booted - started:.0f} s, case {time.monotonic() - booted:.0f} s"
 
 
 def run_cases(args: argparse.Namespace) -> int:
@@ -688,7 +836,7 @@ def run_cases(args: argparse.Namespace) -> int:
             if problem:
                 raise CaseFailure(f"the old game could not be stopped: {problem}")
         if args.start or args.restart:
-            start_game(args.location, args.boot_timeout)
+            start_game(args.location, args.boot_timeout, args.new_game_plus)
         elif not harness.answering():
             raise CaseFailure("no warm harness game; pass --start")
         for case in args.cases:

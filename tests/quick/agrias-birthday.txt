@@ -1,0 +1,43 @@
+# Agrias's birthday (ReMixed's 0x09F, the mod's 0x352, a number 1-A's folded post-battle copies gave back): in any town
+# on month 6, day 22 (vars 0x2E, 0x2F) with Malak back (flag 0x94), 50,000 gil and Lavian, Alicia, Agrias and
+# Mustadio in the party (copies named 0x78, 0x79, 0x16; Agrias a full copy, as the scene raises her raw HP and MP). A
+# scene played at Eagrose (the mod's 0x353) leaves the party on the world map with the start true, and the world map
+# starts the birthday by itself (mode 2). Mustadio's gift costs 50,000 gil and puts a Tynar Rouge (item 0xEE) in the
+# inventory (PS1 0x800596E0 + 0xEE, mapped onto the remaster's 0x11A7C00 + 0xEE); flag 0xB6 shuts it.
+# The world map runs a place's starts as Enter is pressed on the party's own place: the case centres the cursor on
+# Ramza (C) before Enter, as the town cases do. Until 2026-11-29 it pressed Enter wherever the cursor was and waited for
+# "scenario 0x352 starts", a line only the harness's own starts write (batch A, the laptop: nothing came); a probe that
+# day (world-start-probe.txt) had the map's own check find 850 at Eagrose with these conditions. The road from
+# Gariland to Mullonde (flag 0x25A) is drawn, as in a chapter-4 game, so the map has no step of its own to show first.
+# Run with --restart --location 2 (Eagrose).
+#   python -I tools/quick_test.py --restart --location 2 tests/quick/agrias-birthday.txt
+name Agrias's birthday, started by the world map
+wait world depth=1 state=0 timeout=20
+setvar 0x6E 0x34
+setvar 0x210 1
+setvar 0x25A 1
+setvar 0x94 1
+setvar 0x2E 6
+setvar 0x2F 0x16
+setvar 0x2C 60000
+copy roster 0 3 sprites=0x1E job=0x1E name_id=0x1E right_hand=0x13
+copy roster 0 4 name_id=0x78
+copy roster 0 5 name_id=0x79
+copy roster 0 6 name_id=0x16
+send poke +0x11A7CEE 00
+send speed 5
+scenario 0x353
+wait seconds 20
+shot meeting
+advance world every=3 timeout=900
+wait seconds 4
+key C wait=0.5
+key RETURN
+wait log "scenario 0x352 sets up" press=RETURN every=3 timeout=120
+wait seconds 20
+shot gift
+advance world timeout=300
+shot after
+expect var 0xB6 1
+expect var 0x2C 10000
+expect peek +0x11A7CEE 01

@@ -1,0 +1,31 @@
+# The starts held out of the world map (tools/build_mod.py HELD_WORLD_STARTS, 2026-11-29): Cletienne at Dorter (the mod's
+# 0x34C) and Agrias's birthday (0x352), whose events close the game on the laptop. With each one's conditions true,
+# the world map's own start check (0x343AF8, mask 8: what Enter on the party's place runs) finds no event, where it
+# found them both before (world-start-probe.txt). Balthier's start at Dorter, set up after, is found as ever: the check
+# itself runs. No scene, under a minute. Run with
+#   python -I tools/quick_test.py --restart --location 9 tests/quick/held-starts.txt
+name The held starts don't start
+wait world depth=1 state=0 timeout=20
+# Cletienne: the story at 0x33, Meliadoul in the party, 0xB0 clear.
+setvar 0x6E 0x33
+copy roster 0 3 sprites=0x2A job=0x2A name_id=0x2A right_hand=0x13
+send var 0xB0
+expect reply 0x0 call +0x343AF8 9 8
+# The birthday: 0x94, 60,000 gil, month 6 day 22, 0xB6 clear, Lavian, Alicia, Agrias and Mustadio, in two towns.
+setvar 0x6E 0x34
+setvar 0x210 1
+setvar 0x25A 1
+setvar 0x94 1
+setvar 0x2E 6
+setvar 0x2F 0x16
+setvar 0x2C 60000
+copy roster 0 3 sprites=0x1E job=0x1E name_id=0x1E right_hand=0x13
+copy roster 0 4 name_id=0x78
+copy roster 0 5 name_id=0x79
+copy roster 0 6 name_id=0x16
+expect reply 0x0 call +0x343AF8 2 8
+expect reply 0x0 call +0x343AF8 9 8
+# Balthier at Dorter still found: the check runs.
+setvar 0xB7 1
+expect reply 0x1 call +0x343AF8 9 8
+expect peek +0xD493CC 69 03 00 00

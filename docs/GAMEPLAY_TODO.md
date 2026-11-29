@@ -10,7 +10,7 @@ is, and what it waits on. The technical details (what ReMixed's code does, where
 and updated with every change to the list. Everything outside the story and display ports is ported or settled
 (the formulas ReMixed rewrote in place were the last, 2026-11-12; ReMixed's own battles writing their units back,
 found and built 2026-11-13); the game is being played on the Deck now, with the test mode on.
-**The whole port: 78% done**, counted by
+**The whole port: 80% done**, counted by
 `python -I tools/port_progress.py` ([PORT_PROGRESS.md](PORT_PROGRESS.md): the parts, their shares and the history).
 Done: the gameplay; random battles' event running ReMixed's own code; ReMixed's unit
 builds in 122 story entries; the Dark Knight's page and its hint. Off the list by choice: ReMixed's re-staged
@@ -197,9 +197,11 @@ What the events need:
   2026-11-12). Their boxes now go on as if pressed and stay up. Seen on the PC the same day: both lines up as the
   Wheel opens, Right and Left turning the ring, one F opening the chest in front to its prize, the prize named along
   the bottom once read, the cash-in, the world map.
-- [x] The Treasure Wheel's cash-in on a pad (2026-11-15): the port accepts Triangle, the Wheel's existing paid-upgrade
-  button, as cash-in too. Start remains the remaster's Pause/scene-skip button, so the event no longer competes for it;
-  Space on the keyboard still cashes in. Not yet exercised on the Deck. *medium*
+- [x] The Treasure Wheel's cash-in off Start (2026-11-29): Start is the remaster's Pause and skips scenes on the Deck.
+  The 2026-11-15 change meant to put it on Triangle never reached the game (its patch spanned two instructions, and
+  the top line's new wording missed the line the game shows), and Triangle couldn't have taken it: it's the Wheel's
+  gold-chest upgrade. It's on Select now (B on the keyboard, the pad's Select), and the top line reads "<Select's
+  icon> Cash In"; the build stops if the Wheel's code isn't patched. *medium*
 - [x] The Treasure Wheel's label for the chest in front (2026-11-28): the line along the bottom that names its kind
   ("Weapon", "Rare Armor", ...) and, once opened, its prize, had gone since 2026-11-15, when the build took its two
   lines out as an empty line. They're back. Seen on the PC beside ReMixed on the PS1 (`tests/quick/treasure-wheel-label.txt`,
@@ -217,6 +219,16 @@ What the events need:
   `tests/quick/teioh-falls.txt`): the Teioh the same size as the flock's chocobos, and once downed (2026-11-29) it
   kneels and its "Wark!" comes up, as on the PS1. Not seen yet: its fall into a feather after the "Wark!" and the
   win, as the case pressed before the box was up (the case now waits for it, and for the Treasure Wheel). *small*
+- [x] New Game+ opens every Rendezvous mission and the Treasure Wheel's late-game features from the start (a tester's
+  idea, 2026-11-29), as ReMixed's New Game+ keeps them: in a New Game+ the mod sets ReMixed's mark of a finished game
+  (flag 0x1BB, which its Depths of Murond set too), and the missions and the Wheel read it. A normal game is unchanged.
+  Seen on the PC beside ReMixed on the PS1 (`tests/quick/new-game-plus-unlocks.txt` and `new-game-plus-normal.txt`,
+  on the harness's early chapter 1 save): in a New Game+ the Wheel opens with its box of features ("Postgame Feature:
+  Cash in for JP! Chapter 4 Feature: ... Gold Chest"), a gold chest on its ring and "For JP" under its cash-in, and
+  the tavern's Missions lists every mission; in a normal game none of that, as on the PS1. *medium*
+- [ ] The Treasure Wheel's gold-chest upgrade ("Press △ to pay gil", from chapter 4 and in a New Game+) can't be used
+  with the keyboard, and its △ draws as a blank there (seen 2026-11-29): Triangle is the remaster's "menu" action,
+  which its key settings give no keyboard key, so its icon is empty. It wants a button the keyboard has too. *small*
 - [x] The rounds of the missions fought in rounds (2026-11-07): each round's battle conditions start the next
   round's event, which the mod didn't have, so The Shrine Knights and Brave Story stopped after their first round.
   Seen on the PC: The Shrine Knights' four rounds, the scene between the first two, and back to the world map.
@@ -296,6 +308,29 @@ What the events need:
   his join screen and him in the roster, 0xB8 set. His card first said "Rapha": his name id 0x19 is the remaster's
   Rafa's (and RosterGuard would have kept him out with Rafa in the party), so he has a CharaName row of his own now
   (0x44, BALTHIER_NAME), seen on his join screen. Released in 0.9.46. *small*
+- [x] Ramza's lines in Balthier's box (a tester on 0.9.46: "Mismatched dialogue, there are a few lines off"). In
+  Balthier's talk (0x099) ReMixed's code keeps both speakers' boxes open and swaps their text, and three of Ramza's
+  lines ("Beauty? Trust me...", "No, it's just...", "And YOU say you're a sky pirate...") went into Balthier's box: on
+  the remaster they showed beside his portrait under Ramza's name. They go to Ramza's box now (`tools/build_mod.py`
+  EVENT_CODE_PATCHES), and a build check (ramza_box_slips) stops on a line of Ramza's in another named speaker's box
+  or the reverse; across every shipped event only these three were. Seen on the laptop (2026-11-29,
+  `tests/quick/balthier-joins.txt`): each of the three in Ramza's box with his portrait. *small*
+- [x] Balthier's battle in a game that played side chapter 1-A (found 2026-11-28, wiring the Hokuten deserters): the
+  port's start at Dorter also wanted "1-A not running" (flag 0x2EC clear), which ReMixed's doesn't, and nothing
+  clears 0x2EC once 1-A is taken, so with 1-A played his battle never started, rumors read or not. Built: the check is
+  gone from his start (and from the deserters'; the chapter-1 starts keep it). To see in the hidden PC game
+  (`tests/quick/balthier-after-1a.txt`: 0x2EC and 0xB7 set at Dorter, a scene played there, then the world map starts
+  his battle by itself). Seen on the laptop (2026-11-29): with 0x2EC set, the world map started his battle at
+  Dorter after a scene there. *small*
+- [ ] The world map in chapters 2-4 of a game that played side chapter 1-A (found 2026-11-28, with Balthier's battle
+  above): 1-A's mark stays set for good once it's taken, as in ReMixed, and the mod read it alone as "1-A is running".
+  So after 1-A every world map said "Continue Chapter 1-A.", greyed no road, had no objective marker and kept its
+  objective from following the story (Eagrose's chapter-4 fix among them), and Luso never came to Mandalia at chapter
+  2's start. Built: 1-A counts as running only up to its last step, Orbonne, and the mark stays (the Lionsguard's
+  rumor keeps it); Luso has a start for chapter 2's opening of his own; a build check stops any start that wants the
+  mark clear later than 1-A could run. Existing saves need nothing. Self-tested offline; to see in the hidden PC game
+  (`tests/quick/world-map-after-1a.txt`: chapter 4 with the mark set, the remaster's objective line and its stage
+  brought up, then 1-A's line back at Orbonne's step). *small*
 - [x] ReMixed's other tavern rumors, the way it posts and uses them (the user, 2026-11-28: "you need to fix all
   instances of these bugs"). ReMixed adds rumors 0x16-0x1C, each listed on flag 0x2D1 + r and some setting variables
   by their text; the port had only Fort Zeakden's, without its variable, and none of the others. Built
@@ -304,12 +339,53 @@ What the events need:
   read; the port had taken 0xAE for "Hirame lost" and opened the branch without the rumor, which went once read);
   Lionel's new liege (0x19, chapter 4 until Beowulf's Bremondt arc ends), the Greene family's bridge (0x1A, from 1-A's
   0x0F5/0x115) and the Lionsguard (0x1B, from 1-A's start) posted as ReMixed does. Left out: 0x19's variable (0xB2,
-  the script setting the port fixes) and rumor 0x18 (Hokuten deserters), posted and taken down by ReMixed's own
-  0x09B and 0x110, which the port doesn't ship (with 0x09A, 0x09F, 0x0A1 and 0x0A6 they're missing from the port's
-  list of ReMixed's events). Self-tested offline (the rows' conditions, a clear flag of 0 naming none, the squatters'
+  the script setting the port fixes). Rumor 0x18 (Hokuten deserters, row 48) came with ReMixed's 0x09B and 0x110 (the
+  item below). Self-tested offline (the rows' conditions, a clear flag of 0 naming none, the squatters'
   0xAE); location 15's start row checked in the built table. Seen on the test laptop (2026-11-28, batch A,
   `tests/quick/remixed-rumors.txt`): all six listed after the game's own with ReMixed's texts, and the squatters' text
   set 0xAE. *small*
+- [ ] ReMixed's own events no list had (found 2026-11-28, after the rumors: every line of ReMixed's events matched
+  against vanilla's script and the remaster's text; the 2026-11-05 split, by shared words, hadn't counted them among its own).
+  Six are its own, now in [PORT_PROGRESS.md](PORT_PROGRESS.md): the Hokuten deserters, built (`tools/build_mod.py`
+  HOKUTEN_DESERTERS: Agrias meets Ovelia again at Zeltennia once Mullonde is on the map, 0x09B, which posts their
+  rumor; its text opens their battle at the Brigands' Den, 0x0A1, whose conditions run 0x110; ReMixed's world starts,
+  rumor 48 listed from story 0x34 until 0x110), self-tested offline. Seen on the laptop (2026-11-29,
+  `tests/quick/hokuten-deserters.txt`): 0x09B played at the Brigands' Den, then the world map started 0x0A1 there by
+  itself as Enter was pressed on the party's place, the battle won with 0x110's lines, 0xB5 set and the rumor taken
+  down. The world map runs a place's starts only on Enter on the party's own, shown place (0x340CD0), which a probe
+  of its own check showed (`tests/quick/world-start-probe.txt`: the conditions true at 17 and Eagrose); the cases had
+  pressed Enter elsewhere, with the Brigands' Den hidden in the chapter-1 test save. The rumor's case
+  (`hokuten-ovelia-rumor.txt`) is still to pass. No scenario number was left below 0x377 for the
+  next two, so 1-A's four post-battle copies went back into their events (the item after this one) and they took
+  two of the freed numbers (OWN_EVENTS_ON_FOLDED_NUMBERS; a third, 0x353, went to 0x09B, whose first number, the
+  remaster's 440, the Depths of Murond's way in keeps for its Regular Ending), built, self-tested offline, to see in the hidden PC game:
+  Cletienne at Dorter (0x09A as 0x34C, a battle at story 0x33 with Meliadoul in the party;
+  `tests/quick/cletienne-dorter.txt`) and Agrias's birthday (0x09F as 0x352, in any town on month 6, day 22, with
+  Mustadio, Lavian and Alicia; ReMixed checks 20,675 gil, 50,000 byte-swapped, and takes 50,000: the port checks
+  50,000; its Tynar Rouge goes into the PS1's inventory, 0x800596E0 + 0xEE, which the code mod now maps onto the
+  remaster's, `RemixedEvents.Ps1Inventory`; `tests/quick/agrias-birthday.txt`). Seen on the laptop (2026-11-29):
+  both start by themselves from the world map, and both close the game. Cletienne's battle as its opening puts a ghost
+  of Ramza on the field (AddGhostUnit, a sprite with no battle unit), which the remaster's battle sprite update reads
+  a unit from (exe+0x268068, with a real Meliadoul in the party too); the birthday as its scene loads, with no crash
+  line (its event graphic 0x7A, which no slot was given, is the likely cause: the item on 0x7A below). Until each is
+  fixed their starts are held out of the world map (`tools/build_mod.py` HELD_WORLD_STARTS; WITH_HELD_STARTS builds
+  them in for their cases), so no game reaches them. Not built yet: Algus raised at
+  Limberry (0x069, a battle on map 120 that ReMixed's Elmdore battle hands on to before the undercroft), which needs
+  the remaster's Limberry chain to hand on to it and map 120's look (0x354 can take it). The rest the scan
+  found is the retelling (0x0A5-0x0A7, 0x108-0x10D), left out by choice. *medium*
+- [ ] 1-A's post-battle scenes, their events run again (2026-11-28, the user: "Yes, fold and re-check 1-A"): four of
+  1-A's battles return to their own in-battle event after the victory (0x112 after the rescue, 0x114 at Grogh Heights,
+  0x115 after 0x0F5's battle, 0x119 after the last), and since 2026-11-07 the port had run each one's post-battle part
+  as a copy under a number of its own (0x352, 0x353, 0x34C, 0x354), because the same event run again showed its boxes
+  without their lines. The code mod's ReloadOnRerun (2026-11-13) loads such a run afresh, so the copies are folded
+  back, as ReMixed has them, and their numbers went to ReMixed's events that had none. 0x0F7's copy (453) stays.
+  Seen on the laptop (2026-11-29, batch A's re-run): 0x115's and 0x119's post-battle scenes as their
+  events run again, their lines shown, on to the world map. Not yet: 0x112's (the rescue's case never reached a turn;
+  re-run 2026-11-29 in Record mode: at Ramza's first turn no unit had Hirame's battle id 0x59 to revive) and 0x114's
+  (2026-11-29, with Grogh Heights' chocobos downed too: the victory went straight back to the world map, no scene). Their "seen working" in PORT_PROGRESS.md is cleared until each is seen again in the hidden PC game: the scene after
+  each victory with its lines, on to where it went before (`tests/quick/onea-postbattle-0f1-grogh.txt`,
+  `onea-postbattle-0f5.txt`, `onea-postbattle-0fb-last.txt`; the rescue's with Hirame revived: `python tools/smoke.py
+  --only rescue`). *small*
 - [x] Alma never offered after beating the game (a player on Discord, 2026-11-28: "After beating the game, I didn't
   get the option to recruit Alma"). In ReMixed she joins in the final battle (its 0x07B): she fights on your side as
   its Alma who can join (the Cleric, sprite set 0x30), and when your roster has no Alma the event tells her to join
@@ -1350,16 +1426,20 @@ such glitch.)
 What ReMixed shows rather than what it does. Each needs the remaster's rebuilt battle or party menus, its text tables
 or new art, none of which the offline check can exercise; the rules behind them are ported.
 
-- [ ] ReMixed's Brave Story character pages (a tester, 2026-11-28, reading ReMixed's 1-A event: "Not sure what these
-  rumors and Bio info are"). ReMixed's events set each character's page state (the Persons variables 0x3C0-0x3FF, one
-  a character: 1-A's start sets Agrias's 0x3CE to 3 and Orlandu's 0x3CF to 4), and ReMixed rewrote pages and added its
-  own characters' (Balthier's several, WLDMES 0x224-0x227 and 0x4A4-0x4A7, besides others in its 0x219-0x25A and
-  0x499-0x4A7 runs). The port's Brave Story lists only the remaster's people with the remaster's text for each state,
-  so after 1-A Agrias's and Orlandu's pages show the remaster's text for those states, not ReMixed's 1-A ones, and
-  ReMixed's own characters (Balthier, Luso, Ashley) have no page. To find: where the remaster keeps its pages and
-  their states, then port ReMixed's text state by state (keep the remaster's where the story is the same). The rumor
-  in the same event (the Lionsguard, 0x2EC) is ReMixed's tavern rumor 0x1B, posted since 2026-11-28 (REMIXED_RUMORS).
-  *medium*
+- [x] ReMixed's Brave Story character pages (a tester, 2026-11-28, reading ReMixed's 1-A event: "Not sure what these
+  rumors and Bio info are"). ReMixed's events set each character's page state, and ReMixed rewrote pages and added its
+  own characters' (Balthier, Ashley, Luso and more), but the remaster's Brave Story picks its pages by its own story
+  progress, so after 1-A Agrias's and Orlandeau's pages showed the remaster's text and ReMixed's characters had none.
+  The Chronicle's Encyclopedia now shows ReMixed's page for each state with new text: Agrias and Orlandeau in 1-A,
+  Zalbaag living, joining or leaving, Alma joining after the final battle, Argath's two, Valmafra's in 1-A, ReMixed's
+  ending to Beowulf's and Reis's quest. Where a state only brings back a page the remaster has (Delita, Zalbaag,
+  Tietra, Elmdore, Alma), the remaster's own text shows. ReMixed's own people are added with their faces and sprites:
+  Ashley, Balthier, Luso, Bryn, Lorne, Elias, Bremondt and Aliste. The rewordings of pages whose story is the remaster's
+  keep the remaster's text. The rumor in the same event (the Lionsguard, 0x2EC) is ReMixed's tavern rumor 0x1B, posted
+  since 2026-11-28 (REMIXED_RUMORS). Seen on the laptop (2026-11-29, `tests/quick/brave-story-pages.txt`): Agrias's
+  and Orlandeau's 1-A pages and Ashley's, Balthier's and Luso's, beside ReMixed on the PS1. Not seen in the game: the
+  later states, the departures, and the five other new people. Left over: the new people have no small portrait in
+  the list. *medium*
 - [ ] The status chance tier in the battle info window. The hit chance the remaster shows already follows the ported
   tiers, as its preview runs the same formula code (simulated); only ReMixed's tier label is missing. Looked at 2026-11-28: ReMixed draws the
   tag as a UI sprite from 0x8015C540, reached from the info window's draw (0x8013527C, every redraw); the remaster's

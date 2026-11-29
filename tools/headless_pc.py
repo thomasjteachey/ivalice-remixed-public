@@ -57,10 +57,10 @@ def reloaded() -> tuple[Path, Path]:
 
 
 def write_png(path: Path, width: int, height: int, bgra: bytes) -> None:
-    rows = b"".join(b"\0" + bytes(x for i in range(width) for x in (bgra[(y * width + i) * 4 + 2],
-                                                                       bgra[(y * width + i) * 4 + 1],
-                                                                       bgra[(y * width + i) * 4]))
-                    for y in range(height))
+    rgb = bytearray(width * height * 3)
+    rgb[0::3], rgb[1::3], rgb[2::3] = bgra[2::4], bgra[1::4], bgra[0::4]  # by slices: a frame in ms, not 0.2 s
+    stride = width * 3
+    rows = b"".join(b"\0" + rgb[y * stride:(y + 1) * stride] for y in range(height))
 
     def chunk(kind: bytes, data: bytes) -> bytes:
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
@@ -68,8 +68,10 @@ def write_png(path: Path, width: int, height: int, bgra: bytes) -> None:
                      + chunk(b"IDAT", zlib.compress(rows, 6)) + chunk(b"IEND", b""))
 
 
-def screenshot(desktop: int, path: Path) -> str:
-    """The largest window on the hidden desktop, drawn by PrintWindow (with its DirectX content), as a PNG at half size."""
+def grab(desktop: int, width: int | None = None, height: int | None = None) -> tuple[int, int, bytes, int] | None:
+    """The largest window on the hidden desktop, drawn by PrintWindow (with its DirectX content) and scaled to width x
+    height (half size by default; HALFTONE, so each pixel is its area's average): (width, height, BGRA rows top-down,
+    PrintWindow's result), or None when there's no window."""
     user32, gdi32 = ctypes.windll.user32, ctypes.windll.gdi32
     found = []
 
@@ -81,37 +83,52 @@ def screenshot(desktop: int, path: Path) -> str:
         return True
     user32.EnumDesktopWindows(desktop, each, 0)
     if not found:
-        return "no window"
-    _, hwnd, width, height = max(found)
-    if width <= 0 or height <= 0:
-        return "no window"
+        return None
+    _, hwnd, full_w, full_h = max(found)
+    if full_w <= 0 or full_h <= 0:
+        return None
+    out_w, out_h = width or full_w // 2, height or full_h // 2
     screen = user32.GetDC(0)
     dc = gdi32.CreateCompatibleDC(screen)
-    bitmap = gdi32.CreateCompatibleBitmap(screen, width, height)
+    bitmap = gdi32.CreateCompatibleBitmap(screen, full_w, full_h)
     gdi32.SelectObject(dc, bitmap)
     ok = user32.PrintWindow(hwnd, dc, 2)  # PW_RENDERFULLCONTENT
-    half_w, half_h = width // 2, height // 2
     small = gdi32.CreateCompatibleDC(screen)
-    small_bitmap = gdi32.CreateCompatibleBitmap(screen, half_w, half_h)
+    small_bitmap = gdi32.CreateCompatibleBitmap(screen, out_w, out_h)
     gdi32.SelectObject(small, small_bitmap)
     gdi32.SetStretchBltMode(small, 4)
-    gdi32.StretchBlt(small, 0, 0, half_w, half_h, dc, 0, 0, width, height, 0x00CC0020)
+    gdi32.StretchBlt(small, 0, 0, out_w, out_h, dc, 0, 0, full_w, full_h, 0x00CC0020)
 
     class BITMAPINFOHEADER(ctypes.Structure):
         _fields_ = [("biSize", wt.DWORD), ("biWidth", wt.LONG), ("biHeight", wt.LONG), ("biPlanes", wt.WORD),
                     ("biBitCount", wt.WORD), ("biCompression", wt.DWORD), ("biSizeImage", wt.DWORD),
                     ("biXPelsPerMeter", wt.LONG), ("biYPelsPerMeter", wt.LONG), ("biClrUsed", wt.DWORD),
                     ("biClrImportant", wt.DWORD)]
-    info = BITMAPINFOHEADER(biSize=40, biWidth=half_w, biHeight=-half_h, biPlanes=1, biBitCount=32)
-    buffer = ctypes.create_string_buffer(half_w * half_h * 4)
-    gdi32.GetDIBits(small, small_bitmap, 0, half_h, buffer, ctypes.byref(info), 0)
+    info = BITMAPINFOHEADER(biSize=40, biWidth=out_w, biHeight=-out_h, biPlanes=1, biBitCount=32)
+    buffer = ctypes.create_string_buffer(out_w * out_h * 4)
+    gdi32.GetDIBits(small, small_bitmap, 0, out_h, buffer, ctypes.byref(info), 0)
     for handle in (bitmap, small_bitmap):
         gdi32.DeleteObject(handle)
     gdi32.DeleteDC(dc)
     gdi32.DeleteDC(small)
     user32.ReleaseDC(0, screen)
-    write_png(path, half_w, half_h, buffer.raw)
-    return f"{width}x{height}, PrintWindow {ok}"
+    return out_w, out_h, buffer.raw, ok
+
+
+def screenshot(desktop: int, path: Path) -> str:
+    """The largest window on the hidden desktop, drawn by PrintWindow (with its DirectX content), as a PNG at half size."""
+    frame = grab(desktop)
+    if frame is None:
+        return "no window"
+    width, height, bgra, ok = frame
+    write_png(path, width, height, bgra)
+    return f"{width * 2}x{height * 2}, PrintWindow {ok}"
+
+
+def luma_grid(bgra: bytes) -> list[int]:
+    """Each pixel's brightness (0-255) from BGRA bytes: a frame grabbed small, for telling a still screen from a moving
+    one."""
+    return [(b + 2 * g + r) >> 2 for b, g, r in zip(bgra[0::4], bgra[1::4], bgra[2::4])]
 
 
 GAME, LAUNCHER = "FFT_enhanced.exe", "Reloaded-II.exe"

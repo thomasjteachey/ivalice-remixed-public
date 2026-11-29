@@ -1,0 +1,38 @@
+# The Hokuten deserters' battle at the Brigands' Den (ReMixed's 0x0A1, the mod's 0x1C6, the remaster's 454) and its
+# scenes inside it (0x110, the mod's 0x1C7, the remaster's 455: Orlandu known, Agrias's lines, the victory). The party
+# at location 17 with the rumor read (0xB4) and Agrias in it; 0x09B (the mod's 0x353) played there leaves the party on
+# the world map with the battle's start true, so the world map starts 0x0A1 by itself (its world start, mode 1). The
+# battle won, 0x110 sets 0xB5 and takes the rumor down (0x2E9), and the start is shut. The world map runs a place's
+# starts as Enter is pressed on the party's own place, and only on a place it shows (0x340CD0: flag 0x200 + the place):
+# the test save is chapter 1's, where the Brigands' Den (0x211) isn't shown yet, so until 2026-11-29 (batch A, the
+# laptop) the presses did nothing there; a chapter-4 game has it shown since chapter 1. So the case shows it, and
+# centres the cursor on Ramza (C) before Enter, as the town cases do. A probe that day (world-start-probe.txt) had
+# the map's own check find 454 at 17 with these conditions. Run with --restart --location 17.
+#   python -I tools/quick_test.py --restart --location 17 tests/quick/hokuten-deserters.txt
+name The Hokuten deserters' battle, started by the world map
+wait world depth=1 state=0 timeout=20
+setvar 0x6E 0x34
+setvar 0x210 1
+setvar 0x211 1
+setvar 0xB4 1
+copy roster 0 3 sprites=0x1E job=0x1E name_id=0x1E right_hand=0x13
+send speed 5
+scenario 0x353
+wait seconds 20
+shot meeting
+advance world every=3 timeout=900
+wait seconds 4
+key C wait=0.5
+key RETURN
+wait log "scenario 0x1C6 takes ReMixed's battle conditions" press=RETURN every=3 timeout=120
+wait log "formation: screen open" press=RETURN every=2 timeout=120
+formation units=1
+wait unit present=1 turn=1 press=RETURN every=2 timeout=240
+shot battle
+defeat
+wait log "event 455.s message" press=RETURN every=3 timeout=180
+shot victory
+advance world timeout=300
+expect var 0xB5 1
+expect var 0x2E9 0
+expect var 0xB1 1

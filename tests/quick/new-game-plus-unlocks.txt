@@ -1,0 +1,61 @@
+# New Game+ posts every mission and opens the Treasure Wheel's late-game features from the start (a tester's idea on
+# 0.9.45). The harness's save (story progress 4, early chapter 1: no mission posted yet) is made a New Game+ as it's
+# restored (--new-game-plus: the GameFlowManager's New Game+ byte in its slots, as a New Game+ from a cleared save
+# saves it). On the world map the mod sets ReMixed's flag 0x1BB, its mark of a game played to its end (which its
+# Depths of Murond set and its New Game+ keeps). The Wheel (started straight from the world map, scenario 0x368; with
+# no mission's loot set it asks "Loot Set:" first, and Enter takes the first) is at its top stage: its box of features
+# (one page, typed out over some 20 s; Enter then closes it, as on the PS1), and under its cash-in (B: Select) "For JP"
+# beside "For Gil". Down and Enter take "For Gil", and then "Yes" to its "Collect N Gil?" (Escape would pause the
+# game, not leave the menu), which ends the Wheel by itself: advance only answers its last lines. Then
+# Eagrose's tavern lists every mission under Missions.
+# new-game-plus-normal.txt is the same without --new-game-plus. Run with
+#   python -I tools/quick_test.py --restart --location 2 --new-game-plus --stop tests/quick/new-game-plus-unlocks.txt
+name New Game+ unlocks every mission and the Treasure Wheel's late features
+wait world depth=1 state=0 timeout=20
+wait seconds 1
+expect var 0x6E 4
+expect var 0x1BB 1
+scenario 0x368
+wait log "event 0x368\) shows" press=RETURN every=4 timeout=120
+wait seconds 26
+shot wheel-feature
+wait log "event 0x368\) shows .Weapon" press=RETURN every=5 timeout=60
+wait seconds 2
+shot wheel-opening
+key RIGHT
+wait seconds 3
+shot wheel-turned
+key B
+wait seconds 14
+shot wheel-cash-in
+key DOWN wait=1
+key RETURN
+wait seconds 8
+shot wheel-collect
+key DOWN wait=1
+key RETURN
+wait seconds 3
+# Enter through the Wheel's last lines, and none once the world map loads ("reading file 0x303"): one more
+# would open Eagrose's town menu.
+wait log "remixed scenarios: reading file 0x303" press=RETURN every=4 timeout=90
+wait world depth=1 state=0 timeout=30
+wait seconds 2
+key C wait=0.5
+key RETURN
+wait world depth=2 state=4 timeout=10
+key S wait=0.5
+key RETURN
+wait world depth=2 state=5 timeout=10
+wait seconds 2
+key UP wait=1
+shot tavern-menu
+key RETURN
+wait log the Tavern.s Missions chosen timeout=10
+wait seconds 2.5
+shot missions-1
+key DOWN times=8 wait=0.4
+wait seconds 1
+shot missions-2
+key DOWN times=8 wait=0.4
+wait seconds 1
+shot missions-3

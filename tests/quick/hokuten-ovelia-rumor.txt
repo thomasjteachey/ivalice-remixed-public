@@ -1,0 +1,39 @@
+# Agrias meets Ovelia again (ReMixed's 0x09B, the mod's 0x353) and the rumor it posts (ReMixed's
+# 0x18, "The Hokuten Deserters", Gossip row 48). First the remaster's own step: at Eagrose with the story at 0x34 the
+# world map shows Mullonde (its row: flag 0x210 = 0, then place 16) as it's entered after the scene, which sets
+# 0x210, the flag 0x09B's start at Zeltennia waits on. (Until 2026-11-29 the case re-entered the map through the main
+# menu first; on the laptop the menu's closing Escape was lost, as world-map-after-1a's was.) Then the scene, started directly (Agrias in the party), which sets 0xB1 and posts the rumor
+# (0x2E9); the Rumors list then has it, and its text sets 0xB4 (the deserters' battle's start) as it comes up. Found
+# 2026-11-28: no list had these events. Back from the scene the town menu takes a moment to settle: on 2026-11-29
+# (batch A, the laptop) its Down press was lost and Enter opened the Outfitter, so the case waits before each. Run with --restart --location 2 (Eagrose).
+#   python -I tools/quick_test.py --restart --location 2 tests/quick/hokuten-ovelia-rumor.txt
+name Agrias and Ovelia, and the deserters' rumor
+wait world depth=1 state=0 timeout=20
+setvar 0x6E 0x34
+setvar 0x210 0
+copy roster 0 3 sprites=0x1E job=0x1E name_id=0x1E right_hand=0x13
+send speed 5
+scenario 0x353
+wait seconds 20
+shot meeting
+advance world every=3 timeout=900
+expect var 0xB1 1
+expect var 0x2E9 1
+wait seconds 4
+expect var 0x210 1
+wait seconds 4
+key C wait=0.5
+key RETURN
+wait world depth=2 state=4 timeout=10
+wait seconds 1.5
+key S wait=0.5
+key RETURN
+wait world depth=2 state=5 timeout=10
+wait seconds 2
+key RETURN
+wait log the Tavern.s Rumors chosen timeout=10
+wait seconds 2.5
+wait log "rumor 48 read: variable 0xB4 = 1" press=DOWN every=1 timeout=60
+wait seconds 1.5
+shot rumor
+expect var 0xB4 1

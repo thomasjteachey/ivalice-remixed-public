@@ -227,6 +227,19 @@ class DispatchHarnessTests(unittest.TestCase):
         self.assertEqual(2, struct.unpack_from("<I", data, base + harness.SAVE_WORLD_LOCATION)[0])
         self.assertEqual(struct.unpack_from("<I", data, 4)[0], zlib.crc32(data[harness.SAVE_HEADER:]))
 
+    def test_disposable_save_new_game_plus_marks_manager_byte_summary_and_crc(self) -> None:
+        data = bytearray(harness.SAVE_HEADER + harness.SAVE_SLOTS * harness.SAVE_SLOT)
+        struct.pack_into("<I", data, 0, harness.SAVE_HEADER)
+        base = harness.SAVE_HEADER + harness.SAVE_SLOT  # slot 1; slot 0 left empty
+        data[base:base + 2] = b"SC"
+        struct.pack_into("<I", data, 4, zlib.crc32(data[harness.SAVE_HEADER:]))
+        self.assertEqual(1, harness.patch_save_data_new_game_plus(data))
+        self.assertEqual(0x94A3, harness.SAVE_NEW_GAME_PLUS)
+        self.assertEqual(1, data[base + harness.SAVE_NEW_GAME_PLUS])
+        self.assertEqual(1, data[base + harness.SAVE_NEW_GAME_PLUS_SUMMARY])
+        self.assertEqual(0, data[harness.SAVE_HEADER + harness.SAVE_NEW_GAME_PLUS])
+        self.assertEqual(struct.unpack_from("<I", data, 4)[0], zlib.crc32(data[harness.SAVE_HEADER:]))
+
     def test_capture_closes_dispatch_by_default(self) -> None:
         args = self.parse("jobs")
         with mock.patch.object(harness, "send", side_effect=(
@@ -266,6 +279,32 @@ class DispatchHarnessTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "cycle 1/10 failed: stuck"):
                 harness.check_dispatch_navigation(10, 16, 1)
         send.assert_called_once_with("key RETURN", timeout=1)
+
+
+class LogLinesTests(unittest.TestCase):
+    """log_lines reads only what a log gained since its last call, and gives the same lines a whole read would."""
+
+    def test_reads_what_was_added(self) -> None:
+        folder = Path(tempfile.mkdtemp())
+        log = folder / "game.txt"
+        whole = lambda: [line for line in log.read_text(encoding="utf-8", errors="replace").splitlines()  # noqa: E731
+                         if "[Ivalice ReMixed]" in line or "[Event Instruction Upgrade] step " in line]
+        with mock.patch.object(harness, "LOGS", folder), mock.patch.object(harness, "STATE", folder / "none.json"), \
+                mock.patch.dict(harness._LOG_CACHE, clear=True):
+            log.write_bytes(b"[Ivalice ReMixed] one\r\n[Reloaded] other\r\n[Event Instruction Upgrade] step 0x1 op 0x2\n")
+            self.assertEqual(harness.log_lines(), whole())
+            with open(log, "ab") as file:  # a line still being written, then its end and a word cut in two
+                file.write("[Ivalice ReMixed] tw".encode())
+            self.assertEqual(harness.log_lines(), whole())
+            with open(log, "ab") as file:
+                file.write("o\n[Ivalice ReMixed] ×".encode()[:-1])
+            self.assertEqual(harness.log_lines()[:3], whole()[:3])
+            with open(log, "ab") as file:
+                file.write("×\n".encode()[1:])
+            self.assertEqual(harness.log_lines(), whole())
+            self.assertEqual(harness.log_lines()[-1], "[Ivalice ReMixed] ×")
+            log.write_bytes(b"[Ivalice ReMixed] new\n")  # a new log under the old name
+            self.assertEqual(harness.log_lines(), ["[Ivalice ReMixed] new"])
 
 
 if __name__ == "__main__":

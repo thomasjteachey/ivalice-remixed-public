@@ -1,0 +1,62 @@
+# The world map's starts, asked directly: no scene to wait out. The world map looks for a start by running the
+# location's programs (the NXD table EnhancedWorldEvent, built by write_world_starts) through 0x343AF8 with mask 8
+# (an event's start); this calls it for a location from the harness, as the map would after an event, and reads the
+# event it found (0xD493CC) and its mode (0xD493D0). Each start's conditions are set up as its case sets them, and
+# every variable it reads is printed, so a start that doesn't come shows which check stops it. Found 2026-11-29: the
+# Hokuten deserters' start (location 17, the mod's 454) and Agrias's birthday (any town, the mod's 850) never fired
+# after a scene there, while Balthier's and Cletienne's at Dorter did; each of those cases waits out a ten-minute
+# scene. Run with --restart (any location: the program is run for the location named, not the party's).
+#   python -I tools/quick_test.py --restart --location 17 tests/quick/world-start-probe.txt
+name The world map's starts, probed
+wait world depth=1 state=0 timeout=20
+show roster
+send var 0x6E
+send var 0xAF
+send var 0x2EC
+# Places shown (0x200 + the location) and the towns' 0x267 + location, which other world-map checks read.
+send var 0x211
+send var 0x202
+send var 0x209
+send var 0x278
+send var 0x269
+send var 0x270
+# The deserters at the Brigands' Den (17): 0xB4 = 1, 0xB5 = 0, Agrias (0x1E) in the party, 0xAF = 0 -> 454, mode 1.
+setvar 0x6E 0x34
+setvar 0x210 1
+setvar 0xB4 1
+copy roster 0 3 sprites=0x1E job=0x1E name_id=0x1E right_hand=0x13
+send var 0xB4
+send var 0xB5
+send poke +0xD493CC 00 00 00 00 00 00 00 00
+send call +0x343AF8 17 8
+send peek +0xD493CC 8
+# Balthier at Dorter (9) as a control, which fired after a scene: 0xB7 = 1, 0xB8 = 0 -> 873.
+setvar 0xB7 1
+send var 0xB8
+send poke +0xD493CC 00 00 00 00 00 00 00 00
+send call +0x343AF8 9 8
+send peek +0xD493CC 8
+setvar 0xB7 0
+# Agrias's birthday at Eagrose (2): 0x94 = 1, gil (0x2C) at least 50,000, month 6 day 22 (0x2E, 0x2F), 0xB6 = 0,
+# Lavian, Alicia, Agrias and Mustadio in the party -> 850, mode 2.
+setvar 0x94 1
+setvar 0x2E 6
+setvar 0x2F 0x16
+setvar 0x2C 60000
+copy roster 0 4 name_id=0x78
+copy roster 0 5 name_id=0x79
+copy roster 0 6 name_id=0x16
+show roster
+send var 0x94
+send var 0x2C
+send var 0x2E
+send var 0x2F
+send var 0xB6
+send poke +0xD493CC 00 00 00 00 00 00 00 00
+send call +0x343AF8 2 8
+send peek +0xD493CC 8
+send poke +0xD493CC 00 00 00 00 00 00 00 00
+send call +0x343AF8 9 8
+send peek +0xD493CC 8
+# The gil as the remaster keeps it, in case var 0x2C isn't it: 60,000 = 0xEA60.
+send find hex 60EA0000

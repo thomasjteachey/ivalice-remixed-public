@@ -183,9 +183,9 @@ to `--formation-wait`, 90 s), then up to 3 s for the question, and declines it (
 with nothing left hidden says nothing (before the screen's own line, the whole 90 s went by there). A mission's win goes on to the Treasure Wheel (event 872). Its lines go on without a
 press, so Enter opens the chest in front and reads its prize, and then changes nothing. Once two presses in a row leave
 ReMixed's code at the same instruction (`state`'s "event at"), `advance` presses Right to turn the ring to the next
-chest, and Enter opens that one. When its tries are spent, the Wheel ends and the world map runs again. Space would
-cash in the rest instead, but a Start press can also open the remaster's Pause in a scene (seen once with a pad), and
-Right does no harm if it comes before the Wheel waits.
+chest, and Enter opens that one. When its tries are spent, the Wheel ends and the world map runs again. B (Select)
+would cash in the rest instead (its menu, then "Collect N Gil?", each with No first), and Right does no harm if it
+comes before the Wheel waits.
 
 Seen on the PC (2026-11-12): `battle 1F2 --integration --units 1 --second 1` ran to `done:` on the world map with no hand presses.
 Reveal Treasures was answered before any placement, the battle commenced at the first try, and the Wheel waited at the
@@ -237,6 +237,7 @@ python -I tools/quick_test.py --restart tests/quick/araguay-entry.txt
 
 `--location N` starts the save at world location N instead of its own (a case that needs a tavern uses 2, Eagrose:
 `python -I tools/quick_test.py --restart --location 2 --stop tests/quick/dispatch-button.txt`, about 45 seconds).
+`--new-game-plus` makes the restored save a New Game+ (the GameFlowManager's byte in each slot, +0x94A3, and its summary's, +0x11E), as a New Game+ begun from a cleared save is: no ending to play first (`python -I tools/quick_test.py --restart --location 2 --new-game-plus --stop tests/quick/new-game-plus-unlocks.txt`).
 
 **Stopping the game.** `harness.py stop`, `quick_test --stop` and `--restart`, `smoke.py` and `headless_pc.py` share one
 stop (`headless_pc.end_game`). It ends any harness run still going (a quick_test, harness, smoke or headless_pc python
@@ -339,12 +340,22 @@ case can `shot` the screen between them and the scene after it (`araguay-boco-jo
 `araguay-thanks-join-screen.txt`, `mandalia-luso-join-screen.txt`, and `mandalia-luso-declined.txt`, which turns him
 down; each needs `--restart`, a save without the recruit). `expect roster ... count=0` checks a declined recruit is
 absent.
-Scenes still play
-in real time (`tests/quick/lorne-scene-shots.txt`, about 2 minutes; the scene in `roster-loads-knights.txt`, about 4),
-unless the case speeds them up: `send speed 5` turns the game's fast-forward on at ×5 (`3` ×3) wherever the game
-allows it (events and battles), whatever the Fast-forward setting, until `send speed off`
-(`Patches/FastForwardToggle.cs`, `Forced`). `tests/quick/yardrow-armory-faces.txt` plays 0x0F4's town scene that way to
-its question and the armory's first line.
+A case's waits (`wait log`, `wait unit`, `wait entry`, `wait event`, `advance`) run at the game's ×5 fast-forward
+wherever the game allows it (events, town scenes and battles), and everything else (`shot`, `film`, `key`, `wait
+seconds`, `formation`) at its own speed, so a shot taken N seconds after a line is still N seconds of the game's own
+time. A wait with `film=` keeps the game's speed. A case that sets the speed itself, with `send speed 5` (`3` ×3) and
+`send speed off` (`Patches/FastForwardToggle.cs`, `Forced`), or says `fast-forward off` (one that times the game) is left
+as it is; `quick_test --no-fast-forward` runs every case at the game's speed.
+A wait fails as soon as the game has stalled: no new log line, the same `state` (the frame counters aside) and a still
+screen for 45 s (`stall=S` on the wait, `--stall S` for the run, 0 never), instead of running out its timeout. The screen
+is a 32×18 grid of brightness grabbed every 5 s; idle sprites, water and a bobbing cursor stay under the change that
+counts (24 of 255 in a cell), while a camera, a box, text or a fade go over it. On the idle world map the screen doesn't
+count. The failure says what it saw (`stalled: nothing changed for 45 s (..., a black screen): <state>`). Batch B
+(2026-11-29) spent 22 of its 46 minutes running out waits that could no longer match, 15 of them in three 300 s waits on
+the black screen of a stuck event. A battle that goes on without what the case waits for (its enemies gone, the AI
+playing on) keeps the screen moving, so its wait still runs to its timeout.
+With `--restart-each`, each case's line says how long the restart and the case took (`CASE PASS name (restart 25 s,
+case 80 s)`), and the last line the whole run's minutes and how many of them went to restarts.
 Integer values are decimal or `0x`-prefixed. `entries` exposes each raw 40-byte battle-data record,
 including its unit-selection `flags`; `units` exposes the live job, graphic, palette and battle id (and
 `sprite_palette`, the palette its sprite is drawn in, and `palette_byte`, the unit's +4 it comes from; -1 with no

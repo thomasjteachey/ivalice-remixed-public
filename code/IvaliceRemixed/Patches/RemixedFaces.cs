@@ -49,8 +49,8 @@ namespace IvaliceRemixed.Patches;
 /// Brave Story's people (0x172B70 and 0x177004, through 0x1E4720 and 0x1E5B6C) carry the remaster's graphic numbers
 /// for its own characters, two of which the mod gives ReMixed's (Gafgarion's 0x11, Malak's 0x12, which the game folds
 /// into 0x17 and 0x1A). The two lookups are hooked to hand Brave Story the graphic the remaster means
-/// (<see cref="RemasterPeople"/>). Were the mod to add ReMixed's characters to Brave Story, this would need their own
-/// numbers.
+/// (<see cref="RemasterPeople"/>). ReMixed's own people, which the build adds to Brave Story under keys of their own
+/// (<see cref="InstallPeople"/>), keep the graphic their page gives.
 /// </remarks>
 internal static unsafe class RemixedFaces
 {
@@ -417,8 +417,23 @@ internal static unsafe class RemixedFaces
         return graphic;
     }
 
+    /// <summary>ReMixed's people the build adds to Brave Story (LoreDictionary keys, tools/build_mod.py REMIXED_PEOPLE):
+    /// their pages carry ReMixed's own graphics (Ashley's 0x34, Balthier's 0x19, Luso's 0x12), which stay theirs.</summary>
+    private static readonly HashSet<int> OwnPeople = [];
+
+    public static string InstallPeople(JsonElement data)
+    {
+        OwnPeople.Clear();
+        foreach (var key in data.EnumerateArray())
+            OwnPeople.Add(key.GetInt32());
+        return $"Brave Story's {OwnPeople.Count} people of ReMixed's with their own faces";
+    }
+
+    /// <summary>For the offline check and the hook: the graphic Brave Story shows for a person's page.</summary>
+    internal static int PersonOf(int key, int graphic) => OwnPeople.Contains(key) ? graphic : Person(graphic);
+
     [UnmanagedCallersOnly]
-    private static int PersonFace(nint context, nint keys) => Person(_personFace(context, keys));
+    private static int PersonFace(nint context, nint keys) => PersonOf(*(int*)keys, _personFace(context, keys));
 
     [UnmanagedCallersOnly]
     private static int ChronicleFace(nint context, nint keys) => Person(_chronicleFace(context, keys));

@@ -1061,6 +1061,10 @@ and 0xB4 (slots 0 and 3), once as generics (slots 4 and 5); to look at.
   0x0F6 becomes 1. The remaster's 13 chapter-1 starts (var 0x6E = 1-13) get "flag 0x2EC = 0" as their first
   instruction. The vanilla and the remaster's own events don't name flag 0x2EC; ReMixed's 0x0EC and 0x111 set it when
   the chapter is taken, and nothing clears it (after 1-A the progress is past 13, so neither set of starts fires).
+  So it marks 1-A as taken, not as running: the code mod's world map (objective line, roads, objective marker, stage
+  floors) takes 1-A as running only through its last progress, 0xE (`SIDE_CHAPTER_A_LAST_PROGRESS`; chapter 2's
+  0x075 sets 0xF), and a start of the mod's that wants the flag clear has to hold the story in 1-A's range (found
+  2026-11-28: read alone, it had chapters 2-4 say "Continue Chapter 1-A." and kept Balthier and Luso out).
 - **Into it and out:** the remaster's end of chapter 1 (0x05A: the explosion at Ziekden; it sets var 0x6E to 14 and
   hands on to 0x074, chapter 2's first scenario, a script-less one; 0x075 sets 15) hands on to the mod's 0x193
   (ReMixed's 0x0EC) when the "Play Chapter 1-A" option is on (`RemixedScenarios.Offers`, the file's last section; the

@@ -74,6 +74,11 @@ internal static unsafe class WorldRoads
     /// <summary>The flags of ReMixed's own stories (the build's: every story whose world-map steps it writes).</summary>
     internal static int[] OwnStories = [];
 
+    /// <summary>The story's last progress (var 0x6E), by the story's flag, for a story whose flag outlives it: 1-A's
+    /// 0x2EC stays set once the chapter is taken (ReMixed's 0x0EC and 0x111 set it and nothing clears it), and 1-A ends
+    /// at 0xE, chapter 2 opening at 0xF. A story not named here runs while its flag is set.</summary>
+    internal static readonly Dictionary<int, int> LastProgress = [];
+
     /// <summary>Where the story's progress (var 0x6E) says the stage is further on than the remaster's count: at least
     /// Story, with the stage from From up to (not including) To, makes it To.</summary>
     internal static (int Story, int From, int To)[] Floors = [];
@@ -90,11 +95,16 @@ internal static unsafe class WorldRoads
     private static nint* _manager;
     private static int _failed, _marked = -2;
 
-    public static string Install(Game game, JsonElement ownStories, JsonElement floors, JsonElement destinations)
+    public static string Install(Game game, JsonElement ownStories, JsonElement floors, JsonElement destinations,
+                                 JsonElement lastProgress)
     {
         _log = game.Log;
         var image = game.Image;
         OwnStories = [.. ownStories.EnumerateArray().Select(flag => flag.GetInt32())];
+        LastProgress.Clear();
+        if (lastProgress.ValueKind == JsonValueKind.Object)
+            foreach (var story in lastProgress.EnumerateObject())
+                LastProgress[int.Parse(story.Name, System.Globalization.CultureInfo.InvariantCulture)] = story.Value.GetInt32();
         Floors = [.. floors.EnumerateArray().Select(row => (row[0].GetInt32(), row[1].GetInt32(), row[2].GetInt32()))];
         Destinations.Clear();
         foreach (var story in destinations.EnumerateObject())
@@ -130,10 +140,19 @@ internal static unsafe class WorldRoads
     internal static int Destination(Func<int, int> variable, int story)
     {
         foreach (var flag in OwnStories)
-            if (variable(flag) != 0)
+            if (Runs(variable, flag, story))
                 return Destinations.TryGetValue(flag, out var steps) && steps.TryGetValue(story, out var place) ? place : -1;
         return -1;
     }
+
+    /// <summary>Whether the story of ReMixed's own that this flag marks runs at this progress: its flag set and the
+    /// progress no further than its last (<see cref="LastProgress"/>).</summary>
+    internal static bool Runs(Func<int, int> variable, int flag, int story) =>
+        variable(flag) != 0 && (!LastProgress.TryGetValue(flag, out var last) || story <= last);
+
+    /// <summary><see cref="Runs(Func{int, int}, int, int)"/> at the story's progress now.</summary>
+    internal static bool Runs(Func<int, int> variable, int flag) =>
+        Runs(variable, flag, variable(RemixedScenarios.StoryProgress));
 
     /// <summary>The world map's screen now, or 0.</summary>
     internal static nint Screen() => Map();
@@ -150,7 +169,7 @@ internal static unsafe class WorldRoads
     internal static bool OwnStory(Func<int, int> variable)
     {
         foreach (var flag in OwnStories)
-            if (variable(flag) != 0)
+            if (Runs(variable, flag))
                 return true;
         return false;
     }

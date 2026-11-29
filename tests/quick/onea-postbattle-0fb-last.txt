@@ -1,0 +1,24 @@
+# 1-A's last battle (ReMixed's 0x0FB, its battle the mod's 0x34B; story progress 0xD), whose victory returns to 0x119
+# (the mod's 0x2FE) for its victory lines and its post-battle scene. Until 2026-11-28 that post-battle run was a copy
+# under a number of its own (build_mod.py AFTER_SPLITS), as the same event run again showed its boxes without their
+# lines; the code mod loads such a run afresh now (RemixedScenarios.ReloadOnRerun), so the copy was folded back and
+# the event runs again under its own number. Its scene's lines show, and it goes on to the world map. Run with
+#   python -I tools/quick_test.py --restart tests/quick/onea-postbattle-0fb-last.txt
+name 1-A's post-battle scene after 0x34B, its event 0x119 run again
+send testmode record
+wait world depth=1 state=0 timeout=20
+setvar 0x2EC 1
+scenario 0x34B noted
+wait log "formation: screen open" press=RETURN every=2 timeout=150
+formation units=1
+wait unit player=1 present=1 turn=1 press=RETURN every=3 timeout=900
+defeat
+key DOWN wait=1.5
+key DOWN wait=1.5
+key RETURN wait=1.5
+wait seconds 3
+key RETURN wait=1.5
+wait log "event 766 runs again, loaded afresh for its text" press=RETURN every=3 timeout=600
+wait seconds 20
+shot post-battle
+advance world every=2 timeout=400

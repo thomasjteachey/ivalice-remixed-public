@@ -1,0 +1,33 @@
+# The world map after side chapter 1-A. Its flag 0x2EC stays set once 1-A is taken (ReMixed's 0x0EC and 0x111 set it,
+# nothing clears it), and until 2026-11-28 the code mod read the flag alone as "1-A runs": every world map of chapters
+# 2-4 in a game that played 1-A had 1-A's objective line ("Continue Chapter 1-A."), no road greyed, no objective
+# marker, and the stage floors off. 1-A runs only through its last progress now, 0xE (WorldRoads.LastProgress).
+# The world map looks its objective line up as it's entered (WorldMapProgressInfo's caption), not when it comes back
+# from the main menu (batch A, 2026-11-29: back from the menu the markers followed 0xE, the line didn't change), so
+# each half enters it afresh after a scene: Agrias and Ovelia's (the mod's 0x353), as balthier-after-1a.txt does; it
+# sets only its own flags (0xB1, 0x2E9, 0x2F4).
+# First the story at 0xE, 1-A's last step (Orbonne), with the flag set: the line is 1-A's (`in-1a`). Then chapter 4
+# after Eagrose (the story at 0x34, the remaster's stage left at 1710, as ReMixed's scenes there leave it), the flag
+# still set: the world map brings the stage up to 1770 (STORY_STAGE_FLOORS, off while 1-A ran) and its line is the
+# remaster's ("Rescue Alma from Mullonde Cathedral.", `after-1a`).
+#   python -I tools/quick_test.py --restart tests/quick/world-map-after-1a.txt
+name The world map after 1-A
+wait world depth=1 state=0 timeout=30
+setvar 0x6E 0xE
+setvar 0x2EC 1
+scenario 0x353
+wait seconds 20
+advance world every=3 timeout=900
+wait log "the world map's objective line is 1-A's \(the story's progress is 0xE, 1-A's flag 1\)" timeout=30
+wait seconds 4
+shot in-1a
+setvar 0x6E 0x34
+send stage 0 1710
+scenario 0x353
+wait seconds 20
+advance world every=3 timeout=900
+wait log "world roads: the remaster's stage 1710 is 1770" timeout=30
+wait log "the world map's objective line is the remaster's \(the story's progress is 0x34, 1-A's flag 1\)" timeout=30
+send stage
+wait seconds 4
+shot after-1a

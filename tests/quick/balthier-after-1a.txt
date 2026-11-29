@@ -1,0 +1,18 @@
+# Balthier's battle at Dorter in a game that played side chapter 1-A: its flag 0x2EC stays set for good once 1-A is
+# taken, and until 2026-11-28 the port's start for the battle also wanted it clear, so it never came. The party at
+# Dorter with 1-A's flag and his rumor's 0xB7 set; a scene played there (the Hokuten deserters' 0x09B, the mod's
+# 0x353) leaves the party on the world map with the start true, and the world map starts his battle (the mod's 0x369)
+# by itself. Run with --restart --location 9 (Dorter).
+#   python -I tools/quick_test.py --restart --location 9 tests/quick/balthier-after-1a.txt
+name Balthier's battle after 1-A
+wait world depth=1 state=0 timeout=20
+setvar 0x6E 0x2C
+setvar 0x2EC 1
+setvar 0xB7 1
+scenario 0x353
+wait seconds 20
+shot meeting
+wait log "scenario 0x369 takes ReMixed's battle conditions" press=RETURN every=3 timeout=900
+wait log "formation: screen open" press=RETURN every=2 timeout=120
+shot balthier-formation
+expect var 0xB8 0
