@@ -5236,6 +5236,9 @@ MIDSCENE_JOIN_SCREENS = {0x008: 1, 0x040: 2, 0x06E: 3, 0x07B: 1, 0x099: 1,
 # only 1-8 and drew the man in armour (a tester's frame, 2026-11-29). It becomes set 1's portrait 6. (Until then the
 # build sent his portrait 6 lines to 8, after a misreading of 6 as Orlandeau's.) The build ships the four redrawn
 # portraits' textures (EVENT_FACE_ART).
+# The set's load goes in front of the MESSAGE's PATCH_NEXTs: from 0.9.48 to 0.9.52 it went between them and the
+# MESSAGE, so the rescue's two lines of Agrias's (0x112 block 4, both with their numbers written in as it runs) kept
+# their PSX templates and flashed across the screen as caption text (a tester, bug 29).
 # event -> (speaker battle id, old portrait, new portrait, set to load before the message, exact message count).
 SCENE_PORTRAIT_FIXES = {0x112: (0x22, 0, 7, 0, 5), 0x0F9: (0x0B, 9, 6, 1, 1)}
 
@@ -5247,6 +5250,7 @@ def fix_scene_portraits(code: bytes, lengths: bytes, event: int) -> bytes:
     actor, before, after, face_set, expected = SCENE_PORTRAIT_FIXES[event]
     out = bytearray()
     at = count = 0
+    patches = None  # where the run of PATCH_NEXTs in front of the next instruction starts in out
     while at < len(code):
         end = at + 1 + lengths[code[at]]
         instruction = bytearray(code[at:end])
@@ -5254,9 +5258,13 @@ def fix_scene_portraits(code: bytes, lengths: bytes, event: int) -> bytes:
         # write_scenario_texts later expands the number to 32 bits, moving them to 7/9 in the shipped event.
         if instruction[0] == 0x10 and instruction[5] == actor and instruction[7] == before:
             if face_set is not None:
-                out.extend((0x50, face_set))
+                # The face set's load goes in front of the MESSAGE's PATCH_NEXTs, which patch the instruction after
+                # them: between the two it took the message number, and the MESSAGE kept its template (bug 29).
+                where = len(out) if patches is None else patches
+                out[where:where] = bytes((0x50, face_set))
             instruction[7] = after
             count += 1
+        patches = (len(out) if patches is None else patches) if instruction[0] == 0xE6 else None
         out.extend(instruction)
         at = end
     if count != expected:
@@ -7581,6 +7589,7 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
         pages_shown += paged
         speech_boxes_switched += switched
         ps1 = fix_scene_portraits(ps1, lengths, theirs)
+        patch_next_targets(ps1, lengths, theirs)  # again, past the passes that add instructions (bug 29)
         if record[2] in set(NEW_LOOKS) | set(REMIXED_MAPS) | set(REMIXED_MAP_EDITS):
             ps1, dropped = without_map_objects(ps1, lengths)
             objects_dropped += dropped
@@ -10300,7 +10309,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.52"
+RELEASE_VERSION = "0.9.53"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:

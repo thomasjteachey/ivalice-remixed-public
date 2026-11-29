@@ -197,5 +197,24 @@ class BoxBranchesTests(unittest.TestCase):
         self.assertEqual({1: "Bryn"}, boxes.state)
 
 
+class ScenePortraitTests(unittest.TestCase):
+    def test_the_face_sets_load_goes_in_front_of_the_patch_next(self) -> None:
+        # Bug 29: 0x112's Agrias lines have their numbers written in (PATCH_NEXT 42 71); the set's load (0x50 0) went
+        # between the two, took the number, and the MESSAGE kept its template.
+        lengths = bytearray(256)
+        lengths[0x10], lengths[0xE6], lengths[0x50] = 14, 2, 1
+        message = bytes([0x10, 0x10, 0x11, 0x02, 0x00, 0x22, 0x00, 0x00]) + bytes(7)
+        code = bytes.fromhex("e6 42 71") + message
+        saved = dict(build_mod.SCENE_PORTRAIT_FIXES)
+        try:
+            build_mod.SCENE_PORTRAIT_FIXES[0x112] = (0x22, 0, 7, 0, 1)
+            out = build_mod.fix_scene_portraits(code, bytes(lengths), 0x112)
+        finally:
+            build_mod.SCENE_PORTRAIT_FIXES.clear()
+            build_mod.SCENE_PORTRAIT_FIXES.update(saved)
+        self.assertEqual(bytes.fromhex("50 00 e6 42 71"), out[:5])
+        self.assertEqual(7, out[5 + 7])
+
+
 if __name__ == "__main__":
     unittest.main()

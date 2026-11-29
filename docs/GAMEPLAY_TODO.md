@@ -1229,6 +1229,15 @@ the Lionel scene's event art and Two Shots have sessions of their own):
 - [x] Brave Story's pages for Gafgarion and Malak showed the faces of ReMixed's characters that share their numbers
   (ReMixed's character on Gafgarion's second sprite set, and Luso). Brave Story lists only the remaster's people, so it
   now gets their own faces back. Checked offline; not seen in the game yet. *small*
+- [x] Agrias's two lines in her rescue's Raise route ("You were cast down from the crag...", "Pray, remain still...")
+  flashed across the screen as caption text (a tester on 0.9.48-0.9.50, bug 29). 0.9.48 gave those lines her face by
+  loading a face set (0x50 0) in front of each MESSAGE, which put it between the MESSAGE and the PATCH_NEXT that writes
+  its line number in: the number went into the load, and the MESSAGE kept its template (the PSX wording the tester's
+  frame has). The load goes in front of the PATCH_NEXTs now, and the build checks PATCH_NEXT targets again after its
+  late passes. Agrias is off the field in her own rescue (the battle data keeps her as an off-field unit), so a speech
+  box naming 1-A's Agrias with no formation Agrias on the field now names that off-field unit, as an absent Bryn's or
+  Lorne's does. Seen in the laptop's game (`tests/quick/rescue-agrias-lines.txt`, the block run at once): both lines in
+  boxes with her face. *small*
 - [x] Bryn's in-battle line with no face, and Agrias's choice at the river camp never coming up by itself (testers,
   2026-11-18): as 1-A's battles begin ReMixed's 0x191 gives the party's Bryn or Valmafra battle id 0x9A, Lorne or
   Elias 0x9B, by name, and its lines and conditions name them so (Agrias's choice waits on 0x9A and 0x22). The port

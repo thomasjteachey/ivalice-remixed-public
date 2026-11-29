@@ -940,7 +940,20 @@ internal static unsafe class RemixedScenarios
                 if (now != id && _lookupsAliased++ < 8)
                     _log.Info($"remixed scenarios: event unit 0x{id:X} looked up as 0x{now:X} (UnitAliases)");
                 if (RemixedEvents.LastOp is DisplayMessage or ChangeDialog)
-                    NoteStandIn(now == id ? SpeakerStandIn(_battleUnits, (int)id) : -1, (int)id);
+                {
+                    var standIn = now == id ? SpeakerStandIn(_battleUnits, (int)id) : -1;
+                    NoteStandIn(standIn, (int)id);
+                    // 1-A's Agrias (0x22) with no formation Agrias on the field: the box names her off-field unit,
+                    // as an absent Bryn's or Lorne's names theirs (a sprite set the game's lookup takes for the
+                    // formation's unit of it found no one, and the remaster flashed the line across the screen).
+                    if (standIn >= 0 && UnitAliases.ContainsKey((int)id))
+                    {
+                        now = _battleUnits[standIn * Battle.UnitSize + 0x191];
+                        if (_lookupsAliased++ < 8)
+                            _log.Info($"remixed scenarios: speech box unit 0x{id:X} is off the field: its off-field "
+                                      + $"unit 0x{now:X} (battle unit {standIn})");
+                    }
+                }
                 id = now;
             }
         }
@@ -1728,6 +1741,8 @@ internal static unsafe class RemixedScenarios
     /// doppelganger, an enemy on the field with the same name.</summary>
     internal static int SpeakerStandIn(byte* units, int id)
     {
+        if (UnitAliases.TryGetValue(id, out var sprites))
+            return OffFieldUnit(units, sprites);
         if (!NameAliases.TryGetValue(id, out var names))
             return -1;
         for (var k = 0; k < Battle.UnitCount; k++)
@@ -1735,6 +1750,23 @@ internal static unsafe class RemixedScenarios
             var unit = units + k * Battle.UnitSize;
             if (unit[0] != 0 && unit[1] == 0xFF && unit[0x191] is not (>= FirstPartyId and <= LastPartyId)
                 && Array.IndexOf(names, *(ushort*)(unit + 0x1FC)) >= 0)
+                return k;
+        }
+        return -1;
+    }
+
+    /// <summary>The battle data's off-field unit of a sprite set (its index), or −1. Side chapter 1-A's Agrias, named
+    /// 0x22 (<see cref="UnitAliases"/>), is off the field in her own rescue (0x196, the mod's 0x112 block 4 when Hirame
+    /// is raised: "You were cast down from the crag..."), where the battle data keeps her as sprite set 0x1E, battle id
+    /// 0x90 (seen on the laptop, 2026-11-29). ReMixed's PS1 shows those lines in boxes with her face; the remaster's
+    /// lookup of the sprite set found no formation unit, and her two lines flashed across the screen as caption text
+    /// (a tester on 0.9.48-0.9.50, bug 29).</summary>
+    internal static int OffFieldUnit(byte* units, int sprites)
+    {
+        for (var k = 0; k < Battle.UnitCount; k++)
+        {
+            var unit = units + k * Battle.UnitSize;
+            if (unit[0] == sprites && unit[1] == 0xFF && unit[0x191] >= 0x80)
                 return k;
         }
         return -1;
