@@ -2099,29 +2099,123 @@ def script_twins(code: bytes, lengths: bytes) -> dict[int, int]:
     return twins
 
 
+class BoxBranches:
+    """Which MESSAGE opened each box, followed through ReMixed's IF (0x01), ELSEIF (0x02), ELSE (0x03) and ENDIF (0x04)
+    rather than in the code's order: each branch starts from the boxes as they were at its IF, and past the ENDIF the
+    boxes are as the last branch that reaches it left them (the IF's own, passed over, before them where there's no
+    ELSE). A branch that ends in a GOTO (0x0D) or END (0xDB) doesn't reach it. A LABEL (0x0E) gets the boxes the GOTOs
+    to it before it left (and the code before it, if that reaches it) where they agree; else (a loop's way back, the
+    tavern's menus) the boxes the code before it left, as in code order. In code order, Bryn and Lorne's scene
+    (1-A's 0x0ED) had Lorne's box 1 from its turned-away ending (his "A heart of stone...", then GOTO) open at Bryn's
+    "We are players in a company of minstrels...", a swap into her box 1 on every path that runs it: the port opened the
+    box again with his MESSAGE, and her two pages showed beside his face under "Dancer" (a tester on 0.9.51, bug 21)."""
+
+    def __init__(self, state, copy):
+        self.state, self.copy, self.dead = state, copy, False
+        self.stack: list[tuple[object, list[object], bool]] = []  # (the IF's boxes, live branch ends, an ELSE seen)
+        self.jumps: dict[int, list[object]] = {}  # each LABEL: the boxes at the GOTOs to it so far
+
+    def step(self, op: int, label: int = 0) -> None:
+        if op == 0x01:
+            self.stack.append((self.copy(self.state), [], False))
+        elif op in (0x02, 0x03) and self.stack:
+            start, ends, other = self.stack[-1]
+            if not self.dead:
+                ends.append(self.state)
+            self.stack[-1] = (start, ends, other or op == 0x03)
+            self.state, self.dead = self.copy(start), False
+        elif op == 0x04 and self.stack:
+            start, ends, other = self.stack.pop()
+            ends = ([] if other else [start]) + ends + ([] if self.dead else [self.state])
+            if ends:
+                self.state, self.dead = ends[-1], False
+        elif op == 0x0D:  # GOTO
+            if not self.dead:
+                self.jumps.setdefault(label, []).append(self.copy(self.state))
+            self.dead = True
+        elif op == 0xDB:  # END
+            self.dead = True
+        elif op == 0x0E:  # LABEL: a GOTO's way in
+            ways = self.jumps.pop(label, []) + ([] if self.dead else [self.state])
+            if ways and all(way == ways[0] for way in ways):
+                self.state = ways[-1]
+            self.dead = False
+
+
 def ramza_box_slips(code: bytes, lengths: bytes, speakers: list[str]) -> list[str]:
     """Each ChangeDialog (0x51) of ReMixed's event code (the PS1 layout, SCRIPT_VERSION and EVENT_CODE_PATCHES applied)
     that puts a line of Ramza's into a box another named speaker's MESSAGE opened, or another's line into Ramza's, as
     words for an error. speakers: each message's speaker by number ('' for none), nameless PSP lines named from their
     PSX twins. The box keeps its opener's unit, so the line shows beside the other's portrait (a tester, 0.9.46:
     Balthier's talk, 0x099, three of Ramza's lines in Balthier's box, as ReMixed's code has them). Other speakers aren't
-    judged: one character can go by two names across the scripts (Zalbaag and Zalbag, a priest who is Simon)."""
-    shown: list[tuple[int, int | None]] = []
-    message_numbers(code, lengths, shown)
-    boxes: dict[int, str] = {}
+    judged by name: one character can go by two names across the scripts (Zalbaag and Zalbag, a priest who is Simon);
+    speaker_box_slips judges them by unit."""
     out = []
 
     def speaker(n: int | None) -> str:
         return speakers[n - 1] if n and 0 < n <= len(speakers) else ""
 
+    for n, opener, opened in box_swaps(code, lengths):
+        who, owner = speaker(n), speaker(opened)
+        line = f"message {n} ({who}) into box {code[opener + 2] & 0x0F}, {owner}'s"
+        if who and owner and who != owner and "Ramza" in (who, owner) and line not in out:
+            out.append(line)
+    return out
+
+
+def box_swaps(code: bytes, lengths: bytes) -> list[tuple[int | None, int, int | None]]:
+    """Each ChangeDialog (0x51) of ReMixed's event code (the PS1 layout) that the run reaches (message_numbers) and puts
+    a line in an open box: (the message it shows, the offset of the MESSAGE that opened the box, that one's message),
+    the box's opener followed through the code's branches (BoxBranches)."""
+    shown: list[tuple[int, int | None]] = []
+    message_numbers(code, lengths, shown)
+    numbers = dict(shown)
+    branches = BoxBranches({}, dict)
+    out, at = [], 0
+    while at < len(code):
+        op = code[at]
+        if op == 0x10 and at in numbers:
+            branches.state[code[at + 2] & 0x0F] = at
+        elif op == 0x51 and at in numbers:
+            if u16(code, at + 2) == CLOSE_BOX:
+                branches.state.pop(code[at + 1], None)
+            elif code[at + 1] in branches.state:
+                opener = branches.state[code[at + 1]]
+                out.append((numbers[at], opener, numbers[opener]))
+        branches.step(op, code[at + 1] if lengths[op] else 0)
+        at += 1 + lengths[op]
+    return out
+
+
+def speaker_box_slips(code: bytes, lengths: bytes, speakers: list[str], twins: dict[int, int]) -> list[str]:
+    """Each ChangeDialog (0x51) of ReMixed's event code (as ramza_box_slips takes it) that puts a named line into a box
+    another named speaker's MESSAGE opened, by a unit none of the line's speaker's own MESSAGEs use, as words for an
+    error. The box keeps its opener's unit, so the line shows beside the other's portrait. Judged by units, so one
+    character under two names (the Dancer, then Bryn) isn't, nor a name and its PSX twin's (twins: script_twins; the
+    Highwayman, ReMixed's Thief, in 0x006); a speaker with no MESSAGE of their own isn't judged."""
+    shown: list[tuple[int, int | None]] = []
+    message_numbers(code, lengths, shown)
+    names: dict[str, str] = {}  # each name -> the first of the names it's one character with
+
+    def speaker(n: int | None) -> str:
+        name = speakers[n - 1] if n and 0 < n <= len(speakers) else ""
+        while names.get(name, name) != name:
+            name = names[name]
+        return name
+
+    for mine, theirs in twins.items():
+        if speaker(mine) and speaker(theirs) and speaker(mine) != speaker(theirs):
+            names[speaker(theirs)] = speaker(mine)
+    units: dict[str, set[int]] = {}
     for at, n in shown:
-        if code[at] == 0x10:
-            boxes[code[at + 2] & 0x0F] = speaker(n)
-        elif code[at] == 0x51 and u16(code, at + 2) != CLOSE_BOX:
-            who, owner = speaker(n), boxes.get(code[at + 1], "")
-            line = f"message {n} ({who}) into box {code[at + 1]}, {owner}'s"
-            if who and owner and who != owner and "Ramza" in (who, owner) and line not in out:
-                out.append(line)
+        if code[at] == 0x10 and speaker(n):
+            units.setdefault(speaker(n), set()).add(code[at + 5])
+    out = []
+    for n, opener, opened in box_swaps(code, lengths):
+        who, owner, unit = speaker(n), speaker(opened), code[opener + 5]
+        line = f"message {n} ({who}) into unit 0x{unit:X}'s box, {owner}'s"
+        if who and owner and who != owner and units.get(who) and unit not in units[who] and line not in out:
+            out.append(line)
     return out
 
 
@@ -2180,12 +2274,15 @@ def fitted_boxes(code: bytes, lengths: bytes, sizes: dict[int, int],
     works them out for the PSP script (SCRIPT_VERSION); where it can't, its valid template still reopens the box.
     ``close_at_end`` is false for a split battle copy: that entry jumps over every dialogue opener to the shared END,
     so emitting closes there creates an empty feather-cursor box instead of closing one. leads (menu_leads): a menu's
-    lead, shown in its box before the menu opens it (counted with the later pages)."""
+    lead, shown in its box before the menu opens it (counted with the later pages). The boxes (their openers, which
+    holds a list of answers, the active speech box) are followed through the code's branches (BoxBranches)."""
     out, at, openers, pending, reopened, paged, switched = bytearray(), 0, {}, [], 0, 0, 0
     leads = leads or {}
     menu_open: dict[int, bool] = {}  # each box: whether a list of answers holds it
     active_speech: int | None = None
     numbers = message_numbers(code, lengths)
+    branches = BoxBranches(None, lambda boxes: (dict(boxes[0]), dict(boxes[1]), boxes[2]))
+    opened = False  # any box, on any path: each END closes them all
 
     def close(kind: int) -> bytes:
         return bytes([0x51, kind]) + CLOSE_BOX.to_bytes(2, "little") + bytes(2)
@@ -2216,13 +2313,17 @@ def fitted_boxes(code: bytes, lengths: bytes, sizes: dict[int, int],
         start, op = at, code[at]
         ins = bytes(code[at:at + 1 + lengths[op]])
         at += len(ins)
+        if op in (0x01, 0x02, 0x03, 0x04, 0x0D, 0x0E, 0xDB):
+            branches.state = (openers, menu_open, active_speech)
+            branches.step(op, ins[1] if len(ins) > 1 else 0)
+            openers, menu_open, active_speech = branches.state
         if op == 0xDB:  # END: no message window may survive an event's terminal cleanup
             out += b"".join(pending)
             pending = []
             # MESSAGE styles are restyled later (for example, box 2's menu becomes style 0x96), but ChangeDialog's
             # close operand remains the event window number. The remaster has the two speech windows and narration
             # window 3; close all three so conditional branches cannot leave one behind.
-            if close_at_end and openers:
+            if close_at_end and opened:
                 for kind in (1, 2, 3):
                     out += close(kind)
             active_speech = None
@@ -2244,6 +2345,7 @@ def fitted_boxes(code: bytes, lengths: bytes, sizes: dict[int, int],
                 paged += 1
             out += b"".join(pending) + ins
             pending = []
+            opened = True
             openers[kind] = (ins, None if message is None else sizes.get(message, 0))
             menu_open[kind] = message in menus
             if kind in SPEECH_BOXES:
@@ -3015,6 +3117,12 @@ SIDE_CHAPTER_A_BACK = (bytes.fromhex("b0 01 00 00 01 0d 20 04 04"), bytes.fromhe
 # the offer. As the check begins (in the replay test's ELSE: SET_VAR var 0, flag 0x1FC; IF; ELSE) a routine of the
 # mod's (0xCB, SideChapterRoster.MakeRoom) moves those two units to free party slots past 20.
 SIDE_CHAPTER_A_ROOM = (bytes.fromhex("af 00 00 fc 01 01 03"), bytes.fromhex("cf cb 00 00 00"))
+# In a New Game+ the roster's Agrias leads 1-A at her own level, and the knights Alicia and Lavian came at theirs (a
+# new pair at 1-A's level, or the party's own, Lv 8 from the last game). Once the start has made its party join and
+# taken the away mark off its four (op43 1, then the four POKEs), a routine of the mod's (0xCC,
+# SideChapterRoster.RaiseKnights) raises a knight under Agrias's level to it, never down (a tester's idea, which the user
+# took, 2026-11-29). It goes after SET flag 0x92, 1, the step after those POKEs; it does nothing in a first game.
+SIDE_CHAPTER_A_KNIGHTS = (bytes.fromhex("ae 92 00 01 00"), bytes.fromhex("cf cc 00 00 00"))
 EVENT_CODE_PATCHES: dict[int, list[tuple[bytes, bytes]]] = {
     # The Shrine Knights' last round: its reinforcement scene brings 0x85-0x87 in, the camera on each in turn (0x1F, the
     # unit and the one to face), and the third names 0x8B, a unit the round hasn't (its first two: 0x85 on 0x85, 0x86 on
@@ -3437,7 +3545,7 @@ EVENT_CODE_INSERTS: dict[int, list[tuple[bytes, bytes]]] = {
     0xEC: [SIDE_CHAPTER_A_ROOM,
            (bytes([0x0E, 0x04]), bytes([0x77, 0x3E, 0x02, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0x80, 0x00,
                                         0xF1, 0x80, 0x00])),
-           SIDE_CHAPTER_A_ASIDE],
+           SIDE_CHAPTER_A_ASIDE, SIDE_CHAPTER_A_KNIGHTS],
     0x11A: [SIDE_CHAPTER_A_BACK],
     # The Algus campaign's way out (0x102, Algus giving up: on to the remaster's end of chapter 1, REMASTER_HAND_OFFS)
     # clears its flag: the remaster's world starts wait for flag 0xAF to be 0 (write_world_starts).
@@ -7286,7 +7394,9 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
                 ins = raw_code[k:k + 1 + lengths[raw_code[k]]]
                 fixed += next((now for was, now in fixes if ins == was), ins)
                 k += len(ins)
-            slips = ramza_box_slips(bytes(fixed), lengths, [speaker for speaker, _ in lines[:len(messages)]])
+            speakers = [speaker for speaker, _ in lines[:len(messages)]]
+            slips = (ramza_box_slips(bytes(fixed), lengths, speakers)
+                     + speaker_box_slips(bytes(fixed), lengths, speakers, script_twins(raw_code, lengths)))
             if slips:
                 sys.exit(f"ReMixed's event 0x{theirs:X} shows a line in another speaker's box: {'; '.join(slips)} "
                          "(EVENT_CODE_PATCHES: a ChangeDialog to the speaker's own box)")
@@ -10190,7 +10300,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.51"
+RELEASE_VERSION = "0.9.52"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:

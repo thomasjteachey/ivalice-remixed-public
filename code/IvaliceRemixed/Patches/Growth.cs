@@ -21,7 +21,15 @@ internal static unsafe class Growth
     private static byte* _jobGrowths; // job records (0x31 bytes) from their growth bytes (.data 0x785E3E)
     private static int _failed;
 
-    private const int TwoJobs = 0x1E5, JobRecord = 0x31, UnitGrowths = 0x8A; // 5 × (growth, multiplier), PS1 +0x81
+    internal const int TwoJobs = 0x1E5, JobRecord = 0x31, UnitGrowths = 0x8A; // 5 × (growth, multiplier), PS1 +0x81
+    /// <summary>The unit build's copy of its job's growth bytes: movzx eax, cl; mov edx, 10; imul r8, rax, 0x31; lea rax,
+    /// [the job records' growths]; ...; lea rcx, [rbx+0x8A]; call; then the step that reads them.</summary>
+    private const string GrowthCopyPattern =
+        "0F B6 C1 BA 0A 00 00 00 4C 6B C0 31 48 8D 05 ?? ?? ?? ?? 44 8B CA 4C 03 C0 48 8D 8B 8A 00 00 00 " +
+        "E8 ?? ?? ?? ?? 48 8B D5 48 8B CB E8 ?? ?? ?? ??";
+
+    /// <summary>The job records' growth bytes (job × <see cref="JobRecord"/>: 5 × growth, multiplier), from the unit build.</summary>
+    internal static byte* FindJobGrowths(GameImage image) => (byte*)GameImage.Rip(image.FindUnique(GrowthCopyPattern) + 12, 3, 7);
 
     /// <summary>Hooks what <paramref name="ids"/> asks for and takes those ids out of it. Returns what it enabled.</summary>
     public static List<string> Install(Game game, HashSet<int> ids)
@@ -31,9 +39,7 @@ internal static unsafe class Growth
         _game = game;
         var image = game.Image;
         // Building a unit: the job's 10 growth bytes into the unit (+0x8A), then the step that reads them.
-        var copy = image.FindUnique(
-            "0F B6 C1 BA 0A 00 00 00 4C 6B C0 31 48 8D 05 ?? ?? ?? ?? 44 8B CA 4C 03 C0 48 8D 8B 8A 00 00 00 " +
-            "E8 ?? ?? ?? ?? 48 8B D5 48 8B CB E8 ?? ?? ?? ??");
+        var copy = image.FindUnique(GrowthCopyPattern);
         var calls = GameImage.Calls(copy, "0F B6 C1 BA 0A 00 00 00 4C 6B C0 31 48 8D 05 ?? ?? ?? ?? 44 8B CA 4C 03 C0 " +
                                     "48 8D 8B 8A 00 00 00 E8 ?? ?? ?? ?? 48 8B D5 48 8B CB E8 ?? ?? ?? ??", "the unit build's growth copy");
         _jobGrowths = (byte*)GameImage.Rip(copy + 12, 3, 7);
@@ -92,17 +98,20 @@ internal static unsafe class Growth
     /// </summary>
     internal const int DarkKnight = 0xA0, DarkKnightSkillset = 0xE0;
 
-    internal static int SecondJob(byte* unit)
+    internal static int SecondJob(byte* unit) => SecondJob(unit[0], unit[0x13], HasTwoJobs(unit));
+
+    /// <summary><see cref="SecondJob(byte*)"/> from its parts: the sprite set, the secondary skillset, and whether the
+    /// unit grows by two jobs (0x1E5 or the setting). A roster record has them at +0, +7 and its support +0x0A.</summary>
+    internal static int SecondJob(byte sprites, byte secondary, bool twoJobs)
     {
-        var secondary = unit[0x13];
-        if (secondary == 0 || !HasTwoJobs(unit) || unit[0] == 0x82)
+        if (secondary == 0 || !twoJobs || sprites == 0x82)
             return -1;
         if ((uint)(secondary - 5) < 19)
             return secondary + 0x45;
         return secondary switch
         {
             DarkKnightSkillset => DarkKnight,
-            _ => unit[0] < 128 ? unit[0] : -1,
+            _ => sprites < 128 ? sprites : -1,
         };
     }
 

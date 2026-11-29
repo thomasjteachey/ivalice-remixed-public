@@ -5491,12 +5491,52 @@ internal static unsafe class SelfTest
         ok &= during == (-1, 0) && early == (-1, 0) && whitneyFix == (12, 12) && whitneyAgain == (-1, 0)
               && roster[0] == 0x02 && roster[1] == 0 && roster[OldGuests.RosterErrand] == 0 && roster[12 * size + 1] == 0xFF
               && inventory[0x24] == 1;
+        // New Game+: Agrias (Lv 30) leads; a Lv 28 Alicia rises to 30 as the game's level-up grows her, a Lv 45 Lavian
+        // keeps her level, an Alicia set aside (away) is left alone.
+        for (var k = 0; k < UnitTables.RosterSlots; k++)
+            roster[k * size + 1] = 0xFF;
+        const byte knight = 0x4C;
+        var growths = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(0x100 * Growth.JobRecord);
+        growths[knight * Growth.JobRecord] = 12; // HP's growth; the others 0, taken as 1
+        void Raw(byte* r, int stat, int value)
+        {
+            var at = r + SideChapterRoster.RosterRaw + 3 * stat;
+            (at[0], at[1], at[2]) = ((byte)value, (byte)(value >> 8), (byte)(value >> 16));
+        }
+        int RawOf(byte* r, int stat)
+        {
+            var at = r + SideChapterRoster.RosterRaw + 3 * stat;
+            return at[0] | at[1] << 8 | at[2] << 16;
+        }
+        Record(0, OldGuests.Agrias, OldGuests.Agrias, 0)[OldGuests.RosterLevel] = 30;
+        var alicia = Record(3, 0x81, OldGuests.Alicia, 0);
+        alicia[OldGuests.RosterLevel] = 28;
+        alicia[OldGuests.RosterJob] = knight;
+        alicia[SideChapterRoster.RosterExp] = 77;
+        Raw(alicia, 0, 400000);
+        Raw(alicia, 1, 100);
+        var lavian = Record(4, 0x81, OldGuests.Lavian, 0);
+        lavian[OldGuests.RosterLevel] = 45;
+        lavian[OldGuests.RosterJob] = knight;
+        Raw(lavian, 0, 900000);
+        var awayAlicia = Record(25, 0x81, OldGuests.Alicia, SideChapterRoster.Away);
+        awayAlicia[OldGuests.RosterLevel] = 5;
+        awayAlicia[OldGuests.RosterJob] = knight;
+        var knights = SideChapterRoster.RaiseKnights(roster, growths);
+        var knightsAgain = SideChapterRoster.RaiseKnights(roster, growths);
+        ok &= knights.Count == 1 && knights[0] == (3, 28, 30) && knightsAgain.Count == 0
+              && alicia[OldGuests.RosterLevel] == 30 && alicia[SideChapterRoster.RosterExp] == 0
+              && RawOf(alicia, 0) == 420000 && RawOf(alicia, 1) == 106
+              && lavian[OldGuests.RosterLevel] == 45 && RawOf(lavian, 0) == 900000
+              && awayAlicia[OldGuests.RosterLevel] == 5;
+        System.Runtime.InteropServices.NativeMemory.Free(growths);
         System.Runtime.InteropServices.NativeMemory.Free(inventory);
         System.Runtime.InteropServices.NativeMemory.Free(roster);
         log.Info($"self-test: 1-A's start with a New Game+ party marks {marked} unit(s) past the PS1's 20 away and moves "
                  + $"Agrias from slot {from} into slot 0, its end brings {back} back; a first game's moves nobody; a full "
                  + $"party's 18 and 19 make room ({string.Join(", ", room.Select(m => $"{m.From} to {m.To}"))}); an earlier build's "
-                 + $"Whitney as Ramza after 1-A: dismissed from {whitneyFix.Whitney}, Ramza back from {whitneyFix.Ramza}"
+                 + $"Whitney as Ramza after 1-A: dismissed from {whitneyFix.Whitney}, Ramza back from {whitneyFix.Ramza}; "
+                 + $"New Game+ knights raised to Agrias's level: {string.Join(", ", knights.Select(r => $"slot {r.Slot} {r.From} to {r.To}"))}"
                  + (ok ? "" : ": WRONG"));
         return ok ? 0 : 1;
     }

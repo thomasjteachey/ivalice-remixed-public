@@ -25,7 +25,8 @@ namespace IvaliceRemixed.Patches;
 internal static unsafe class SideChapterRoster
 {
     /// <summary>The routines' numbers (NATIVE_CALL; no PS1 address is that small, as <see cref="RemixedEvents.MirrorCopy"/>).</summary>
-    internal const uint AsideRoutine = 0x000000C9, BackRoutine = 0x000000CA, RoomRoutine = 0x000000CB;
+    internal const uint AsideRoutine = 0x000000C9, BackRoutine = 0x000000CA, RoomRoutine = 0x000000CB,
+                        KnightsRoutine = 0x000000CC;
     /// <summary>The PS1's last two roster slots (its guests' 18 and 19), which 1-A's start wants empty: Ramza goes aside
     /// into 19 (and its end put Agrias in 18, where the port has the guest slot instead).</summary>
     internal const int AsideSlot = 19, AgriasSlot = 18;
@@ -123,9 +124,96 @@ internal static unsafe class SideChapterRoster
         return moved;
     }
 
-    /// <summary>Gives the routines to the Event Instruction Upgrade.</summary>
-    internal static void AddRoutines(Func<int, int> variable, Action<uint, Action> add, byte* roster, Action<string> note)
+    /// <summary>A roster record's raw stats (5 × 3 bytes: HP, MP, Speed, PA, MA; the PS1's +0x19), EXP, secondary
+    /// skillset and support (docs/REMASTER.md "A roster unit's fields").</summary>
+    internal const int RosterRaw = 0x20, RosterExp = 0x1C, RosterSecondary = 7, RosterSupport = 0x0A;
+
+    /// <summary>
+    /// New Game+ only (a tester's idea, which the user took, 2026-11-29: "Maybe in New Game + their levels scale with
+    /// Agrias?"): after 1-A's start has made its party join, the knights Alicia and Lavian who are 1-A's (not away) are
+    /// raised to the level of the roster's Agrias, who leads the chapter at her own level (<see cref="Aside"/>), each
+    /// level grown as the game's level-up grows it (0x278C1C: every raw stat + raw / (the job's growth + the level
+    /// before), a growth of 0 taken as 1; the two-job growth of 0x1E5 too, as <see cref="Growth"/> has it), EXP to 0.
+    /// A knight already at Agrias's level or higher keeps hers: nobody's level goes down (the tester's worry: "people
+    /// who actually USE Lavian and Alicia"). Returns each knight raised: slot, from, to.
+    /// </summary>
+    internal static List<(int Slot, int From, int To)> RaiseKnights(byte* roster, byte* jobGrowths)
     {
+        var raised = new List<(int, int, int)>();
+        if (roster == null || jobGrowths == null)
+            return raised;
+        var agrias = AgriasLevel(roster);
+        if (agrias <= 0)
+            return raised;
+        for (var slot = 0; slot < UnitTables.RosterSlots; slot++)
+        {
+            var record = roster + slot * UnitTables.RosterSize;
+            if (record[1] == 0xFF || (record[OldGuests.RosterErrand] & Away) != 0
+                || *(int*)(record + OldGuests.RosterName) is not (OldGuests.Alicia or OldGuests.Lavian))
+                continue;
+            int from = record[OldGuests.RosterLevel];
+            if (from >= agrias || from == 0)
+                continue;
+            var growths = Growths(record, jobGrowths);
+            for (var level = from; level < agrias; level++)
+                for (var k = 0; k < 5; k++)
+                {
+                    var raw = record + RosterRaw + 3 * k;
+                    var value = (uint)(raw[0] | raw[1] << 8 | raw[2] << 16);
+                    value = Math.Min(value + value / (uint)(Math.Max(growths[k], (byte)1) + level), 0xFFFFFFu);
+                    (raw[0], raw[1], raw[2]) = ((byte)value, (byte)(value >> 8), (byte)(value >> 16));
+                }
+            record[OldGuests.RosterLevel] = (byte)agrias;
+            record[RosterExp] = 0;
+            raised.Add((slot, from, agrias));
+        }
+        return raised;
+    }
+
+    /// <summary>The level of the roster's Agrias who leads 1-A: Ramza's slot 0 once <see cref="Aside"/> has moved her
+    /// there, else the first not away (1-A's own, joined). 0 for none.</summary>
+    internal static int AgriasLevel(byte* roster)
+    {
+        if (roster[1] != 0xFF && IsAgrias(roster))
+            return roster[OldGuests.RosterLevel];
+        for (var slot = 1; slot < UnitTables.RosterSlots; slot++)
+        {
+            var record = roster + slot * UnitTables.RosterSize;
+            if (record[1] != 0xFF && IsAgrias(record) && (record[OldGuests.RosterErrand] & Away) == 0)
+                return record[OldGuests.RosterLevel];
+        }
+        return 0;
+    }
+
+    /// <summary>The five growth constants a roster record levels up by: its job's (+2), each the lower of its job's and
+    /// its secondary's job's when it grows by two jobs (<see cref="Growth.Combine"/>).</summary>
+    private static byte[] Growths(byte* record, byte* jobGrowths)
+    {
+        var own = jobGrowths + record[OldGuests.RosterJob] * Growth.JobRecord;
+        var twoJobs = Options.Current.JobStats == Options.JobStatRule.JobAndSecondary
+                      || *(ushort*)(record + RosterSupport) == Growth.TwoJobs;
+        var second = Growth.SecondJob(record[0], record[RosterSecondary], twoJobs);
+        var other = second >= 0 ? jobGrowths + second * Growth.JobRecord : own;
+        var growths = new byte[5];
+        for (var k = 0; k < 5; k++)
+            growths[k] = Math.Min(own[2 * k], other[2 * k]);
+        return growths;
+    }
+
+    /// <summary>Gives the routines to the Event Instruction Upgrade.</summary>
+    internal static void AddRoutines(Func<int, int> variable, Action<uint, Action> add, byte* roster, Action<string> note,
+                                     Func<bool> newGamePlus, byte* jobGrowths)
+    {
+        add(KnightsRoutine, () =>
+        {
+            if (variable(Replay) != 0 || !newGamePlus())
+                return;
+            var raised = RaiseKnights(roster, jobGrowths);
+            note(raised.Count == 0
+                ? "1-A's start (New Game+): Alicia and Lavian already at Agrias's level or higher"
+                : "1-A's start (New Game+): " + string.Join(", ", raised.Select(r => $"slot {r.Slot} from level {r.From} to {r.To}"))
+                  + ", Agrias's level");
+        });
         add(AsideRoutine, () =>
         {
             if (variable(Replay) != 0)

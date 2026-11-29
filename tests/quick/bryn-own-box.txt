@@ -1,0 +1,46 @@
+# Bryn and Lorne's scene (ReMixed's 0x0ED, the mod's 0x194), bug 21: Bryn's "We are players in a company of
+# minstrels..." (message 42, two pages) showed beside Lorne's face under "Dancer". The build followed its boxes in code
+# order and took box 1 as Lorne's from the turned-away ending, which jumps away; it's Bryn's on every path that shows
+# her line (BoxBranches). Path: "Make way" (1), Bryn's plea, "Very well" (2), her two pages and Agrias's "An ill turn?",
+# then at the money "Nay, keep your coin" (2), whose line comes in the answers' box opened again.
+name Bryn's own box
+scenario 0x194
+wait log "loaded event 404" timeout=25
+wait log "event 404's message 34 shown" press=RETURN every=1.5 timeout=150
+wait seconds 2
+key RETURN wait=1
+wait log "event 404's message 37 shown" press=RETURN every=1.5 timeout=40
+wait seconds 3
+key DOWN wait=1
+key RETURN wait=1
+wait log "event 404's message 40 shown" timeout=20
+wait seconds 6
+key RETURN wait=1
+wait log "event 404's message 42 shown" timeout=20
+wait seconds 8
+shot bryn-first-page
+key RETURN wait=1
+wait seconds 2
+key RETURN wait=1
+wait seconds 10
+shot bryn-second-page
+key RETURN wait=1
+wait seconds 2
+key RETURN wait=1
+wait log "event 404's message 43 shown" timeout=20
+wait seconds 3
+shot agrias-ill-turn
+key RETURN wait=1
+wait log "event 404's message 52 shown" press=RETURN every=1.5 timeout=150
+wait seconds 4
+key DOWN wait=1
+key RETURN wait=1
+wait log "event 404's message 55 shown" timeout=20
+wait seconds 6
+shot agrias-nay
+key RETURN wait=1
+wait log "event 404's message 56 shown" timeout=20
+wait seconds 6
+shot bryn-after-nay
+key RETURN wait=1
+advance world timeout=240

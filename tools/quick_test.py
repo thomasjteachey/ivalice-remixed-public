@@ -205,7 +205,8 @@ def level_fields(r: bytes, levels: int) -> dict[str, int]:
 
 
 def roster_records(data: bytes | None = None) -> list[dict]:
-    """The roster records in use: slot, sprite set, name id (harness.cmd_roster's fields), job, EXP and job fields."""
+    """The roster records in use: slot, sprite set, name id (harness.cmd_roster's fields), job, EXP, level, raw HP and
+    PA (+0x20, +0x29: 3 bytes each), and job fields."""
     if data is None:
         data = harness.peek_bytes(harness.image_base() + harness.ROSTER, harness.ROSTER_SIZE * harness.ROSTER_COUNT)
     found = []
@@ -213,7 +214,8 @@ def roster_records(data: bytes | None = None) -> list[dict]:
         r = data[k * harness.ROSTER_SIZE:(k + 1) * harness.ROSTER_SIZE]
         if r[1] == 0xFF or not any(r[:4]):
             continue
-        found.append({"slot": k, "sprites": r[0], "job": r[2], "exp": r[0x1C],
+        found.append({"slot": k, "sprites": r[0], "job": r[2], "exp": r[0x1C], "level": r[0x1D],
+                      "raw_hp": int.from_bytes(r[0x20:0x23], "little"), "raw_pa": int.from_bytes(r[0x29:0x2C], "little"),
                       "name_id": int.from_bytes(r[harness.ROSTER_NAME_ID:harness.ROSTER_NAME_ID + 4], "little"),
                       "errand": r[ROSTER_ERRAND], **job_fields(r, ROSTER_JOBS), **level_fields(r, ROSTER_LEVELS)})
     return found

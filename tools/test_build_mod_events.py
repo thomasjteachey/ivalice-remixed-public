@@ -171,5 +171,31 @@ class WorldQueueTests(unittest.TestCase):
         self.assertEqual(bytes([0xBE, 0x55, 0, 0xB0, 0x55, 0, 0xD6, 0x01, 0x43, 6, 0xCD, 0x80, 0, 0, 0xDB]), out)
 
 
+class BoxBranchesTests(unittest.TestCase):
+    def test_a_branch_that_jumps_away_leaves_no_opener_behind(self) -> None:
+        # Bryn and Lorne's scene (0x0ED): box 1 is Bryn's; an IF's ELSE (turned away) opens it with Lorne's line and
+        # jumps to the end; past the ENDIF her line goes into box 1, which is still hers (bug 21).
+        boxes = build_mod.BoxBranches({1: "Bryn"}, dict)
+        boxes.step(0x01)
+        boxes.step(0x03)
+        boxes.state[1] = "Lorne"
+        boxes.step(0x0D, 0xF0)
+        boxes.step(0x04)
+        self.assertEqual({1: "Bryn"}, boxes.state)
+        boxes.step(0xDB)
+        boxes.step(0x0E, 0xF0)  # the GOTO is the only way in: Lorne's box
+        self.assertEqual({1: "Lorne"}, boxes.state)
+
+    def test_branches_that_reach_the_endif_keep_the_last(self) -> None:
+        boxes = build_mod.BoxBranches({}, dict)
+        boxes.step(0x01)
+        boxes.state[2] = "Agrias"
+        boxes.step(0x03)
+        self.assertEqual({}, boxes.state)
+        boxes.state[1] = "Bryn"
+        boxes.step(0x04)
+        self.assertEqual({1: "Bryn"}, boxes.state)
+
+
 if __name__ == "__main__":
     unittest.main()

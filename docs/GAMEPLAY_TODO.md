@@ -610,6 +610,15 @@ battle, Testing).
   her gear to the inventory, Ramza back in his place; seen in the laptop's game, `tests/quick/whitney-as-ramza-repair.txt`). 1-A's Agrias becoming chapter 2's guest
   at her own level, with a fixed set of chapter-2 gear and her own going to the inventory (the tester's Excalibur),
   is ReMixed's own end of 1-A. *small*
+- [x] In New Game+, Alicia and Lavian join 1-A at Agrias's level (a tester's idea on 0.9.48, which the user took,
+  2026-11-29: "Maybe in New Game + their levels scale with Agrias?"). Agrias leads 1-A at her own level, and the
+  knights came at theirs: a new pair at 1-A's, or the party's own from the last game (Lv 8). Now, once 1-A's start
+  has made its party join, each knight who is 1-A's (not set aside) and under Agrias's level is raised to it, every
+  level's stats grown as the game's own level-up grows them (by her job's growth), EXP to 0. A knight at Agrias's
+  level or higher keeps hers (the tester's worry: players who use Alicia and Lavian), and a first game is unchanged.
+  Self-tested offline. Seen in the laptop's game (2026-11-29, `tests/quick/side-chapter-knights-level.txt`,
+  `--new-game-plus`): a Lv 40 Agrias, the party's Lv 8 Alicia and a new Lavian (who joined at Lv 1) both at Lv 40 on
+  the Units screen. *small*
 - [ ] 1-A's roads on the world map were drawn backwards, from the place just shown to the party (a tester on 0.9.45,
   with arrows drawn on a screenshot; the Argath campaign's two roads too). 0.9.5 had turned the road data round; the
   remaster's own roads name where the party is first. Fixed 2026-11-28. Seen in the laptop's game (2026-11-29,
@@ -662,8 +671,14 @@ battle, Testing).
 - [x] "To falsely claim the title title of Lionsguard" in Grogh Heights' second scene (a tester on 0.9.45): a slip in
   ReMixed's own text (its PSP script), put right in the port (fixed 2026-11-28, checked in the build). *small*
 - [x] The speaker "Dancer" over "We are players in a company of minstrels..." in Bryn and Lorne's scene (a tester
-  on 0.9.45): ReMixed's own. It's Bryn's line, and ReMixed calls her the Dancer (and Lorne the Bard) until they
-  give their names later in the scene; its PSX script heads the same line "Dancer".
+  on 0.9.45; reopened on 0.9.51, bug 21: "Only these two lines are an issue"). The name is ReMixed's (Bryn is the
+  Dancer until she gives her name), but her line's two pages showed beside Lorne's face. ReMixed swaps the line into
+  box 1, Bryn's on every path that reaches it; the build followed the boxes in code order and took box 1 as Lorne's
+  from the turned-away ending, which jumps to the end. The boxes are now followed through the code's branches and
+  GOTOs, and the build stops on any line swapped into another speaker's box (judged by units). Four other events
+  close the other speaker's box on an ELSE path now, and the dispatch tavern's training and report events open a
+  list's box again when an ELSE path swaps it to a line. Checked in the laptop's game
+  (`tests/quick/bryn-own-box.txt`). *small*
 - [x] Mount Bervenia's dark-Agrias battle (VOLCANO) showed no move or target highlights on its lava, though
   abilities could still be aimed there, and some highlights on the ground went partly into it (the user,
   2026-11-28). The tile highlights are panels the build makes for the maps it draws itself (`tools/maps.py`), and two

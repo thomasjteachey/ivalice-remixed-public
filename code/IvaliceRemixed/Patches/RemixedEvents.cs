@@ -143,7 +143,19 @@ internal static unsafe class RemixedEvents
         // The remaster's own map-animation instruction (0xCD), which one of ReMixed's events can't carry.
         MapMovements.AddRoutine(api);
         // Side chapter 1-A's start and end on the remaster's bigger roster (the build's SIDE_CHAPTER_A_ROSTER).
-        SideChapterRoster.AddRoutines(api.GetVariable, api.AddRoutine, roster, text => _log.Info("remixed events: " + text));
+        byte* jobGrowths = null;
+        try
+        {
+            jobGrowths = Growth.FindJobGrowths(game.Image);
+        }
+        catch (Exception e)
+        {
+            _log.Error($"remixed events: the job growths aren't found; 1-A's New Game+ knights keep their levels: {e.Message}");
+        }
+        SideChapterRoster.AddRoutines(api.GetVariable, api.AddRoutine, roster, text => _log.Info("remixed events: " + text),
+                                      () => RemixedScenarios.FlowManagerAt != 0
+                                            && RemixedScenarios.NewGamePlus(*(nint*)RemixedScenarios.FlowManagerAt),
+                                      jobGrowths);
         api.AddRoutine(LiveBattleWriteBack, () =>
         {
             // What it returns is the joiners it queued for a join screen, which this call doesn't show: none join.
