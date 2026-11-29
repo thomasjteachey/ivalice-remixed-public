@@ -77,7 +77,15 @@ STATE = WORK / "harness" / "state.json"
 LOGS = Path(os.environ["APPDATA"]) / "Reloaded-Mod-Loader-II" / "Logs"
 # The mod's own saves on this PC (test copies; the player's are on the Deck), and the set each start puts back, so a
 # run's autosave (the game makes one when a battle starts, and Continue loads the newest) doesn't carry into the next.
-SAVES = Path(os.environ["USERPROFILE"]) / "Documents" / "My Games" / "FINAL FANTASY TACTICS - Ivalice ReMixed" / "Steam"
+def documents() -> Path:
+    """Windows' Documents folder, where the game saves: wherever it was moved (the laptop's is in OneDrive)."""
+    buffer = ctypes.create_unicode_buffer(wt.MAX_PATH)
+    if ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, buffer) == 0:  # CSIDL_PERSONAL, the current path
+        return Path(buffer.value)
+    return Path(os.environ["USERPROFILE"]) / "Documents"
+
+
+SAVES = documents() / "My Games" / "FINAL FANTASY TACTICS - Ivalice ReMixed" / "Steam"
 START_SAVES = WORK / "harness" / "saves"
 
 

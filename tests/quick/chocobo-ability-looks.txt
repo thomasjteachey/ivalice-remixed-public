@@ -1,0 +1,64 @@
+# ReMixed's ability animations by the unit's kind (AbilityLooks.cs): a Chocobo's Choco Attack plays vanilla's peck
+# (variant 0x0A 0x00), where a person with the skill plays ReMixed's new animation 0x6A. Run with
+#   python -I tools/quick_test.py --restart --location 24 --stop tests/quick/chocobo-ability-looks.txt
+# Ramza (roster slot 0) made a Chocobo (sprite set 0x82, job 0x5E) before a random battle on Mandalia Plains; placed
+# alone, Choco Attack (skillset 0xB0, 0x109) at the nearest foe: the rule's line, then frames through the animation
+# (look-NN). Then his unit's graphic byte (+0x18F) is poked to a person's (0x01, Ramza's) with his sprite still the
+# Chocobo's, so his next Choco Attack plays the default on the Chocobo's sprite, as every build before this rule did
+# (old-NN). The act comes again in the same turn (Choco Attack leaves the move).
+name A Chocobo's Choco Attack plays a chocobo's animation
+send testmode record
+wait world depth=1 state=0 timeout=20
+send poke +0x11A7D10 82
+send poke +0x11A7D12 5E
+key RETURN
+wait log "reveal treasures: map" press=RETURN every=3 timeout=180
+formation units=1
+show units
+send act B0 109 foe
+wait log "ability looks: 0x109 for graphic 0x\w\w \(shape 2\): charge 0x0A, animation 0x00" timeout=240
+shot look-01
+wait seconds 0.1
+shot look-02
+wait seconds 0.1
+shot look-03
+wait seconds 0.1
+shot look-04
+wait seconds 0.1
+shot look-05
+wait seconds 0.1
+shot look-06
+wait seconds 0.1
+shot look-07
+wait seconds 0.1
+shot look-08
+wait seconds 0.1
+shot look-09
+wait seconds 0.1
+shot look-10
+wait seconds 0.1
+wait log "harness: unit \d+ used 0x109" timeout=30
+poke unit player=1 present=1 offset=0x18F hex=01
+send act B0 109 foe
+wait log "ability looks: 0x109 for graphic 0x01 \(shape 0\): charge 0x0A, animation 0x6A" timeout=300
+shot old-01
+wait seconds 0.1
+shot old-02
+wait seconds 0.1
+shot old-03
+wait seconds 0.1
+shot old-04
+wait seconds 0.1
+shot old-05
+wait seconds 0.1
+shot old-06
+wait seconds 0.1
+shot old-07
+wait seconds 0.1
+shot old-08
+wait seconds 0.1
+shot old-09
+wait seconds 0.1
+shot old-10
+wait seconds 0.1
+wait log "harness: unit \d+ used 0x109" timeout=30

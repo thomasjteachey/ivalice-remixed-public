@@ -1,0 +1,84 @@
+# The Depths of Murond again from the Tavern's Missions (asked 2026-11-28), as ReMixed lists it under Bonus Content:
+# posted with the Lion War's credits once the Depths' first visit has set flag 0x1BB (the build's VISITS). Enter on it
+# asks "Go there?" (not "Accept this mission?"), Enter again takes it, and leaving town starts the Completion Points room
+# (0x1B4) with flag 0x2D0 set, as ReMixed's menu sets it: its main menu ends with Leave, not New Game+, Continue+ and
+# Regular Ending; Formation goes out to the Units screen and back; Leave (clearing the flag) goes back to the world
+# map. Story progress 0x10, as in tavern-missions.txt (the save's own leaves the town's screen black), lists chapter
+# 1's four missions first, so the Depths is the fifth posting. Run with --restart --location 2 (Eagrose):
+#   python -I tools/quick_test.py --restart --location 2 --stop tests/quick/depths-posting.txt
+name The Depths of Murond from the Tavern's Missions
+wait world depth=1 state=0 timeout=20
+setvar 0x6E 0x10
+setvar 0x1BB 1
+key C wait=0.5
+key RETURN
+wait world depth=2 state=4 timeout=10
+wait seconds 1.5
+key DOWN wait=0.8
+key RETURN
+wait world depth=2 state=5 timeout=10
+wait seconds 2
+key UP wait=1
+key RETURN
+wait log the Tavern.s Missions chosen timeout=10
+wait seconds 2.5
+shot postings
+key DOWN times=4 wait=0.6
+shot depths-posting
+key RETURN
+wait log missions: asked whether to accept timeout=10
+wait seconds 1.5
+shot question
+key RETURN
+wait log missions: Yes to the posting of mission scenario 0x1B4 timeout=10
+wait seconds 1.5
+shot accepted
+key ESCAPE
+wait world depth=2 state=5 timeout=10
+wait seconds 3
+key ESCAPE
+# The Tavernmaster's farewell ("Come back soon, now.") takes a press of its own.
+wait seconds 3
+key ESCAPE
+wait world depth=2 state=4 timeout=15
+wait seconds 3
+key ESCAPE
+wait log "scenario 0x1B4 sets up" timeout=60
+expect var 0x2D0 1
+wait log "event 436's message 9 shown" press=RETURN every=2 timeout=300
+# The menu types its choices out at the game's own speed, and a key while it types is lost.
+wait seconds 12
+shot depths-menu
+# Formation goes out to the party's Units screen and back to the Depths (ReMixed queues its 0x0A3 in var 0x55 for
+# the world map, which the remaster's runs too: under ReMixed's number it ran the remaster's Tchigolith Fenlands).
+key DOWN
+wait seconds 1.5
+key DOWN
+wait seconds 1.5
+shot formation
+key RETURN
+wait world depth=2 state=1 timeout=60
+wait seconds 2
+shot units
+key ESCAPE
+wait log "scenario 0x1B4 sets up" timeout=90
+expect var 0x2D0 1
+# The menu again (the mod logs a message's first showing only).
+wait seconds 30
+shot depths-menu-again
+key DOWN
+wait seconds 1.5
+key DOWN
+wait seconds 1.5
+key DOWN
+wait seconds 1.5
+key DOWN
+wait seconds 1.5
+key DOWN
+wait seconds 1.5
+shot leave
+key RETURN
+wait world depth=1 state=0 timeout=120
+wait seconds 4
+shot world-map
+expect var 0x2D0 0

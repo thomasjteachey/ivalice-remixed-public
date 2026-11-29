@@ -50,7 +50,7 @@ def message_ranges(data: bytes) -> dict[int, range]:
 
 
 def dialogue_rows(key: int, lines: range) -> dict[int, tuple[str, int]]:
-    path = ROOT / "work" / "remaster" / "build" / "pzd" / f"scenario{key:04d}.en.yaml"
+    path = ROOT / "mod" / "build-work" / "pzd" / f"scenario{key:04d}.en.yaml"
     pattern = r"(?m)^- Id: (\d+)\n  Line: (.*)\n  Speaker:\n    Type: 24\n    Value: (\d+)$"
     return {int(line) - lines.start + 1: (json.loads(text), int(speaker)) for line, text, speaker in
             re.findall(pattern, path.read_text(encoding="utf-8"))}
@@ -215,7 +215,7 @@ def check() -> str:
         raise AssertionError("broken generated dialogue:\n  " + "\n  ".join(wrong))
     # Validate runtime ownership too. A generated line id can be in range but still draw empty when two ScenarioId
     # rows claim its event and the game loads the stock row's unrelated PZD first (Mandalia battle 0x34D did this).
-    scenario_db = ROOT / "work" / "remaster" / "build" / "scenarioid" / "table.sqlite"
+    scenario_db = ROOT / "mod" / "build-work" / "scenarioid" / "table.sqlite"
     if not scenario_db.exists():
         raise AssertionError(f"missing built ScenarioId database {scenario_db}; run tools/build_mod.py first")
     db = sqlite3.connect(scenario_db)

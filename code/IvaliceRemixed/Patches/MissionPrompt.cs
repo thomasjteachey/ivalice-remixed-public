@@ -90,7 +90,8 @@ internal static unsafe class MissionPrompt
             {
                 var at = RemixedScenarios.PostingAt();
                 if (at >= 0 && RemixedScenarios.Postings[at].Scenario != TavernStorage.DispatchScenario
-                    && TavernStorage.ShowMissionsPrompt(TavernStorage.MissionsPrompt.Question))
+                    && TavernStorage.ShowMissionsPrompt(RemixedScenarios.Visits.Contains(RemixedScenarios.Postings[at].Rumor)
+                        ? TavernStorage.MissionsPrompt.VisitQuestion : TavernStorage.MissionsPrompt.Question))
                 {
                     _asking = at;
                     _askedFrame = RemixedScenarios.WorldFrames;
@@ -118,7 +119,8 @@ internal static unsafe class MissionPrompt
         if (accept)
         {
             RemixedScenarios.Accepted = at;
-            TavernStorage.ShowMissionsPrompt(TavernStorage.MissionsPrompt.Accepted);
+            TavernStorage.ShowMissionsPrompt(RemixedScenarios.Visits.Contains(posting.Rumor)
+                ? TavernStorage.MissionsPrompt.VisitAccepted : TavernStorage.MissionsPrompt.Accepted);
             _log.Info($"missions: Yes to the posting of mission scenario 0x{posting.Scenario:X} (rumor {posting.Rumor}): "
                       + "accepted, to start on the world map");
         }

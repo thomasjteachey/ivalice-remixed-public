@@ -1,0 +1,32 @@
+# Big Chocobo's size (Patches/SpriteScale.cs): Mandalia's battle with Luso (0x34D), Koco (battle id 0x86) drawn
+# 1.25 wide and 1.5 tall as on the PS1. The stub's counts (unit sprite pieces seen, Koco's pieces seen), one pair at
+# 3x (unmistakable), then Koco's own turn, where the camera centres on him beside the other chocobos (0x87, 0x88):
+# pairs of frames with his scale on and off, a second apart so each change has been drawn.
+name Mandalia big chocobo's scale
+wait world depth=1 state=0 timeout=20
+scenario 0x34D
+formation units=1
+wait log "condition set 0 fires" press=RETURN every=2 timeout=90
+wait unit battle_id=0x86 timeout=20
+wait seconds 10
+send spritescale 3000
+wait seconds 1
+shot big
+send spritescale off
+wait seconds 1
+shot big-off
+send spritescale on
+wait unit battle_id=0x86 turn=1 timeout=400
+wait seconds 1
+shot turn-on-1
+send spritescale off
+wait seconds 1
+shot turn-off-1
+send spritescale on
+wait seconds 1
+shot turn-on-2
+send spritescale off
+wait seconds 1
+shot turn-off-2
+send spritescale on
+send spritescale

@@ -1,0 +1,54 @@
+# ReMixed's own quests marked on the world map in green (a tester's idea, 2026-11-28: "a map marker similar to the
+# main story and sidequests ... in a different color"; Patches/QuestMarkers.cs). Run with
+#   python -I tools/quick_test.py --restart --location 24 --stop tests/quick/quest-markers.txt
+# The party at Mandalia with the test save's story (progress 4, stage 160: "Head to Dorter"). Biggs and Wedge's start
+# at Gariland (place 6: progress 4, flag 0x92 clear) is open, so Gariland gets the remaster's side-quest pin in green;
+# Balthier's at Dorter (flags 0xB7 set, 0xB8 clear) is open too, but Dorter has the remaster's own diamond (the main
+# story's place), which stays gold. First with the markers off (the remaster's map as it was), then on; the map sets
+# its places up again as it comes back from its menu (ESCAPE twice). The three ways to colour the pin (the part's own
+# tree's root, its node in the place's tree, every node of the part) are each shot, with what the nodes hold. Last,
+# side chapter 1-A at progress 0xC: its objective's diamond on the Zeklaus Desert (place 28) in green, and no pin at
+# Gariland (its start waits outside 1-A).
+name ReMixed's own quests in green on the world map
+wait world depth=1 state=0 timeout=30
+setvar 0x92 0
+setvar 0xB7 1
+setvar 0xB8 0
+send markers off
+key ESCAPE wait=1.5
+wait world depth=2 state=1 timeout=10
+key ESCAPE
+wait world depth=1 state=0 timeout=30
+wait seconds 3
+shot remaster-only
+wait seconds 27
+shot remaster-only-30s
+send markers on
+key ESCAPE wait=1.5
+wait world depth=2 state=1 timeout=10
+key ESCAPE
+wait log "quest markers: place 6 marked for ReMixed's 0xA4" timeout=30
+wait world depth=1 state=0 timeout=30
+wait seconds 3
+send markers
+shot green-root
+wait seconds 27
+shot green-root-30s
+send markers target node
+wait seconds 2
+shot green-node
+send markers target all
+wait seconds 2
+shot green-all
+send markers target root
+setvar 0x2EC 1
+setvar 0x6E 0xC
+setvar 0x21C 1
+key ESCAPE wait=1.5
+wait world depth=2 state=1 timeout=10
+key ESCAPE
+wait log "quest markers: place 28, the objective of a story of ReMixed's own, marked green" timeout=30
+wait world depth=1 state=0 timeout=30
+wait seconds 3
+send markers
+shot side-chapter

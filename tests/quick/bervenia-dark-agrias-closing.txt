@@ -5,6 +5,8 @@
 # reload brought the tavern's Ramza placeholders in as Agrias (0x90), Valmafra (0x91) and the Wizard (0x92), their
 # boxes showed Ramza's face, a stray Ramza stood at the edge, and the scene stuck (a player on 0.9.40, 2026-11-27).
 # The copy is now 0x1C5 (453), and the build stops on two events at one number.
+# Agrias leaves at the end: she walks to the edge of the map and is erased there (seen walking in place at the
+# frame's edge on the Deck, 2026-11-28).
 name Bervenia dark-Agrias battle's closing, to the world map
 wait world depth=1 state=0 timeout=25
 send poke +0x11A7D10 1E
@@ -35,6 +37,11 @@ shot closing-start
 send speed 5
 wait log "event 453's message 47 shown" press=RETURN every=3 timeout=300
 send speed off
+# Agrias has walked off west to (0, 11), the map row's last tile, and been erased there (build_mod.py
+# EVENT_CODE_INSERTS[0xF7]): no Agrias walking in place at the frame's edge under Valmafra's "It is not time."
+show units
+wait seconds 3
+shot departure
 wait log "event 453's message 48 shown" press=RETURN every=3 timeout=120
 wait seconds 8
 shot closing-end

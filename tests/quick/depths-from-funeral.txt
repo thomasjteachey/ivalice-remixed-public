@@ -1,0 +1,36 @@
+# The main story's way into the Depths of Murond (asked 2026-11-28: a tester couldn't find it). The remaster's funeral
+# (scenario 0x147, event 327) hands on to the Depths' welcome and credits (0x1B2) as ReMixed's funeral does, not to the
+# staff roll, and then to its Completion Points room (0x1B4). There the main menu's last choice, Regular Ending (after
+# New Game+ and Continue+), starts the remaster's staff roll and clear save (RemixedScenarios.Funeral, RegularEnding;
+# tools/build_mod.py REMASTER_FUNERAL): the ending's code sets var 0x27 to 0x12A and var 100 to 1 as it starts.
+# The harness runs a stock scenario as scenario 2, so var 0x27 is set to 0x147 while the funeral plays, as its end
+# reads it. The scenes and the credits run at x5, Enter pressed through them (it takes Skip Credits).
+# Run with
+#   python -I tools/quick_test.py --restart --stop tests/quick/depths-from-funeral.txt
+name The funeral to the Depths, then its Regular Ending
+wait world depth=1 state=0 timeout=20
+send speed 5
+scenario 0x147 event=0x147
+wait log "loaded event 327" timeout=120
+setvar 0x27 0x147
+wait log "scenario 0x1B2 sets up" press=RETURN every=1.5 timeout=600 film=funeral film_every=10
+wait seconds 4
+shot welcome
+wait log "scenario 0x1B4 sets up" press=RETURN every=1.5 timeout=900 film=credits film_every=20
+wait log "event 436's message 8 shown" press=RETURN every=2 timeout=300
+send speed off
+wait seconds 3
+shot depths-menu
+expect var 0x2D0 0
+key DOWN times=7 wait=0.6
+shot regular-ending
+key RETURN
+# The question ("Warning: Save first.", View credits, Cancel) types at the game's own speed: an Enter while it
+# types only finishes it.
+wait seconds 8
+shot regular-ending-question
+key RETURN
+wait seconds 30
+shot staff-roll
+expect var 0x27 0x12A
+expect var 0x64 1

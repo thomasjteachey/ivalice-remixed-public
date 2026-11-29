@@ -23,7 +23,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from build_mod import MOD_DIR, MOD_ID, WORK, ff16tools  # noqa: E402
+from build_mod import BUILD_WORK, MOD_DIR, MOD_ID, ff16tools  # noqa: E402
 from remixed import load_config  # noqa: E402
 
 NXD = Path("FFTIVC") / "data" / "enhanced" / "nxd" / "overrideabilityactiondata.nxd"
@@ -47,7 +47,7 @@ def main() -> None:
         print(f"Restored {installed}")
         return
 
-    work = WORK / "remaster" / "build" / "test-formulas"
+    work = BUILD_WORK / "test-formulas"
     shutil.rmtree(work, ignore_errors=True)
     (work / "in").mkdir(parents=True)
     shutil.copy(built, work / "in")

@@ -73,6 +73,11 @@ internal static unsafe class SaveOptions
     /// <summary>Whether a save's variables can be read (a game is loaded).</summary>
     internal static bool Ready => _words != null && *_words != null;
 
+    /// <summary>Whether the variables hold none of a save's options (no <see cref="Marker"/> in var 0x14): at a battle's
+    /// setup, a battle continued from a save or begun again from the System Menu, whose variables are put back after
+    /// it. Any other battle is set up after the world map or a first walk gave the save its options.</summary>
+    internal static bool HeldBack => Ready && (Read(Rates) & Marker) == 0;
+
     /// <summary>The variable block's layout, as the game's address helper (0x242984) has it: vars 0–0x7F a word each
     /// from +0, flags 0x80–0x35F a bit each from <see cref="FlagWords"/> (32 to a word), nibbles 0x360–0x3FF four bits
     /// each from <see cref="NibbleWords"/> (8 to a word); <see cref="BlockBytes"/> in all.</summary>

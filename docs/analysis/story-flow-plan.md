@@ -778,6 +778,24 @@ What the port needs (2026-11-06):
   0x1B4; the offline walk follows the ending through both rooms and their world-map exit. Seen in the game through
   the main hub, Spend CP, its named unit picker and a unit's upgrade menu; purchases and the real ending entrances
   and exits still need a pass.
+- **The main story's way in** (built 2026-11-28): vanilla's battle code ends the game after the funeral, scenario
+  0x147 (BATTLE 0x80142EB4: var 0x27 = 0x147 → game mode 0x13, the staff roll and the clear save); ReMixed turned the
+  test to 0xFFFF, so its funeral (0x07C) hands on by its record to 0x0A2, and 0x0A3's Regular Ending (its menu's
+  last choice) sets var 0x27 to 0xFFFF for the staff roll. The remaster has the same test (0x239A19, in its scenario
+  end 0x23987C, before the scenario's word is read; mode 0x13 is 0x2D3FA0 with [0xD3A848] = 3, which sets var 0x27 to
+  0x12A and var 100 to 1 for the clear save). The port's remaster funeral (event 327, the same flags as ReMixed's
+  0x07C) now hands on to 0x1B2; the code mod turns the test to 0x1B8 (the remaster's event 440, which never runs
+  behind Zalbag at Eagrose's start) and gives that scenario the world map's word, and 0x0A3's Regular Ending sets var
+  0x27 to 0x1B8 (0xFFFF would index past the words' table). Bonus Content's entries 0 (0x0A3) and 23 (0x0A2, the
+  credits) are posted in the Tavern's Missions once flag 0x1BB is set (0x0A3 sets it with 0x1A4, which the remaster's
+  event 117 also sets). ReMixed's menu sets flag 0x2D0 for whatever it starts (WORLD 0x8013E5E8), which the Depths
+  read as "from the menu" (credits without asking, then the world map; Leave in place of New Game+, Continue+ and
+  Regular Ending); the mod sets it as a posting is taken and clears it as the funeral starts. Seen in the hidden PC
+  game (2026-11-28) on both ways in, through Regular Ending to the remaster's staff roll (var 0x27 0x12A, var 100 1)
+  and through Leave to the world map. Also found there: 0x0A3's Formation (`SET var 0x55, 0xA3`, then `0xCD 80 a3 00`)
+  kept ReMixed's numbers, and the remaster's world map runs var 0x55 too (0x247A4C), so it went on to the remaster's
+  0xA3 (Tchigolith Fenlands); location_scenario_code now renumbers a SET of var 0x55 and a world-map word naming a
+  scenario, which also mends 0x0C3's, 0x0E5's and 0x0E8's `SET var 0x55, 0xC7` (the tavern scene, the port's 0x355).
 
 **Progress (2026-11-06).** Built and partly seen on the PC:
 

@@ -135,6 +135,9 @@ internal static unsafe class WorldRoads
         return -1;
     }
 
+    /// <summary>The world map's screen now, or 0.</summary>
+    internal static nint Screen() => Map();
+
     private static nint Map()
     {
         var modules = Modules == 0 ? 0 : *(nint*)Modules;

@@ -216,16 +216,36 @@ internal static unsafe class Harness
             }
             case "watch":
             {
-                // watch ADDR [LEN]: a hardware write watch; watch off; watch (the hits so far).
+                // watch ADDR [LEN] [rw]: a hardware write watch (rw: reads too); watch off; watch (the hits so far).
                 var start = _game.Image.ImageStart;
                 var end = start + *(int*)(start + *(int*)(start + 0x3C) + 0x50);
                 if (parts.Length == 1)
                     return Watch.Report(start, end);
                 if (parts[1].Equals("off", StringComparison.OrdinalIgnoreCase))
                     return Watch.Clear();
-                return Watch.Add(Address(parts[1]), parts.Length > 2 ? Number(parts[2]) : 8);
+                var reads = parts.Length > 2 && parts[^1].Equals("rw", StringComparison.OrdinalIgnoreCase);
+                var sized = parts.Length > (reads ? 3 : 2);
+                return Watch.Add(Address(parts[1]), sized ? Number(parts[2]) : 8, reads);
             }
-            case "code":
+            case "spritescale":
+            {
+                // spritescale on|off|HEX: ReMixed's sized units (Patches.SpriteScale) for the running scenario, or none, to
+                // compare a unit's size with and without its scale in the same moment.
+                // spritescale HEX: that scale (4.12) on both axes; spritescale: the stub's counts so far.
+                var scenario = Patches.Nemesis.GetVariable(0x27);
+                var (seen, sized, odd, lastOdd) = Patches.SpriteScale.Counts;
+                var counts = $"unit sprite pieces seen {seen}, of sized units {sized}, with a unit that isn't one {odd}"
+                             + (odd == 0 ? "" : $" (the last 0x{lastOdd:X})");
+                if (parts.Length == 1)
+                    return $"{counts} (scenario 0x{scenario:X})";
+                var word = parts[1].ToLowerInvariant();
+                if (word is "on" or "off")
+                    Patches.SpriteScale.ForScenario(word == "on" ? scenario : -1);
+                else
+                    Patches.SpriteScale.Force(scenario, Convert.ToUInt16(word, 16));
+                return $"sprite scale {word} (scenario 0x{scenario:X}); {counts}";
+            }
+                        case "code":
                 return $"running event code at 0x{Patches.RemixedEvents.RunningCode:X}, at offset 0x{Patches.RemixedEvents.LastPc:X}";
             case "line":
             {
@@ -326,6 +346,30 @@ internal static unsafe class Harness
                     return "error: roads off|on";
                 Patches.WorldRoads.Off = parts[1] == "off";
                 return $"world roads: {(Patches.WorldRoads.Off ? "the remaster's colours (a road greyed by its stage)" : "none greyed in ReMixed's own stories")}";
+            case "markers":
+            {
+                // markers off|on: no place gets ReMixed's quest marker (the remaster's markers alone), or back on (seen
+                // as the map next sets its places up: from its menu, ESCAPE twice); markers target root|node|all and
+                // markers colour RRGGBBAA: what takes the green, and which green, painted again at once; markers: the
+                // places now green, painted again.
+                if (parts.Length > 1 && (parts[1] == "off" || parts[1] == "on"))
+                {
+                    Patches.QuestMarkers.Off = parts[1] == "off";
+                    return $"quest markers: {(Patches.QuestMarkers.Off ? "off" : "on")}";
+                }
+                if (parts.Length > 2 && parts[1] == "target" && Enum.TryParse<Patches.QuestMarkers.Target>(parts[2], true, out var target))
+                    Patches.QuestMarkers.Painted = target;
+                else if (parts.Length > 2 && parts[1] == "colour")
+                {
+                    var rgba = Convert.FromHexString(parts[2]);
+                    if (rgba.Length != 4)
+                        return "error: markers colour RRGGBBAA";
+                    Patches.QuestMarkers.Green = BitConverter.ToUInt32(rgba);
+                }
+                else if (parts.Length > 1)
+                    return "error: markers [off|on|target root|node|all|colour RRGGBBAA]";
+                return Patches.QuestMarkers.Repaint();
+            }
             case "snap":
             {
                 // A copy of a range, for "diff" to compare with later.
@@ -361,7 +405,7 @@ internal static unsafe class Harness
                 return "state | peek ADDR [N] | poke ADDR HEX | var ID | setvar ID VALUE | event HEX PHASE | "
                        + "entries | dispatch KIND [STORY] [MONTH] | dispatchinfo | find text T | find hex H | call ADDR ARGS | "
                        + "snap ADDR N | diff [OLD NEW] | worldpad BITS [FRAMES] | code | line ID [TEXT] | testmode record|auto | "
-                       + "speed 5|3|off | option NAME VALUE | battlemark off|on | stage [QUEST [VALUE]] | roads off|on | "
+                       + "speed 5|3|off | option NAME VALUE | battlemark off|on | stage [QUEST [VALUE]] | roads off|on | markers [...] | "
                        + "act SKILLSET ABILITY foe|ally|INDEX|X,Y[,LEVEL] [TIMES] | act clear | "
                        + "an autopilot step (key K, press B, scenario S, units, action A, ui0-2 A, pad BITS, log T, quit)";
             default:

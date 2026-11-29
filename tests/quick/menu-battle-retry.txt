@@ -1,0 +1,47 @@
+# A battle played after its scene, begun again both ways from the System Menu: "Change Formation and Retry" gets its
+# formation screen and its battle, "Retry from Start of Battle" its first turn. A player on the Deck (0.9.45,
+# 2026-11-28) crashed with "Change Formation and Retry" in 1-A's desert battle with the Tonberries (ReMixed's 0x0FA,
+# the mod's 0x2ED): the retry's setup, with the save's variables not back yet and so no scene's note in var 0x3E, took
+# the scene's run and left the record without a formation (logged "plays its scene first, without a formation"), and
+# the game faulted at exe+0x202804 as the formation came up. Run with
+#   python -I tools/quick_test.py --restart --stop tests/quick/menu-battle-retry.txt
+# The System Menu is Tab: Units, Retry, Load ...; Retry asks "Change Formation and Retry", "Retry from Start of
+# Battle" or Cancel.
+name A battle after its scene begun again from the System Menu
+wait world depth=1 state=0 timeout=30
+send testmode record
+scenario 0x2ED noted
+wait log "formation: screen open" timeout=120
+formation units=1
+wait log "scenario 0x2ED's first walk, battle-start flag 1" press=RETURN every=2 timeout=120
+# Change Formation and Retry
+wait unit player=1 present=1 turn=1 timeout=180
+wait seconds 12
+key TAB wait=2
+key DOWN wait=2
+key RETURN wait=2.5
+key RETURN wait=2
+wait log "scenario 0x2ED sets its battle up again, continued or retried \(formations 0x2F7" timeout=60
+wait log "formation: screen open" timeout=120
+formation units=1
+wait log "scenario 0x2ED's first walk" press=RETURN every=2 timeout=120
+expect unit job=0x98 count=3
+wait unit player=1 present=1 turn=1 timeout=180
+wait seconds 3
+shot changed-formation
+# Retry from Start of Battle
+wait unit player=1 present=1 turn=1 timeout=180
+wait seconds 12
+key TAB wait=2
+key DOWN wait=2
+key RETURN wait=2.5
+key DOWN wait=2
+key RETURN wait=2
+wait log "scenario 0x2ED sets its battle up again, continued or retried" timeout=60
+# Retry from Start of Battle reloads the battle's first turn as a battle resumed from a save, with no first walk of
+# its own (the first walk's line above came from the earlier run).
+wait log "a battle resumed from a save is scenario 0x2ED again" timeout=120
+expect unit job=0x98 count=3
+wait unit player=1 present=1 turn=1 timeout=180
+wait seconds 3
+shot from-start

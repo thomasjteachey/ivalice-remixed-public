@@ -1,0 +1,28 @@
+# Dragon Tech's help boxes (a tester, 2026-11-28: no pop-up for Dragon Tech, the Breaths added to the Dragoon). The
+# battle menu shows a box with the description of the command or ability under the cursor. Run with
+#   python -I tools/quick_test.py --restart --location 24 --stop tests/quick/dragon-tech-help.txt
+# A random battle on Mandalia Plains, one party unit given Jump (0x12) as its secondary and Lancet and the three
+# Breaths learned (Jump's slots 9-12, +0xA2 + 3 x 13 + 1 = +0xCA, bits 0xF0), so Dragon Tech (0x64) comes after Jump.
+# Frames of the menu: the cursor on Jump, on Dragon Tech, then in Dragon Tech's list on Lancet and on Ice Breath.
+name Dragon Tech's help boxes
+send testmode record
+wait world depth=1 state=0 timeout=20
+key RETURN
+wait log "reveal treasures: map" press=RETURN every=3 timeout=180
+formation units=1
+poke unit player=1 present=1 offset=0x13 hex=12
+poke unit player=1 present=1 offset=0xCA or=F0
+poke unit player=1 present=1 offset=0x34 hex=6300
+wait unit player=1 present=1 turn=1 timeout=240
+wait seconds 3
+key DOWN wait=1
+key RETURN wait=1.5
+key DOWN times=2 wait=1
+shot jump
+key DOWN wait=1
+shot dragon-tech
+key RETURN wait=1.5
+shot lancet
+key DOWN wait=1
+shot ice-breath
+key ESCAPE times=3 wait=1

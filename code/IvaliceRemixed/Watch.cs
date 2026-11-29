@@ -18,6 +18,8 @@ internal static unsafe class Watch
     private static nint _buffer, _handler;
     private static readonly nint[] Slots = new nint[4];
     private static readonly int[] Lengths = new int[4];
+    /// <summary>Per slot: whether reads trap too (Dr7's RW 11), not only writes (01).</summary>
+    private static readonly bool[] Reads = new bool[4];
 
     [DllImport("kernel32.dll")] private static extern nint AddVectoredExceptionHandler(uint first, nint handler);
     [DllImport("kernel32.dll")] private static extern nint CreateToolhelp32Snapshot(uint flags, uint process);
@@ -41,8 +43,8 @@ internal static unsafe class Watch
     }
 
     /// <summary>Sets a write watch on [address, address + length) (length 1, 2, 4 or 8, aligned to it) in a free debug
-    /// register; returns what it did.</summary>
-    internal static string Add(nint address, int length)
+    /// register (with <paramref name="reads"/>, reads trap too: an access watch); returns what it did.</summary>
+    internal static string Add(nint address, int length, bool reads = false)
     {
         if (length is not (1 or 2 or 4 or 8) || address % length != 0)
             return "error: the length must be 1, 2, 4 or 8, and the address aligned to it";
@@ -52,13 +54,15 @@ internal static unsafe class Watch
             return "error: all four watches are in use (watch off)";
         Slots[slot] = address;
         Lengths[slot] = length;
-        return $"watching 0x{address:X} ({length} bytes) in Dr{slot} on {Apply()} thread(s)";
+        Reads[slot] = reads;
+        return $"watching 0x{address:X} ({length} bytes{(reads ? ", reads and writes" : "")}) in Dr{slot} on {Apply()} thread(s)";
     }
 
     internal static string Clear()
     {
         Array.Clear(Slots);
         Array.Clear(Lengths);
+        Array.Clear(Reads);
         return $"watches off on {Apply()} thread(s)";
     }
 
@@ -77,7 +81,7 @@ internal static unsafe class Watch
             var which = string.Join(",", Enumerable.Range(0, 4).Where(k => (entry[1] & (1 << k)) != 0).Select(k => $"Dr{k}"));
             var calls = Enumerable.Range(2, StackQwords).Select(k => (nint)entry[k]).Where(v => v > start + 0x1000 && v < end)
                 .Select(v => $"exe+0x{v - start:X}");
-            text.Append($"\n#{n}: {which} written at {Place(rip, start, end)}; on the stack: {string.Join(" ", calls)}");
+            text.Append($"\n#{n}: {which} hit after {Place(rip, start, end)}; on the stack: {string.Join(" ", calls)}");
         }
         return text.ToString();
     }
@@ -137,7 +141,7 @@ internal static unsafe class Watch
         return [.. c];
     }
 
-    /// <summary>Dr7 for the watches: each slot's local enable bit, write-only (01) and its length.</summary>
+    /// <summary>Dr7 for the watches: each slot's local enable bit, writes (01) or reads and writes (11), and its length.</summary>
     internal static ulong Control()
     {
         ulong dr7 = 0;
@@ -147,7 +151,7 @@ internal static unsafe class Watch
                 continue;
             ulong len = Lengths[k] switch { 1 => 0, 2 => 1, 8 => 2, _ => 3 };
             dr7 |= 1UL << (2 * k);
-            dr7 |= 1UL << (16 + 4 * k);   // RW = 01: writes
+            dr7 |= (Reads[k] ? 3UL : 1UL) << (16 + 4 * k);   // RW = 01: writes; 11: reads or writes
             dr7 |= len << (18 + 4 * k);
         }
         return dr7;

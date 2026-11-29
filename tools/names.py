@@ -6,6 +6,7 @@ downloaded on first use into work/cache/fftpatcher/.
 
 from __future__ import annotations
 
+import os
 import urllib.request
 from pathlib import Path
 from xml.etree import ElementTree
@@ -45,7 +46,14 @@ def _load(cache_dir: Path, file: str, path: str, attr: str, base: int) -> dict[i
         local.parent.mkdir(parents=True, exist_ok=True)
         print(f"Downloading FFTPatcher name list {file} ...")
         with urllib.request.urlopen(SOURCE + file, timeout=30) as response:
-            local.write_bytes(response.read())
+            data = response.read()
+        # Whole or not at all: the worktrees' builds share work/cache, so one may read it while another downloads it.
+        part = local.with_name(f".{local.name}.{os.getpid()}.part")
+        part.write_bytes(data)
+        try:
+            os.replace(part, local)
+        except OSError:  # another build's copy got there first (and is open)
+            part.unlink()
     root = ElementTree.fromstring(local.read_bytes())
     names: dict[int, str] = {}
     for node in root.iterfind(path):

@@ -202,7 +202,8 @@ again by then; a reinforcement still off the field is left for its event to brin
 `wait PATTERN` (a log line from now on). For looking around: `send units`, `send state`, `roster` (the remaster's roster records), `slots` (the
 battle units' roster slots, flags and battle ids), `shot`, `log`, and `crashes`, which reads the game's crashes from Windows' Application log and names each address's function (the
 mod's own crash.txt misses a crash that .NET reports first). To find what writes a place in memory, `send watch ADDR
-[LEN]` sets a hardware write watch on it (up to four at once), `send watch` lists the writes caught (the instruction
+[LEN]` sets a hardware write watch on it (up to four at once; `send watch ADDR LEN rw` catches reads too, to find what
+reads a field), `send watch` lists the writes caught (the instruction
 after each, with the exe addresses on its stack, for `tools/exe.py func`), and `send watch off` ends them.
 
 The world map reads its buttons from the pad's own words, which Steam Input fills only from a controller, so a key
@@ -236,6 +237,19 @@ python -I tools/quick_test.py --restart tests/quick/araguay-entry.txt
 
 `--location N` starts the save at world location N instead of its own (a case that needs a tavern uses 2, Eagrose:
 `python -I tools/quick_test.py --restart --location 2 --stop tests/quick/dispatch-button.txt`, about 45 seconds).
+
+**On a second PC** (a laptop with the game, reached by ssh): `tools/laptop.py run` takes quick_test's arguments, syncs
+this checkout's tools, cases, start saves and built mods there, checks the install against mod/, runs the cases on that
+PC's own desktop session, stops the game by PID and brings the shots and logs back to work/laptop/:
+
+```powershell
+python -I tools/laptop.py run --as SESSION --restart --location 24 tests/quick/laptop-smoke.txt
+python -I tools/laptop.py status
+```
+
+It keeps that PC's game lock (TAKING and FREE lines for SESSION) and refuses while another session holds it. Its
+`[laptop]` settings (ssh host, its folder, its lock file) go in local.toml; `laptop.py setup` copies Reloaded-II, the
+.NET runtime it needs and the configs over once.
 
 **A map's look** (its water, lighting, textures): don't play a story scene to reach it. `python -I tools/harness.py
 maps N` lists the scenarios fought on map N from the exe (no game needed; Siedge Weald, map 74: 0x1E, 0x1F, 0x20). The
@@ -370,7 +384,9 @@ gone=1` waits for a fallen unit's body to turn to a crystal or a treasure chest.
 What a player can do in a battle besides fight, each worth a run when a battle's start or end changes: the System
 Menu (Tab) has Retry (Enter on it asks "Change Formation and Retry" or "Retry from Start of Battle"; the second
 reloads a snapshot of the battle's first turn, which the mod sees as a battle continued from a save), Load and Return
-to World Map; a wiped-out party gets the remaster's own Game Over screen with the same choices. And the world map
+to World Map; a wiped-out party gets the remaster's own Game Over screen with the same choices. A battle played
+after its scene takes both retries from the battle's run, with its formation (`tests/quick/menu-battle-retry.txt`,
+1-A's desert battle: `scenario 0x2ED noted`, then both retries). And the world map
 starts a location's story event again by itself a few seconds after an event leaves the party standing there with the
 event's conditions still true (1-A's last battle failed at Dorter: its scene plays again, no walking needed). The
 world map only does that for the place the party stands on and the story state it has: `--location 9` and `setvar`
@@ -389,7 +405,10 @@ at X, and a `+N` after the bracket adds to it. The world map's own steps (a road
 flags and var 0x6E) run when the map comes back from the main menu (`key ESCAPE` twice), not while it idles; its
 story events start only as the map starts or the party arrives, so a case starts the scene itself (`scenario`).
 `send roads off` leaves the roads and markers as the remaster has them even in a story of ReMixed's own, to show what
-the patch puts right; `roads on` ends that. `tests/quick/side-chapter-roads.txt` (`--location 27`, 2.5 minutes) is
+the patch puts right; `roads on` ends that. ReMixed's own quests get a green pin where they can start (`Patches/QuestMarkers.cs`): `send markers off`
+and `on` switch that (seen as the map sets its places up again, from its menu), `send markers` lists the places painted
+and their nodes' colours, and `send markers target root|node|all` or `markers colour RRGGBBAA` repaint them another way;
+`tests/quick/quest-markers.txt` (`--location 24`) is the pattern. `tests/quick/side-chapter-roads.txt` (`--location 27`, 2.5 minutes) is
 the pattern, and plays 1-A's dream on the way. The test save shows a tip ("Strengthening Units") the first time the
 map comes back at such a stage; Enter closes it, and the presses of a `wait log ... press=RETURN` do.
 

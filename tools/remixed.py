@@ -30,6 +30,10 @@ VANILLA_DIR = WORK / "disc" / "vanilla"
 REMIXED_DIR = WORK / "disc" / "remixed"
 FILES_DIR = WORK / "files"
 REPORT_DIR = ROOT / "docs" / "generated"
+# A build's own scratch (the tables and texts it rebuilds each time, which the checks read after it): beside the built
+# mod, not in work/, which the worktrees share (a link to the main checkout's). Two builds at once there deleted and
+# rewrote each other's tables mid-read ("no such table: ScionFiles", 2026-11-28).
+BUILD_WORK = ROOT / "mod" / "build-work"
 
 # Rough guide to what FFT's disc files hold, from FFHacktics documentation.
 # First match wins.

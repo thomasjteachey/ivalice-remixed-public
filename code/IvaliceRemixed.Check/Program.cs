@@ -100,6 +100,8 @@ try
         problems += SelfTest.ConeAreas(game, log);
         problems += SelfTest.ConeTargeting(game, log);
         problems += SelfTest.StartStatusRules(game, log);
+        problems += SelfTest.SpriteScaleRules(game, log);
+        problems += SelfTest.AbilityLookRules(game, log);
         problems += SelfTest.UnitPresetRules(game, log);
         problems += SelfTest.StoryAiRules(game, log);
         problems += SelfTest.MovementBonusRules(game, log);
@@ -133,6 +135,7 @@ try
         problems += SelfTest.SideChapterRepair(log);
         problems += SelfTest.RepeatJoins(log);
         problems += SelfTest.WorldRoadRules(game, log);
+        problems += SelfTest.QuestMarkerRules(game, log);
         problems += SelfTest.EventUnitNumbers(game, log);
         problems += SelfTest.RemixedScenarioTables(game, log);
         problems += SelfTest.PackFileGiving(log);
@@ -149,6 +152,7 @@ try
         problems += SelfTest.MenuBattleGroups(log);
         problems += SelfTest.RemixedPhaseBlocks(log);
         problems += SelfTest.RemixedRosterSwap(log);
+        problems += SelfTest.FinalBattleAlmaJoins(log);
         problems += SelfTest.RemixedMirrorCopy(log);
         problems += SelfTest.RemixedCreateUnit(game, log);
         problems += SelfTest.RemixedAlgusPieces(log);
@@ -3488,6 +3492,140 @@ internal static unsafe class SelfTest
     /// ReMixed's equipment start statuses: the remaster's loop jumps to the stub, and a copy of the stub run on a unit's
     /// 15 status bytes (innate, immune, current) and an item's.
     /// </summary>
+    /// <summary>
+    /// The sprite scale: the draw setup's piece loads jump to the stub, and a copy of it (with made-up sprites, a unit
+    /// and a piece) leaves a piece as it is with no scale, scales it by a table entry for the unit's battle id or by the
+    /// header's own scale, and leaves a header outside the sprites alone.
+    /// </summary>
+    public static int SpriteScaleRules(Game game, Log log)
+    {
+        var failures = 0;
+        void Check(string name, bool ok)
+        {
+            if (!ok) failures++;
+            log.Info($"self-test: sprite scale, {name}{(ok ? "" : ": WRONG")}");
+        }
+        if (SpriteScale.Stub == 0)
+        {
+            Check("isn't installed", false);
+            return failures;
+        }
+        Check($"the piece loads (0x{SpriteScale.At - game.Image.ImageStart:X}) jump to the stub",
+              ((byte*)SpriteScale.At)[0] == 0xE9 && GameImage.Rip(SpriteScale.At, 1, 5) == SpriteScale.Stub);
+        // The range the installed stub checks starts at the sprites the game makes: the sprite maker's in-use test
+        // (cmp [rcx+rdi+X], r12d) reads the int 8 bytes before each sprite, so X + 8 is the first sprite.
+        var pool = game.Image.FindUnique(Autopilot.SpritePoolPattern);
+        var inUse = game.Image.ImageStart + *(int*)(pool + 0xB);
+        Check($"its sprites start at 0x{SpriteScale.SpritesStart - game.Image.ImageStart:X}, 8 bytes after the first in-use word (0x{inUse - game.Image.ImageStart:X})",
+              SpriteScale.SpritesStart == inUse + 8);
+        var sprites = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(
+            (nuint)(SpriteScale.Sprites * SpriteScale.SpriteSize));
+        var outside = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(0x200);
+        var units = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed((nuint)(Battle.UnitCount * Battle.UnitSize));
+        var unit = units + 10 * Battle.UnitSize;
+        var harness = GameImage.AllocateCodeNear(SpriteScale.Stub, 64 + SpriteScale.StubSize);
+        // Entry: rcx the header, rdx the piece, r8 four ints out; then the stub, which comes back to the stores.
+        byte[] entry = [0x53, 0x4C, 0x89, 0xC3, 0x49, 0x89, 0xC9, 0x49, 0x89, 0xD3, 0xFF, 0x25, 0, 0, 0, 0];
+        new ReadOnlySpan<byte>(entry).CopyTo(new Span<byte>(harness, entry.Length));
+        var copy = harness + 64;
+        *(long*)(harness + entry.Length) = (long)copy;
+        var back = harness + entry.Length + 8;
+        byte[] stores = [0x89, 0x03, 0x89, 0x53, 0x04, 0x44, 0x89, 0x43, 0x08, 0x89, 0x4B, 0x0C, 0x5B, 0xC3];
+        new ReadOnlySpan<byte>(stores).CopyTo(new Span<byte>(back, stores.Length));
+        SpriteScale.WriteStub(copy, (nint)back, (nint)sprites, (nint)units);
+        var run = (delegate* unmanaged<byte*, byte*, int*, void>)harness;
+        var sprite = sprites + 3 * SpriteScale.SpriteSize;
+        var header = sprite + SpriteScale.HeaderAt;
+        *(byte**)(sprite + SpriteScale.UnitAt) = unit;
+        unit[SpriteScale.BattleIdAt] = 0x86;
+        *(ushort*)(header + 8) = 0x1000;
+        *(ushort*)(header + 10) = 0x1000;
+        *(ushort*)(outside + 8) = 0x2000;
+        *(ushort*)(outside + 10) = 0x2000;
+        var piece = stackalloc byte[7];
+        piece[0] = unchecked((byte)-8);
+        piece[1] = unchecked((byte)-40);
+        piece[2] = 16;
+        piece[3] = 32;
+        var result = stackalloc int[4];
+        string Run(byte* at)
+        {
+            run(at, piece, result);
+            return $"{result[0]} {result[1]} {result[2]} {result[3]}";
+        }
+        var table = (ushort*)(copy + SpriteScale.TableAt);
+        Check($"no scale: x y w h {Run(header)}", Run(header) == "-8 -40 16 32");
+        SpriteScale.SetEntry(table, 2, 0x86, 0x1400, 0x1800);
+        Check($"Koco's 1.25 x 1.5 (a table entry): {Run(header)}", Run(header) == "-10 -60 20 48");
+        Check($"a header outside the sprites: {Run(outside)}", Run(outside) == "-8 -40 16 32");
+        // A sprite whose +0x148 isn't a battle unit (Mandalia's battle start crashed reading through one): not read,
+        // the header's own scale, counted and kept. The outside block's +0x191 would say 0x86 if it were read.
+        outside[SpriteScale.BattleIdAt] = 0x86;
+        long Odd(int k) => *(long*)(copy + SpriteScale.CountersAt + k);
+        *(byte**)(sprite + SpriteScale.UnitAt) = outside;
+        Check($"a unit outside the battle units: {Run(header)}, kept 0x{Odd(24):X}",
+              Run(header) == "-8 -40 16 32" && Odd(16) == 2 && Odd(24) == (long)outside);
+        *(byte**)(sprite + SpriteScale.UnitAt) = unit + 0x10;
+        (unit + 0x10)[SpriteScale.BattleIdAt] = 0x86;
+        Check($"a unit between two battle units: {Run(header)}", Run(header) == "-8 -40 16 32" && Odd(24) == (long)(unit + 0x10));
+        *(byte**)(sprite + SpriteScale.UnitAt) = null;
+        Check($"no unit: {Run(header)}", Run(header) == "-8 -40 16 32");
+        *(byte**)(sprite + SpriteScale.UnitAt) = unit;
+        SpriteScale.SetEntry(table, 2, 0xFFFF, 0x1000, 0x1000);
+        *(ushort*)(header + 8) = 0x2000;
+        Check($"the header's own 2 x 1: {Run(header)}", Run(header) == "-16 -40 32 32");
+        System.Runtime.InteropServices.NativeMemory.Free(sprites);
+        System.Runtime.InteropServices.NativeMemory.Free(outside);
+        System.Runtime.InteropServices.NativeMemory.Free(units);
+        return failures;
+    }
+
+    /// <summary>
+    /// ReMixed's ability animations by the unit's kind: the tables found through the animation start, the shape types
+    /// of a person's, a chocobo's and a monster's graphics, and the row a made-up unit's action setup leaves for Choco
+    /// Attack (a Chocobo, a person, a Chocobo again) and A Save (a monster, then a person).
+    /// </summary>
+    public static int AbilityLookRules(Game game, Log log)
+    {
+        var failures = 0;
+        void Check(string name, bool ok)
+        {
+            if (!ok) failures++;
+            log.Info($"self-test: ability looks, {name}{(ok ? "" : ": WRONG")}");
+        }
+        if (AbilityLooks.Table == null)
+        {
+            Check("isn't installed", false);
+            return failures;
+        }
+        var image = game.Image.ImageStart;
+        Check($"the ability table at 0x{(nint)AbilityLooks.Table - image:X}, the shapes at 0x{(nint)AbilityLooks.Shapes - image:X}",
+              (nint)AbilityLooks.Table - image == 0x672DA0 && (nint)AbilityLooks.Shapes - image == 0x673300);
+        Check($"{AbilityLooks.Listed} abilities listed", AbilityLooks.Listed >= 30);
+        var shapes = $"{AbilityLooks.Shapes[0x01 * 4 + 1]} {AbilityLooks.Shapes[0x86 * 4 + 1]} {AbilityLooks.Shapes[0x88 * 4 + 1]}";
+        Check($"Ramza, a Chocobo and a monster's shapes: {shapes}", shapes == "0 2 3");
+        var unit = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(0x200);
+        string Row(int ability) => $"{AbilityLooks.Table[ability * 3]:X2} {AbilityLooks.Table[ability * 3 + 1]:X2}";
+        string Act(int ability, byte graphic)
+        {
+            *(ushort*)(unit + 0x1A2) = (ushort)ability;
+            unit[0x18F] = graphic;
+            AbilityLooks.Apply(unit);
+            return Row(ability);
+        }
+        var chocobo = Act(0x109, 0x86);
+        var person = Act(0x109, 0x01);
+        var again = Act(0x109, 0x86);
+        Check($"Choco Attack by a Chocobo {chocobo}, by a person {person} (ReMixed's default, which the loader writes " +
+              $"later), by a Chocobo again {again}", chocobo == "0A 00" && person == "0A 6A" && again == "0A 00");
+        var monster = Act(0x1A6, 0x88);
+        var people = Act(0x1A6, 0x01);
+        Check($"A Save by a monster {monster}, by a person {people}", monster == "0A 50" && people == "10 69");
+        Check($"an unlisted ability is left alone: {AbilityLooks.LookFor(0x10, 0x88) is null}", AbilityLooks.LookFor(0x10, 0x88) is null);
+        System.Runtime.InteropServices.NativeMemory.Free(unit);
+        return failures;
+    }
+
     public static int StartStatusRules(Game game, Log log)
     {
         var failures = 0;
@@ -3504,14 +3642,16 @@ internal static unsafe class SelfTest
         Check($"the status loop (0x{StartStatuses.At - game.Image.ImageStart:X}) jumps to the stub",
               ((byte*)StartStatuses.At)[0] == 0xE9 && GameImage.Rip(StartStatuses.At, 1, 5) == StartStatuses.Stub);
         // Harness: r9 = item - unit, r8 = 15, then a copy of the stub, which comes back to a ret.
-        var harness = GameImage.AllocateCodeNear(StartStatuses.Stub, 32 + StartStatuses.StubSize);
+        var harness = GameImage.AllocateCodeNear(StartStatuses.Stub, 32 + StartStatuses.StubSize + 8);
+        var flag = harness + 32 + StartStatuses.StubSize;
+        *flag = 0;
         byte[] entry = [0x4C, 0x8B, 0xCA, 0x4C, 0x2B, 0xC9, 0x41, 0xB8, 0x0F, 0, 0, 0, 0xFF, 0x25, 0, 0, 0, 0];
         new ReadOnlySpan<byte>(entry).CopyTo(new Span<byte>(harness, entry.Length));
         var copy = harness + 32;
         *(long*)(harness + entry.Length) = (long)copy;
         var back = harness + entry.Length + 8;
         *back = 0xC3;
-        StartStatuses.WriteStub(copy, (nint)back);
+        StartStatuses.WriteStub(copy, (nint)back, (nint)flag);
         var run = (delegate* unmanaged<byte*, byte*, void>)harness;
         var unit = stackalloc byte[15];
         var item = stackalloc byte[15];
@@ -3528,6 +3668,17 @@ internal static unsafe class SelfTest
         var bytes = Convert.ToHexString(new ReadOnlySpan<byte>(unit, 15));
         Check($"(current | start) & ~immune | innate, after the item's own immunity: {bytes}",
               bytes == "010000000040080000008310000000");
+        // A scene of ReMixed's: the same unit and item, no start statuses (current & ~immune | innate).
+        new Span<byte>(unit, 15).Clear();
+        unit[0] = 0x01;
+        unit[5] = 0x40;
+        unit[10] = 0x80;
+        unit[11] = 0x08;
+        *flag = 1;
+        run(unit, item);
+        bytes = Convert.ToHexString(new ReadOnlySpan<byte>(unit, 15));
+        Check($"in a scene, current & ~immune | innate, no start statuses: {bytes}",
+              bytes == "010000000040080000008100000000");
         return failures;
     }
 
@@ -5081,6 +5232,50 @@ internal static unsafe class SelfTest
     }
 
     /// <summary>
+    /// ReMixed's own quests on the world map (QuestMarkers): the marker function and the part lookup where the game has
+    /// them; the build's starts (Biggs and Wedge at Gariland, Beowulf and Reis's ambush at Lionel) open by their checks
+    /// as the remaster's world-map program works them out, and shut once their scene has played or in 1-A.
+    /// </summary>
+    public static int QuestMarkerRules(Game game, Log log)
+    {
+        var failures = 0;
+        void Check(string name, bool ok)
+        {
+            if (!ok) failures++;
+            log.Info($"self-test: quest markers, {name}{(ok ? "" : ": WRONG")}");
+        }
+        if (QuestMarkers.MarkerAt == 0)
+        {
+            Check("isn't installed", false);
+            return failures;
+        }
+        long Off(nint at) => at - game.Image.ImageStart;
+        Check($"a place's marker 0x{Off(QuestMarkers.MarkerAt):X}, a part by name 0x{Off(QuestMarkers.PartAt):X}",
+              Off(QuestMarkers.MarkerAt) == 0x15AE14 && Off(QuestMarkers.PartAt) == 0x4091AC);
+        var set = new Dictionary<int, int> { [0x6E] = 4 };
+        var roster = new HashSet<int>();
+        int Variable(int id) => set.GetValueOrDefault(id);
+        bool InRoster(int character) => roster.Contains(character);
+        var gariland = QuestMarkers.Open(6, Variable, InRoster)?.Event;
+        set[0x92] = 1;
+        var seen = QuestMarkers.Open(6, Variable, InRoster)?.Event;
+        set[0x92] = 0;
+        set[0x2EC] = 1;
+        var sideChapter = QuestMarkers.Open(6, Variable, InRoster)?.Event;
+        set.Clear();
+        set[0xAB] = 1;
+        var alone = QuestMarkers.Open(3, Variable, InRoster)?.Event;
+        roster.Add(0x1F);
+        roster.Add(0x0F);
+        var goland = QuestMarkers.Open(3, Variable, InRoster)?.Event;
+        Check($"{QuestMarkers.Quests.Length} quests; Gariland at the story's 4: 0x{gariland:X}, once seen {seen}, in 1-A " +
+              $"{sideChapter}; Lionel without Beowulf and Reis {alone}, with them 0x{goland:X}",
+              QuestMarkers.Quests.Length == 6 && gariland == 0xA4 && seen == null && sideChapter == null && alone == null
+              && goland == 0x9C);
+        return failures;
+    }
+
+    /// <summary>
     /// ReMixed's event instructions: the two hooks' places, the length stub on a made-up code buffer, and the
     /// interpreter on a small ReMixed program (IF/ELSE nesting, SWITCH, CALL/RETURN, GOTO, a unit's address, PEEK and
     /// POKE through the PS1 map, PATCH_NEXT, HAS_CHARACTER), the remaster's own ZERO run by the test as it would.
@@ -5142,7 +5337,8 @@ internal static unsafe class SelfTest
 
     /// <summary>Chapter 2's opening after side chapter 1-A (the remaster's entry 0x110): its Alicia, Lavian and guest
     /// Agrias (name id 0x34) don't join beside 1-A's (RosterGuard.KeepOutRepeats); Rad, whom the roster hasn't, a unit
-    /// loaded from the roster, a random name and an empty slot do as before. Then a save an earlier build left with
+    /// loaded from the roster, a random name and an empty slot do as before, and so does Ashley's join after the Lich's
+    /// battle, which has her guest copy in the roster. Then a save an earlier build left with
     /// both Agrias (OldGuests.GuestSideChapterAgrias): 1-A's takes the guest slot while Agrias is a guest, once.</summary>
     public static int RepeatJoins(Log log)
     {
@@ -5186,11 +5382,14 @@ internal static unsafe class SelfTest
         // The colliery's end (entry 0x1D3, flags 0x98): the guest load leaves +6 the record's 0x80 and the data's 0x10,
         // without 0x08, and +2 the guest slot. He joins from there, as in the remaster.
         Unit(7, beowulf, 0x90, beowulf, (byte)(OldGuests.FirstGuestSlot + 3));
+        Record(OldGuests.FirstGuestSlot + 1, 0x34, 0x42, 25);        // Ashley as the Lich's battle writes her back
+        Unit(8, 0x34, 0x92, 0x42);                                   // her scene's join: a party member's, not a guest's
         var kept = RosterGuard.KeepOutRepeats(units, roster, null);
         var again = RosterGuard.KeepOutRepeats(units, roster, null);
         byte Flags(int index) => units[index * Battle.UnitSize + 6];
         var ok = kept == 3 && again == 0 && Flags(0) == 0x90 && Flags(1) == 0x40 && Flags(2) == 0x40 && Flags(3) == 0x40
-                 && Flags(4) == 0x58 && Flags(5) == 0x90 && Flags(6) == 0x90 && Flags(7) == 0x90;
+                 && Flags(4) == 0x58 && Flags(5) == 0x90 && Flags(6) == 0x90 && Flags(7) == 0x90
+                 && Flags(8) == 0x92;
         // An earlier build's save: 1-A's Agrias (level 15) in party slot 18, the opening's (name 0x34, level 10) a guest.
         roster[(OldGuests.FirstGuestSlot + 2) * size + 1] = 0xFF;
         Record(18, OldGuests.Agrias, OldGuests.Agrias, 15);
@@ -7245,6 +7444,49 @@ internal static unsafe class SelfTest
         return failures;
     }
 
+    /// <summary>The final battle's Alma (<see cref="FinalBattleAlma"/>): with no Alma in the roster her unit (battle id
+    /// 0x14, sprite set 0x30) is told to join (flags 0x40 to 0x50) with ReMixed's learned abilities and JP, once; another
+    /// unit is left alone; with Alma in the roster nothing changes.</summary>
+    public static int FinalBattleAlmaJoins(Log log)
+    {
+        var units = new byte[Battle.UnitCount * Battle.UnitSize];
+        var roster = new byte[UnitTables.RosterSlots * UnitTables.RosterSize];
+        for (var k = 0; k < UnitTables.RosterSlots; k++)
+            roster[k * UnitTables.RosterSize + 1] = 0xFF;
+        for (var k = 0; k < Battle.UnitCount; k++)
+            units[k * Battle.UnitSize + 1] = 0xFF;
+        void Place(int k, byte sprite, byte id)
+        {
+            var u = k * Battle.UnitSize;
+            units[u] = sprite;
+            units[u + 1] = (byte)k;
+            units[u + 6] = 0x40;
+            units[u + 0x191] = id;
+        }
+        Place(0, 0x03, 0x01);
+        Place(2, 0x30, 0x14);
+        bool first, again, withAlma;
+        var a = 2 * Battle.UnitSize;
+        fixed (byte* u = units, r = roster)
+        {
+            first = FinalBattleAlma.Prepare(u, r).Done;
+            again = FinalBattleAlma.Prepare(u, r).Done;
+        }
+        var ok = first && !again && units[a + 6] == 0x50 && units[6] == 0x40
+                 && units[a + Ps1Memory.UnitField(0x99)] == 0xC4 && units[a + Ps1Memory.UnitField(0x9A)] == 0x80
+                 && units[a + Ps1Memory.UnitField(0xAA)] == 0x40 && units[a + Ps1Memory.UnitField(0xBC)] == 0x04
+                 && BitConverter.ToUInt16(units, a + Ps1Memory.UnitField(0x104)) == 0x378
+                 && BitConverter.ToUInt16(units, a + Ps1Memory.UnitField(0xF2)) == 0x4A;
+        units[a + 6] = 0x40;
+        roster[5 * UnitTables.RosterSize] = 0x30;
+        roster[5 * UnitTables.RosterSize + 1] = 5;
+        fixed (byte* u = units, r = roster)
+            withAlma = FinalBattleAlma.Prepare(u, r).Done;
+        ok &= !withAlma && units[a + 6] == 0x40;
+        log.Info($"self-test: the final battle's Alma joins when the roster has none, once{(ok ? "" : ": WRONG")}");
+        return ok ? 0 : 1;
+    }
+
     /// <summary>ReMixed's roster swap (0x80160600): two slots trade their records but for byte +1.</summary>
     public static int RemixedRosterSwap(Log log)
     {
@@ -7650,6 +7892,14 @@ internal static unsafe class SelfTest
         var none = RemixedScenarios.SecondGroup(0, 0x157);
         Check($"its second group: marked with var 0x36 set 0x{set:X}, unset 0x{unset:X}; unmarked 0x{plain:X}; none 0x{none:X}",
               set == 0x2FE && unset == 0 && plain == 0x2FD && none == 0);
+        // 1-A's desert battle (0x2ED) begun again with "Change Formation and Retry" took its scene's run, with no
+        // formation, and crashed (the Deck, 0.9.45): a setup with the save's variables held back is the battle's again.
+        var fromMap = RemixedScenarios.MenuBattleRun(noted: false, heldBack: false);
+        var afterScene = RemixedScenarios.MenuBattleRun(noted: true, heldBack: false);
+        var again = RemixedScenarios.MenuBattleRun(noted: false, heldBack: true);
+        Check($"its runs: from the world map {fromMap}, after its scene {afterScene}, continued or retried {again}",
+              fromMap == RemixedScenarios.MenuRun.Scene && afterScene == RemixedScenarios.MenuRun.AfterScene
+              && again == RemixedScenarios.MenuRun.Again);
         return failures;
     }
 
@@ -7813,9 +8063,9 @@ internal static unsafe class SelfTest
         // bar lists from made-up variables, and which one is under a made-up rumor list's cursor.
         static byte[] Words(params int[] values) => values.SelectMany(v => BitConverter.GetBytes((ushort)v)).ToArray();
         RemixedScenarios.Add([.. Words(0, 0, 0, 0, 0, 0, 0, 3), .. Words(23, 0x1ED, 15, 0x1B7), .. Words(27, 0x1F1, 24, 0),
-                              .. Words(28, 0x1EC, 31, 0), .. Words(0, 3, 42, 0x22, 0x2ED, 0xAE, 0xAF),
-                              .. Words(43, 0x2C, 0, 0xB8, 0xAF, 44, 0x2C, 0x2E8, 0xB8, 0xAF),
-                              .. Words(0, 2, 43, 0x2E8, 1, 44, 0xB7, 1)]);
+                              .. Words(28, 0x1EC, 31, 0), .. Words(0, 4, 42, 0x22, 0x2ED, 0, 0xAF),
+                              .. Words(43, 0x2C, 0, 0xB8, 0xAF, 44, 0x2C, 0x2E8, 0xB8, 0xAF, 46, 0, 0x2EB, 0, 0),
+                              .. Words(0, 3, 42, 0xAE, 1, 43, 0x2E8, 1, 44, 0xB7, 1)]);
         var posted = RemixedScenarios.Postings.Count;
         var conditional = RemixedScenarios.ConditionalRumors.Count;
         var vars = new Dictionary<int, int>();
@@ -7828,18 +8078,27 @@ internal static unsafe class SelfTest
         var early = (listed(23, 6), listed(27, 6));
         vars[0x1B7] = 1;
         var afterBiggs = listed(23, 6);
-        vars[RemixedScenarios.StoryProgress] = 0x22;
-        vars[0x2ED] = 1;
-        var branchOpen = listed(42, 15);
-        vars[0xAE] = 1;
-        var hirameLost = listed(42, 15);
-        vars[0xAE] = 0;
-        vars[0x2ED] = 0;
-        var branchTaken = listed(42, 15);
-        // Balthier's rumors (BALTHIER_RUMORS): the thefts from story 0x2C, Bervenia's gift once the thefts' text set
-        // 0x2E8, whose own text sets 0xB7 (his battle at Dorter); both gone once he's balthierJoined (0xB8).
+        // Fort Zeakden's squatters (REMIXED_RUMORS): listed from chapter 3 while the branch is open (0x2ED, Hirame saved),
+        // its text sets 0xAE (the branch's start waits on it) and it stays listed, until the branch is taken (0x2ED clear).
         var write = RemixedScenarios.WriteVariable;
         RemixedScenarios.WriteVariable = (id, value) => vars[id] = value;
+        vars[RemixedScenarios.StoryProgress] = 0x21;
+        vars[0x2ED] = 1;
+        var beforeChapter3 = listed(42, 15);
+        vars[RemixedScenarios.StoryProgress] = 0x22;
+        var branchOpen = listed(42, 15);
+        RemixedScenarios.RumorLeft();
+        RemixedScenarios.RumorRead(42);
+        var squattersRead = (vars.GetValueOrDefault(0xAE), listed(42, 15));
+        vars[0x2ED] = 0;
+        var branchTaken = listed(42, 15);
+        // The Greene family's bridge: no story point, no flag to be clear (0), listed once 1-A's 0x0F5 has set 0x2EB.
+        vars.Clear();
+        var greeneBefore = listed(46, 6);
+        vars[0x2EB] = 1;
+        var greene = listed(46, 6);
+        // Balthier's rumors: the thefts from story 0x2C, Bervenia's gift once the thefts' text set 0x2E8, whose own text
+        // sets 0xB7 (his battle at Dorter); both gone once he's joined (0xB8).
         vars.Clear();
         vars[RemixedScenarios.StoryProgress] = 0x2B;
         var beforeWhistle = (listed(43, 9), listed(44, 9));
@@ -7860,7 +8119,7 @@ internal static unsafe class SelfTest
         Check($"Balthier's rumors ({codes} codes): before the grass-whistle scene {beforeWhistle}, after it {afterWhistle}; "
               + $"the thefts read: 0x2E8 {thefts.Item1}, Bervenia's gift listed {thefts.Item2}, 0xB7 {thefts.Item3}; the gift "
               + $"read: 0xB7 {gift}; Balthier joined {balthierJoined}",
-              codes == 2 && beforeWhistle == (0, 0) && afterWhistle == (1, 0) && thefts == (1, 1, 0) && gift == 1
+              codes == 3 && beforeWhistle == (0, 0) && afterWhistle == (1, 0) && thefts == (1, 1, 0) && gift == 1
               && balthierJoined == (0, 0));
         int[] ids = [0, 1, 27, 23];
         var list = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(RemixedScenarios.ListEntriesAt + 16);
@@ -7888,9 +8147,11 @@ internal static unsafe class SelfTest
               + $"The Ball's {midway.Item3}; at progress 4 Chocobo Defense's {early.Item1} (Lost Heirloom's {early.Item2}), "
               + $"after Biggs and Wedge {afterBiggs}",
               posted == 3 && midway == (1, 1, 0) && early == (0, 0) && afterBiggs == 1);
-        Check($"the Fort Zeakden rumor: {conditional} conditional row, branch open {branchOpen}, Hirame lost {hirameLost}, "
-              + $"branch taken {branchTaken}",
-              conditional == 3 && branchOpen == 1 && hirameLost == 0 && branchTaken == 0);
+        Check($"the Fort Zeakden rumor: {conditional} conditional rows; before chapter 3 {beforeChapter3}, the branch open "
+              + $"{branchOpen}, read: 0xAE {squattersRead.Item1} and still listed {squattersRead.Item2}, the branch taken "
+              + $"{branchTaken}; the Greene family's bridge before 1-A's 0x2EB {greeneBefore}, after it {greene}",
+              conditional == 4 && beforeChapter3 == 0 && branchOpen == 1 && squattersRead == (1, 1) && branchTaken == 0
+              && greeneBefore == 0 && greene == 1);
         {
             // A battle continued with no mark (RemixedScenarios.LoadedBattle: a save from before 0.9.34, or the game's
             // Retry of a battle begun on one): told from its map, its entry and its units' battle ids. Two made-up

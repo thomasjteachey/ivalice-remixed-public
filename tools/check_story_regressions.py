@@ -911,7 +911,7 @@ def check_side_chapter_opening_route() -> str:
     from build_mod import (REMIXED_WORLD_STEPS, SIDE_CHAPTER_A_FLAG, WORLD_AT_MOST, WORLD_CAMERA, WORLD_EVENT_UNUSED,
                            WORLD_PLACE, WORLD_ROUTE)
 
-    path = ROOT / "work" / "remaster" / "build" / "enhancedworldevent" / "table.sqlite"
+    path = ROOT / "mod" / "build-work" / "enhancedworldevent" / "table.sqlite"
     if not path.exists():
         raise AssertionError(f"missing built world-event database {path}; run tools/build_mod.py first")
     opening = [step for step in REMIXED_WORLD_STEPS if step[0] == 5]

@@ -5,12 +5,12 @@ is, and what it waits on. The technical details (what ReMixed's code does, where
 [MECHANICS.md](MECHANICS.md) and [REMASTER.md](REMASTER.md); data held back is in
 [the build report](generated/mod-build.md).
 
-**Progress: 95% of gameplay** (106 done, 6 open: 4 small, 2 medium, 0 large). Worked out from this list by
+**Progress: 95% of gameplay** (106 done, 8 open: 6 small, 2 medium, 0 large). Worked out from this list by
 `python -I tools/todo_progress.py`, open items weighted by size (small 1, medium 3, large 15) and done ones at 2 each,
 and updated with every change to the list. Everything outside the story and display ports is ported or settled
 (the formulas ReMixed rewrote in place were the last, 2026-11-12; ReMixed's own battles writing their units back,
 found and built 2026-11-13); the game is being played on the Deck now, with the test mode on.
-**The whole port: 79% done**, counted by
+**The whole port: 78% done**, counted by
 `python -I tools/port_progress.py` ([PORT_PROGRESS.md](PORT_PROGRESS.md): the parts, their shares and the history).
 Done: the gameplay; random battles' event running ReMixed's own code; ReMixed's unit
 builds in 122 story entries; the Dark Knight's page and its hint. Off the list by choice: ReMixed's re-staged
@@ -262,9 +262,36 @@ What the events need:
   thefts, whose text set 0x2E8, then on reopening Bervenia's gift, whose text set 0xB7; the battle won, 0x099's talk,
   his join screen and him in the roster, 0xB8 set. His card first said "Rapha": his name id 0x19 is the remaster's
   Rafa's (and RosterGuard would have kept him out with Rafa in the party), so he has a CharaName row of his own now
-  (0x44, BALTHIER_NAME), seen on his join screen. ReMixed's Fort Zeakden rumor
-  sets 0xAE the same way, which is what opened ReMixed's chapter-3 branch; the port's branch keeps its own rule
-  (decided 2026-11-12). *small*
+  (0x44, BALTHIER_NAME), seen on his join screen. Released in 0.9.46. *small*
+- [x] ReMixed's other tavern rumors, the way it posts and uses them (the user, 2026-11-28: "you need to fix all
+  instances of these bugs"). ReMixed adds rumors 0x16-0x1C, each listed on flag 0x2D1 + r and some setting variables
+  by their text; the port had only Fort Zeakden's, without its variable, and none of the others. Built
+  (`tools/build_mod.py` REMIXED_RUMORS, one table for all of them; rows 42-47): the squatters at Fort Zeakden now set
+  0xAE as read, and the chapter-3 branch starts on ReMixed's rule, 0xAE and 0x2ED both set (Hirame saved and the rumor
+  read; the port had taken 0xAE for "Hirame lost" and opened the branch without the rumor, which went once read);
+  Lionel's new liege (0x19, chapter 4 until Beowulf's Bremondt arc ends), the Greene family's bridge (0x1A, from 1-A's
+  0x0F5/0x115) and the Lionsguard (0x1B, from 1-A's start) posted as ReMixed does. Left out: 0x19's variable (0xB2,
+  the script setting the port fixes) and rumor 0x18 (Hokuten deserters), posted and taken down by ReMixed's own
+  0x09B and 0x110, which the port doesn't ship (with 0x09A, 0x09F, 0x0A1 and 0x0A6 they're missing from the port's
+  list of ReMixed's events). Self-tested offline (the rows' conditions, a clear flag of 0 naming none, the squatters'
+  0xAE); location 15's start row checked in the built table. Seen on the test laptop (2026-11-28, batch A,
+  `tests/quick/remixed-rumors.txt`): all six listed after the game's own with ReMixed's texts, and the squatters' text
+  set 0xAE. *small*
+- [x] Alma never offered after beating the game (a player on Discord, 2026-11-28: "After beating the game, I didn't
+  get the option to recruit Alma"). In ReMixed she joins in the final battle (its 0x07B): she fights on your side as
+  its Alma who can join (the Cleric, sprite set 0x30), and when your roster has no Alma the event tells her to join
+  and gives her its learned abilities and JP, so the battle's closing shows her join screen; its ending (0x07C) then
+  goes on to the Depths of Murond, whose Continue+ takes the party back to the world map. The port plays the
+  remaster's final battle and ending in their place (their voices), which had the remaster's guest Alma and ended
+  with no hand-off, so neither the join nor the Depths came after the main story (only the Argath campaign and the
+  chapter-3 branch reached the Depths). Fixed: the remaster's final battle (entry 0x1B9) takes ReMixed's Alma, starting
+  Critical as there, made from her data (the remaster leaves out a unit taken from the roster when the roster hasn't
+  her, where the PS1 makes it from the data: `tools/build_mod.py` REMIXED_UNITS_IN_REMASTER_BATTLES); the code mod does
+  0x07B's part as the battle's events load, on her record while she's still off the field (`Patches/FinalBattleAlma.cs`,
+  checked offline). The ending's way on to the Depths is the Depths of Murond session's. Seen on the laptop
+  (2026-11-28, `tests/quick/final-battle-alma-joins.txt`): the opening marks her to join (flags 0x50), and she's on
+  the field as the Cleric with the mark kept. Her join screen at the battle's end isn't seen yet: the harness can't
+  bring on Ultima's second form. *medium*
 - [x] ReMixed's "create a unit" instruction (0xE0), which 9 of its own events use to make their units (Biggs and
   Wedge, Zalbag and Algus's, 0x11B), and its random battles' setup on four maps: ReMixed's record building ported
   as it stands (from the parameters, a roster slot or another unit), the unit made by the remaster's own three
@@ -408,6 +435,31 @@ Everything else ReMixed's gameplay changes is ported or settled (Done), or waits
 or the story port (below). The formulas ReMixed rewrote in place were ported on 2026-11-12 (Done; to see in a
 battle, Testing).
 
+- [x] Boxes in Beowulf and Reis's camp by Lionel ran into the window's top edge, four rows high (a tester,
+  2026-11-28). The port's doing: ReMixed on the PS1 shows a list of answers with a sentence before it in two boxes,
+  the sentence and then the answers (Beowulf's "Time certainly flies, doesn't it?" and his three answers), but the
+  port put both in one box, and the speech window grew to four rows above the cliff where the two stand. Now a spoken
+  list of answers whose sentence and answers come to more than three rows shows the sentence first, in the same
+  box, then the answers alone, as on the PS1. Three such lists in all ReMixed's events: Beowulf's at Lionel and
+  Agrias's two at 1-A's river camp (six and seven rows). Seen in the game (the laptop, 2026-11-28,
+  `tests/quick/beowulf-camp-boxes.txt`): his sentence in its box, then the three answers in a box of three rows,
+  side by side with the PS1's in work/laptop/compare. *small*
+- [x] Beowulf joins at the Gollund colliery at a much lower level than the party (a tester, 2026-11-28). ReMixed's
+  own: its battle data makes him at the tavern at a fixed level 20 (vanilla, and the remaster, scale him with the
+  party). ReMixed's Fixed or Minimum Levels option, off by default, would raise him on the PS1; the port applies that
+  option to enemies only, so with it on he still joins at 20 here. Nothing changed. *small*
+- [ ] Dragon Tech's help box (a tester, 2026-11-28: no pop-up for Dragon Tech). With the cursor on Dragon Tech the
+  battle menu kept the box of the command before it (Jump's); the abilities in its list had theirs. The remaster
+  puts up a command's box only for Attack, Defend, Equip Change and the unit's primary and secondary; a command the
+  mod adds to the menu (Dragon Tech, Two Spells' extra magic lists, a rider's mount skillset) got none. Fixed for
+  all of them in the build (`Patches/TwoSpells.cs`, the menu's owner test); to see in the game
+  (`tests/quick/dragon-tech-help.txt`). *small*
+- [ ] Damage numbers over the units an ability hits (a tester, 2026-11-28: Unholy Sacrifice showed a number over one
+  enemy only, though all in its area took damage; Cloud's Limit showed none in his first battle). Not reproduced
+  yet: in a random battle (`tests/quick/damage-numbers.txt`, on the laptop) Unholy Sacrifice showed a number over
+  both allies it hit and the user's own recoil (one Max HP/3, as in ReMixed). Still to see: Braver and Omnislash
+  (ReMixed's weapon-skill formula), and the tester's own case (which battle, enemies hit). *small*
+
 - [x] Mount Bervenia's dark-Agrias battle (VOLCANO) showed no move or target highlights on its lava, though
   abilities could still be aimed there, and some highlights on the ground went partly into it (the user,
   2026-11-28). The tile highlights are panels the build makes for the maps it draws itself (`tools/maps.py`), and two
@@ -421,6 +473,16 @@ battle, Testing).
   44 water tiles. Seen in the hidden PC game (2026-11-28, `tests/quick/bervenia-lava-panels.txt`: a party unit
   given Terrain Master and Move 8): its Move range lit across the lava at the lava's surface ("Submerged 2" under the
   cursor), and the panels on the slopes and ridges on the ground. *small*
+- [x] "Change Formation and Retry" crashed the game in 1-A's desert battle with the Tonberries (the user on the
+  Deck, 0.9.45, 2026-11-28), as the formation screen came up. That battle is one of ReMixed's played after a scene:
+  the mod gives its record its formation only on the run right after the scene, which it tells by a note the scene
+  leaves in the variables. A battle begun again from the System Menu is set up before its variables come back, so
+  the note wasn't there, the retry was taken for the scene's run, and the formation screen opened with no formation.
+  Now a setup whose variables aren't back yet (a retry either way, or a battle continued from its autosave) is the
+  battle's run again, with its formation, its second group and its music as its last run had them. This covers
+  every battle played after its scene, not just this one. Seen on the Deck in that battle (2026-11-28: "Change
+  Formation and Retry works now"), and both retries seen there on the laptop the same day, each back in the
+  battle with its Tonberries and the turn going (`tests/quick/menu-battle-retry.txt`). *small*
 - [x] The final battle froze as Ultima first moved (a player on Nexus, 0.9.42, again after a restart). Ultima, in both
   her forms, vanishes and reappears with an ability's effect when she teleports, where everyone else's teleport is a
   sound. ReMixed made those four slots abilities of its own (its Dark Knight's Teleport 3, Summon Angel and Summon
@@ -479,6 +541,11 @@ battle, Testing).
   own now, and the build stops if two of ReMixed's events ever share one (no other pair did). Seen in the hidden PC
   game: the closing with Agrias, Valmafra and the Wizard, each with their own face, through its last line to the world
   map (`tests/quick/bervenia-dark-agrias-closing.txt`). *small*
+- [x] At the end of that closing Agrias walked in place at the edge of the screen while Valmafra and Elias had their
+  last words (seen on the Deck, 2026-11-28). ReMixed walks her off to the map's last tile on her row and leaves her
+  walking there, out of the PS1's narrower view; the remaster's wider one shows her. Now she's erased once she gets
+  there, before "It is not time." Seen in the hidden PC game: both last lines with her gone, and the scene on to the
+  world map (`tests/quick/bervenia-dark-agrias-closing.txt`). Not checked beside the PS1 or on a Deck yet. *small*
 - [x] Valmafra's unit card showed no primary skillset (seen on the Deck, 2026-11-25): her Arc Witch's Spell Strike
   had its name but no icon, and the remaster leaves a skillset with no icon off the card. All 21 skillsets ReMixed
   names that the remaster had left empty had the same gap (Blue Magic, Witchcraft, Combat Skill, Sorcery, Fellblade,
@@ -1160,25 +1227,50 @@ such glitch.)
 What ReMixed shows rather than what it does. Each needs the remaster's rebuilt battle or party menus, its text tables
 or new art, none of which the offline check can exercise; the rules behind them are ported.
 
+- [ ] ReMixed's Brave Story character pages (a tester, 2026-11-28, reading ReMixed's 1-A event: "Not sure what these
+  rumors and Bio info are"). ReMixed's events set each character's page state (the Persons variables 0x3C0-0x3FF, one
+  a character: 1-A's start sets Agrias's 0x3CE to 3 and Orlandu's 0x3CF to 4), and ReMixed rewrote pages and added its
+  own characters' (Balthier's several, WLDMES 0x224-0x227 and 0x4A4-0x4A7, besides others in its 0x219-0x25A and
+  0x499-0x4A7 runs). The port's Brave Story lists only the remaster's people with the remaster's text for each state,
+  so after 1-A Agrias's and Orlandu's pages show the remaster's text for those states, not ReMixed's 1-A ones, and
+  ReMixed's own characters (Balthier, Luso, Ashley) have no page. To find: where the remaster keeps its pages and
+  their states, then port ReMixed's text state by state (keep the remaster's where the story is the same). The rumor
+  in the same event (the Lionsguard, 0x2EC) is ReMixed's tavern rumor 0x1B, posted since 2026-11-28 (REMIXED_RUMORS).
+  *medium*
 - [ ] The status chance tier in the battle info window. The hit chance the remaster shows already follows the ported
-  tiers, as its preview runs the same formula code (simulated); only ReMixed's tier label is missing.
+  tiers, as its preview runs the same formula code (simulated); only ReMixed's tier label is missing. Looked at 2026-11-28: ReMixed draws the
+  tag as a UI sprite from 0x8015C540, reached from the info window's draw (0x8013527C, every redraw); the remaster's
+  window is its own UI, so the label needs a text or icon of the remaster's there (a UI hook, as Reveal Treasures'
+  dialog has). Not started.
 - [ ] Two Spells' menu extras: Cancel Casting between the two spells (a new battle-menu command; the remaster has no
   Cancel Casting), the second charge in the turn order, and no "charging" notice between them. The spells themselves
   work without them.
 - [ ] Previews and markers (turn and charge previews settled: the remaster's turn order shows charges): zodiac markers, cycling targets in a preview (three changes in
   the target-selection code), and Move-Find's hidden-item panels highlighted for units with Move-Find Item
   (0x8015C300).
-- [ ] Ability animations by unit type (read 2026-11-12): ReMixed gives 41 abilities a second animation for another
+- [x] Ability animations by unit type (read 2026-11-12): ReMixed gives 41 abilities a second animation for another
   kind of unit, so its monsters' reactions (A Save, Regenerator, Counter Magic and others) and its people's monster
   skills (the chocobos', Goblin Punch, Tentacle and others) move as that unit can, and 55 abilities another animation
   outright. The remaster plays its own animation for each ability, made for the units vanilla gave it. It shows in
   the ported battles: nine of the monster families' reactions are among those (Bull Demons' A Save, Ghouls' Sunken
   State, Dragons' Dragon Spirit, Morbols' Regenerator, Hydras' HP Restore, Bombs' Critical Quick, Flotiballs' Counter
-  Magic, Juravis' Counter Steal, Woodmen's Distribute). To check first: what a monster shows when one goes off.
-  *medium*
+  Magic, Juravis' Counter Steal, Woodmen's Distribute). To check first: what a monster shows when one goes off. Done 2026-11-28: ReMixed picks the variant by the shape
+  type of the acting unit's graphic (2 a chocobo's set of animations, 3 a monster's; the remaster keeps the same
+  table), and the port had only the defaults, so a Chocobo using Choco Attack got the people's new animation: seen in
+  the hidden PC game, it stands still through the attack (its set has nothing there), and a monster's A Save and the
+  others got the people's reaction pose. 38 abilities' variants now go into the remaster's table row as the acting
+  unit's action is set up (the other 3 are the default again or use values vanilla never has, as the defaults are
+  kept to). Seen in the hidden PC game beside a PS1 Chocobo's peck: the Chocobo's Choco Attack pecks and the hit
+  lands (`tests/quick/chocobo-ability-looks.txt`, 176 s, which also plays it the old way). The 55 abilities changed
+  outright came with the defaults (AbilityTypeData). Not seen yet: a monster's reaction (A Save and the others). *medium*
 - [ ] The monster dismissal's messages: ReMixed's own confirmation, and a result naming the item (parked 2026-11-05:
   the dialog draws its text from a copy the mod hasn't found; what's known is in `Patches/Dismissal.cs`). The poach
-  itself is ported and seen working on the Deck.
+  itself is ported and seen working on the Deck. Read again 2026-11-28 for
+  another way in: the dialog builder (0x121144) picks the dialog by the kind it's given, UIDialog 0x37, 0x38 or 0x39
+  (kinds 0 to 2), set through 0x29C6E0 on the box at +0x228, the name as its string. So the messages can come as new
+  UIDialog rows with ReMixed's texts, swapped in by number after the builder (Reveal Treasures' way: the build adds a
+  row like an existing one, the code mod sets it with 0x29C6E0), rather than by finding the text's copy. Still to
+  read in the game: which kind the confirmation and the result use, and ReMixed's two texts (WORLD's dialog 0x16).
 - [x] Per-job portraits (settled 2026-11-12): ReMixed's portrait number for each job is the WLDFACE portrait its world
   menus show for that job's units. The remaster draws every face (speech boxes, unit cards, unit lists) by the unit's
   graphic, so a generic or a monster already shows its own job's face there, the remaster's redraw of the same
@@ -1210,15 +1302,12 @@ or new art, none of which the offline check can exercise; the rules behind them 
   moves with ReMixed's own set of animations for its slot (built 2026-11-12, not seen in the game yet): until then
   the Lamia moved as the Hydras do, the blond man in red as a monster, and the purple-haired fighter and the knight
   in the red hood with the other set of poses vanilla gave those slots. *medium*
-- [ ] Luso's "Big Chocobo" at Mandalia must actually be visually enlarged (reported from the Deck, 2026-11-15).
-  Its boss stats are already ported (HP, PA and MA doubled; Speed reduced), but ReMixed also walks the PS1 sprite
-  object list and writes fields +0x325 and +0x327 to scale unit 0x86. Those sprite-object fields have no remaster
-  mapping yet, so the enhanced game draws an ordinary-sized Chocobo. Find the remaster sprite transform/scale fields
-  and apply the same effect without changing every Chocobo. Read 2026-11-18: ReMixed finds the object whose +0x134 is
-  the unit and writes 0x14 to +0x325 and 0x18 to +0x327 (no code of BATTLE.BIN's or SCUS's reads those offsets
-  directly). The remaster's sprite objects (from 0x260ABC) are 0x608 bytes with the unit pointer at +0xE8 and no float
-  fields, so the PS1's offsets don't carry over. Left: find the remaster's draw size, with the test mode's auto-battle
-  off so a change can be seen (`tests/quick/mandalia-koco.txt` reaches the battle). *medium*
+- [x] Luso's "Big Chocobo" at Mandalia is drawn larger, as in ReMixed (reported from the Deck, 2026-11-15; done
+  2026-11-28). Its boss stats were already ported. ReMixed makes Koco 1.25 wide and 1.5 tall through his sprite's own
+  size, which the remaster never used; `Patches/SpriteScale.cs` now draws his sprite at that size in the Mandalia scene
+  and battle. Measured in the battle against the ordinary chocobo behind him: 1.23 wide and 1.60 tall (the PS1, same
+  battle: about 1.35 and 1.48). The first two tries did nothing in the game (claimed seen at first, wrongly), and the
+  third crashed the game at the battle's start; each was found and fixed, with an offline check for each.
 - [x] ReMixed's characters in the story characters' second sprites (built 2026-11-12, not seen in the game yet):
   ReMixed gave each story character one sprite and put its own characters in the others. The remaster's own battles
   and scenes now draw their characters from the first ones, as ReMixed does: the guest Agrias of chapter 2, the guest
@@ -1264,12 +1353,16 @@ or new art, none of which the offline check can exercise; the rules behind them 
 - [x] Hirame's and Wright's unit-card names: their CharaName rows were blank in the remaster. Their units now use
   dedicated rows 0x36 and 0x37, including Hirame's crossed name bytes between 1-A's rescue and the Fort Zeakden
   branch. Checked offline; not seen in the game yet. *small*
-- [ ] The remaster's join screen ("New Party Member", "JOINED!") draws Ramza on its pedestal for Ashley (seen on the
-  PC, 2026-11-13; her name, face and level on it are hers). The PS1 has no such sprite (its "JOIN UP!" is over her
-  status screen). Not checked yet for the other joins ReMixed's events make (Luso's, Boco's: the screen shows for them
-  from 2026-11-18). Boco's (seen 2026-11-19) shows the stock layout: the joiner in the middle, Ramza at the side
-  offering Recruit and Refuse; so Ramza is as the remaster has him, and what Ashley's lacked was her own sprite in the
-  middle. *medium*
+- [x] The remaster's join screen ("New Party Member", "JOINED!") for Ashley (seen on the PC, 2026-11-13: Ramza on the
+  pedestal; the PS1 has no such sprite, its "JOIN UP!" is over her status screen). Ramza at the side is the stock
+  layout (Boco's and Luso's show it too, the joiner in the middle). Checked again 2026-11-28: she didn't join at all
+  any more. The Lich's battle writes her back into guest slot 52, and since 2026-11-27 the rule against a story
+  character joining twice counted that guest copy, kept her scene's join out, and the copy went with the scene. A
+  guest copy now keeps out only another guest's join (one that saves its formation, as chapter 2's Agrias); party
+  slots still keep out every repeat. Seen in the hidden PC game beside ReMixed on the PS1: the join screen with Ashley
+  in the middle in her own sprite, "JOINED!", and Ashley in the roster after her scene
+  (`tests/quick/lich-ashley-join-screen.txt`, 224 s with the fast-forward). Luso's and Boco's (2026-11-19 and 24)
+  showed their own sprites too; Luso's passed again with the change (2026-11-28). *medium*
 - [x] ReMixed's redraws of the ten vanilla event graphics its currently shipped scenes load (built 2026-11-15; 0x10
   seen in Mandalia on 2026-11-16): each goes where none of the remaster's own scenes looks for it, so those scenes
   keep their art. 0x10 (Luso's scenes) ships under its own number, which no remaster scene loads; the other nine
@@ -1368,10 +1461,15 @@ or new art, none of which the offline check can exercise; the rules behind them 
   ReMixed's E306 and E331 under both names. ReMixed rebuilt E331's data, not just its code: its header's later sections
   all start 0x1C bytes further on. Cleave, Scratch, Rally and Composure remain in Testing to prove which name the
   remaster draws. *small*
-- [ ] ReMixed's remaining music track: track 99, a new piece ReMixed
+- [x] ReMixed's remaining music track: track 99, a new piece ReMixed
   plays only in side chapter 1-A's volcano battle (0x0F8).
-  The remaster streams its own recordings (`sound/music/music_00099.sab`), not the PS1's sequences, so the piece needs
-  rendering and encoding in the remaster's sound format; until then that battle plays the remaster's track 99.
+  The remaster streams its own recordings (`sound/music/music_00099.sab`), not the PS1's sequences. Done 2026-11-28:
+  the piece recorded from ReMixed on the PS1 (its 0x0F8 Preparation Menu plays it) and encoded as the remaster's
+  music is, a looping HCA stream (`tools/music.py`, `tools/hca`), into the remaster's own file for track 99, which held
+  a piece that plays once. The whole piece loops (182 s); its level is the remaster's for a piece both have (track 42).
+  Its frames match the recording closely (29 dB), and the loop's seam is crossfaded. Seen in the hidden PC game: the
+  battle runs with it (`tests/quick/volcano-track-99.txt`; the harness mutes the game). Heard and approved by you
+  (2026-11-28, "track 99 sounds good"): the shipped HCA decoded back, two loops.
   Settled, the remaster drawing its own: the menu frames (FRAME.BIN), the font, the title and opening pictures
   (OPEN/), the tutorials (MENU/TUTO*, the remaster's text), the map titles (MAPTITLE.BIN), the item pictures
   (ITEM.BIN), the town backdrops (WLDBK.BIN) and the Bonus Content pictures (BONUS.BIN, its missions are posted in the
@@ -1385,10 +1483,13 @@ or new art, none of which the offline check can exercise; the rules behind them 
   remaster's uses one past the fifth, so nothing else changes. Seen in the hidden PC game (2026-11-19): the five drawn
   in their own colours, the grey one beside the PS1's (`tests/quick/brave-story-dark-knight-palettes.txt`, 81 s,
   which also reads each knight's colour from the game). *small*
-- [ ] Brave Story's fifth Dark Knight (round 3, orange with gold, standing behind the purple one) shows faint and
-  see-through in its opening scene, where ReMixed on the PS1 draws it solid (seen in the hidden PC game beside the
-  PS1's, 2026-11-19; its colours are its own). Not looked into: the remaster may fade a unit that its own map hides,
-  or the knight may stand where the remaster's map has a step in front of it. *small*
+- [x] Brave Story's fifth Dark Knight (round 3, orange with gold, standing behind the purple one) showed faint and
+  see-through in its opening scene, where ReMixed on the PS1 draws it solid (seen 2026-11-19). It wears a Vanish
+  Mantle: the remaster gives a unit its items' start statuses as a scene builds it, so it was Transparent, where the
+  PS1's scene units have none (all five status bytes 0 in that scene, Transparent only once the battle began). Now a
+  scenario of ReMixed's run as a scene (no formation in its record) builds its units without item start statuses,
+  their innate ones kept (2026-11-28). Seen in the hidden PC game beside the PS1's frame: solid, its status byte 0
+  (`tests/quick/brave-story-dark-knight-faint.txt`, 56 s). *small*
 
 ## Waiting for the story port
 
@@ -1542,6 +1643,19 @@ In order:
   campaign walk reaches the hub and its world-map exit. Seen in the game through the main hub, Spend CP, its named
   unit picker and a unit's upgrade menu; both story entrances, completing each kind of purchase and each exit still
   need an in-game pass. *large*
+- [x] The Depths of Murond after the main story's ending, and again from the taverns (2026-11-28; a tester asked
+  where it was). Until now only the Argath campaign and Hirame's chapter-3 branch led there, and once you left you
+  couldn't go back. Now the remaster's funeral goes on to the Depths' welcome and credits as ReMixed's does, and the
+  remaster's staff roll and clear save come from the Depths' Regular Ending, as on the PS1. After the first visit
+  the Tavern's Missions list the Depths of Murond and the Lion War's credits, as ReMixed's Bonus Content does;
+  choosing one asks "Go there?" and it starts as you leave town, with Leave in its menu in place of New Game+,
+  Continue+ and Regular Ending. Seen in the hidden PC game (2026-11-28): the funeral on to the Depths, its menu
+  with New Game+, Continue+ and Regular Ending, Regular Ending on to the remaster's epilogue and staff roll; the
+  posting, its "Go there?", the Depths from it with Leave in its menu, and Leave back to the world map
+  (`tests/quick/depths-from-funeral.txt`, `tests/quick/depths-posting.txt`). Found on the way and fixed: the
+  Depths' Formation went on to the remaster's own Tchigolith Fenlands scene afterwards instead of back to the
+  Depths, as ReMixed's way of queuing the next scene kept ReMixed's numbers (the Treasure Wheel's way back to the
+  tavern had the same fault); now it comes back to the Depths. *small*
 - [x] The Argath campaign's guests from a new game (2026-11-12): its battles and scenes take Delita (and Algus in two
   scenes, Alma in the final battle) as guests the story saved, which from a new game nobody had saved, so the second
   battle had an empty unit where Delita stands and crashed as it began (the regression pass). On the PS1 ReMixed makes

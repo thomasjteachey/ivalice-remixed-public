@@ -1,6 +1,6 @@
 """A headless PlayStation for scripted runs of the PS1's ReMixed: a small libretro frontend over ctypes.
 
-It runs a libretro PSX core with no window and no sound: frames, button presses, RAM reads and writes, save states,
+It runs a libretro PSX core with no window and no sound (its samples are kept only while `record` is on): frames, button presses, RAM reads and writes, save states,
 the memory card and screenshots. It uses RetroArch's own cores (the Deck's Flatpak, Steam's RetroArch on the PC);
 SwanStation works (and runs about 850 frames a second on the Deck), Beetle PSX (mednafen_psx) stalls on a black
 screen after the opening movie. docs/TESTING.md, "The PS1's ReMixed on the Deck and the PC", has the setup;
@@ -54,9 +54,10 @@ class Emu:
         self.want_frame = False
         self.frames = 0
         self.card = card
+        self.recording: list[bytes] | None = None  # the core's samples (16-bit stereo) while recording
         # The callbacks stay referenced from self, or ctypes would free them.
-        self._cb = [ENV(self._environment), VIDEO(self._video), AUDIO(lambda left, right: None),
-                    AUDIO_BATCH(lambda data, frames: frames), POLL(lambda: None), INPUT(self._input), LOG(self._log)]
+        self._cb = [ENV(self._environment), VIDEO(self._video), AUDIO(self._sample),
+                    AUDIO_BATCH(self._samples), POLL(lambda: None), INPUT(self._input), LOG(self._log)]
         lib.retro_set_environment(self._cb[0])
         lib.retro_set_video_refresh(self._cb[1])
         lib.retro_set_audio_sample(self._cb[2])
@@ -130,6 +131,15 @@ class Emu:
         if data and self.want_frame:
             self.frame = (C.string_at(data, pitch * height), width, height, pitch, self.pixel_format)
 
+    def _sample(self, left: int, right: int) -> None:
+        if self.recording is not None:
+            self.recording.append(struct.pack("<hh", left, right))
+
+    def _samples(self, data: int, frames: int) -> int:
+        if self.recording is not None and data:
+            self.recording.append(C.string_at(data, frames * 4))
+        return frames
+
     def _input(self, port: int, device: int, index: int, ident: int) -> int:
         if port != 0 or device & 0xFF != JOYPAD:
             return 0
@@ -172,6 +182,17 @@ class Emu:
         self.want_frame = False
         if self.frame:
             write_png(path, *self.frame)
+
+    def record(self) -> None:
+        """Keep the core's sound from now on, for write_wav."""
+        self.recording = []
+
+    def write_wav(self, path: str, rate: int = 44100) -> None:
+        """What was recorded since record(), as a 16-bit stereo WAV; recording stops."""
+        pcm, self.recording = b"".join(self.recording or []), None
+        with open(path, "wb") as f:
+            f.write(b"RIFF" + struct.pack("<I", 36 + len(pcm)) + b"WAVEfmt " + struct.pack(
+                "<IHHIIHH", 16, 1, 2, rate, rate * 4, 4, 16) + b"data" + struct.pack("<I", len(pcm)) + pcm)
 
     def _memory(self, kind: int) -> tuple[int, int]:
         return self.lib.retro_get_memory_data(kind), self.lib.retro_get_memory_size(kind)

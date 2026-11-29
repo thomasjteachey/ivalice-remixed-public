@@ -1,0 +1,20 @@
+# ReMixed's own track 99 in Mount Bervenia's dark-Agrias battle (0x2EB, ReMixed's 0x0F8): the file is the PS1's piece
+# recorded and encoded (tools/music.py, data/remixed/music/track99.hca). The summoning scene (0x1B6) fast, then the
+# 4 + 2 formation, then a minute of the battle with the track playing, checked to run on
+# with no error (seen 2026-11-28; the formation helper needed a second Commence try). The harness mutes the game, so this can't hear the piece: listen to it in a normal run.
+name Volcano battle plays ReMixed's track 99
+wait world depth=1 state=0 timeout=25
+send poke +0x11A7D10 1E
+send poke +0x11A7D12 1E
+send poke +0x11A7F40 1E 00
+copy roster 2 3
+send speed 5
+scenario 0x1B6
+wait log "scenario 0x2EB takes ReMixed's battle conditions" press=RETURN every=1 timeout=600
+send speed off
+wait log "formation: screen open" timeout=150
+formation units=4 second=2
+wait log "scenario 0x2EB's first walk" press=RETURN every=3 timeout=300
+shot battle-start
+wait seconds 60
+shot battle-60s

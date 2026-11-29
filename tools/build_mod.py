@@ -16,15 +16,19 @@ from __future__ import annotations
 
 import argparse
 import collections
+import contextlib
 import difflib
 import json
+import os
 import re
 import shutil
 import sqlite3
 import struct
 import subprocess
 import sys
+import tempfile
 import textwrap
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -33,12 +37,13 @@ from xml.sax.saxutils import escape
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import fft_text  # noqa: E402
+import music  # noqa: E402
 import remixed_help  # noqa: E402
 import sprites  # noqa: E402
 import title_plaque  # noqa: E402
 from names import Names  # noqa: E402
 from psxdisc import Disc  # noqa: E402
-from remixed import REPORT_DIR, ROOT, WORK, load_config, ppf_path, remixed_bin, vanilla_bin  # noqa: E402
+from remixed import BUILD_WORK, REPORT_DIR, ROOT, WORK, load_config, ppf_path, remixed_bin, vanilla_bin  # noqa: E402
 from tables import FilePair, u16  # noqa: E402
 
 # The Event Instruction Upgrade's event tools (the code/eiu submodule, eiu-ivalice-chronicles): PS1 events in the
@@ -567,7 +572,9 @@ def show(value: object, order: list[str] | None = None, field_name: str = "") ->
     if isinstance(value, frozenset):
         if not value:
             return "0" if field_name in EMPTY_AS_ZERO else "None"
-        return ", ".join(sorted(value, key=lambda n: order.index(n) if order and n in order else 0))
+        # The names' order, then by name: a set's own order changes with each run (Python's string hashing), and the
+        # builds are compared byte for byte (tools/test_parallel_builds.py).
+        return ", ".join(sorted(value, key=lambda n: (order.index(n) if order and n in order else 0, n)))
     return str(value)
 
 
@@ -806,7 +813,7 @@ CODE_RULES = ["unevadable", "team-targeting", "auras", "limit-charge", "status-t
               "taken-equipment", "victory-bonus",
               "move-find", "nemesis", "separate-saves", "remixed-events", "pack-files", "remixed-sprites",
               "remixed-faces", "old-guests", "guest-lookup", "map-movements", "remixed-scenarios", "world-roads",
-              "unit-presets", "story-ai"]
+              "quest-markers", "unit-presets", "story-ai", "ability-looks"]
 
 
 GEOMANCY_TABLE = 0x8015D350  # ReMixed's BATTLE.BIN: 12 x (status set, element, effect), one per Elemental
@@ -1018,6 +1025,91 @@ def ff16tools(cfg: dict, *args: object) -> None:
     subprocess.run([exe, *map(str, args), "-g", "fft"], check=True, capture_output=True)
 
 
+# The enhanced build's own files, unpacked once into work/ (unpack_once) and only read after: the worktrees' builds all
+# share it.
+EXTRACT = WORK / "remaster" / "extract" / "enhanced"
+
+
+@contextlib.contextmanager
+def work_lock(name: str):
+    """Hold work/locks/<name>.lock: one build at a time, across the worktrees that share work/. The system lets go of
+    it when the build ends, however it ends."""
+    path = WORK / "locks" / f"{name}.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a+b") as f:
+        if os.name == "nt":
+            import msvcrt
+            while True:
+                try:
+                    f.seek(0)
+                    msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError:
+                    time.sleep(0.2)
+        else:
+            import fcntl
+            fcntl.flock(f, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            if os.name == "nt":
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(f, fcntl.LOCK_UN)
+
+
+def put_once(src: Path, dst: Path) -> None:
+    """Move the file src to dst whole (a rename in dst's folder), unless another build already put it there: a build
+    reading a shared cache file never sees half of it."""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if dst.exists():
+        src.unlink()
+        return
+    part = dst.with_name(f".{dst.name}.{os.getpid()}.part")
+    shutil.move(src, part)
+    try:
+        os.rename(part, dst)  # fails where dst is there by now (Windows), or replaces it with the same bytes
+    except FileExistsError:
+        part.unlink()
+
+
+def unpack_once(cfg: dict, pack: str, member: str | None = None, done: Callable[[], bool] | None = None) -> Path:
+    """The enhanced build's data/enhanced/<pack> unpacked into EXTRACT once, for all the worktrees' builds: one file of
+    it (member, whose path is returned), or the whole pack (done says whether the files the caller needs are there; a
+    stamp in EXTRACT/.unpacked says a whole unpack finished). Each file is unpacked into a folder of this build's, then
+    renamed in, under a lock, so builds at once neither unpack over each other nor read half a file."""
+    target = EXTRACT / member if member else EXTRACT / ".unpacked" / pack
+    ready = (lambda: target.exists()) if member else (lambda: target.exists() and (done is None or done()))
+    if ready():
+        return target
+    with work_lock("extract"):
+        if member is None and done is not None and done():  # whole already (an earlier build's, before the stamps)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.touch()
+        if ready():
+            return target
+        EXTRACT.mkdir(parents=True, exist_ok=True)
+        temp = Path(tempfile.mkdtemp(prefix=".unpack-", dir=EXTRACT.parent))
+        try:
+            source = Path(cfg["target"]["tic_dir"]) / "data" / "enhanced" / pack
+            if member:
+                ff16tools(cfg, "unpack", "-i", source, "-f", member, "-o", temp)
+            else:
+                ff16tools(cfg, "unpack-all", "-i", source, "-o", temp)
+            for path in sorted(temp.rglob("*")):
+                if path.is_file():
+                    put_once(path, EXTRACT / path.relative_to(temp))
+        finally:
+            shutil.rmtree(temp, ignore_errors=True)
+        if member is None:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.touch()
+    if member and not target.exists():
+        sys.exit(f"FF16Tools didn't unpack {member} from {pack}")
+    return target
+
+
 def build_ability_overrides(cfg: dict, scus_old: bytes, scus_new: bytes, empty: set[int],
                             remaster_owned: dict[int, str], code_formulas: set[int]) -> OverrideResult:
     """ReMixed's ability attributes as the enhanced build's OverrideAbilityActionData table.
@@ -1029,12 +1121,8 @@ def build_ability_overrides(cfg: dict, scus_old: bytes, scus_new: bytes, empty: 
     are left alone.
     """
     result = OverrideResult()
-    work = WORK / "remaster" / "build" / "overrides"
-    base = WORK / "remaster" / "extract" / "enhanced" / "nxd" / "overrideabilityactiondata.nxd"
-    if not base.exists():
-        pack = Path(cfg["target"]["tic_dir"]) / "data" / "enhanced" / "0004.pac"
-        ff16tools(cfg, "unpack", "-i", pack, "-f", "nxd/overrideabilityactiondata.nxd",
-                  "-o", WORK / "remaster" / "extract" / "enhanced")
+    work = BUILD_WORK / "overrides"
+    base = unpack_once(cfg, "0004.pac", "nxd/overrideabilityactiondata.nxd")
     shutil.rmtree(work, ignore_errors=True)
     (work / "in").mkdir(parents=True)
     shutil.copy(base, work / "in")
@@ -1116,11 +1204,8 @@ PICKER_GUIDE = {"Key": 5023, "Key2": 0, "Unknown8": 26, "UnknownC": 1969}
 def build_job_menu_guide(cfg: dict) -> str:
     """The game's UIButtonGuide table with JOB_MENU_GUIDE's and PICKER_GUIDE's slots filled in. Returns a line for the
     report."""
-    work = WORK / "remaster" / "build" / "buttonguide"
-    base = WORK / "remaster" / "extract" / "enhanced" / "nxd" / "uibuttonguide.nxd"
-    if not base.exists():
-        pack = Path(cfg["target"]["tic_dir"]) / "data" / "enhanced" / "0004.pac"
-        ff16tools(cfg, "unpack", "-i", pack, "-f", "nxd/uibuttonguide.nxd", "-o", WORK / "remaster" / "extract" / "enhanced")
+    work = BUILD_WORK / "buttonguide"
+    base = unpack_once(cfg, "0004.pac", "nxd/uibuttonguide.nxd")
     shutil.rmtree(work, ignore_errors=True)
     (work / "in").mkdir(parents=True)
     shutil.copy(base, work / "in")
@@ -1314,9 +1399,52 @@ class Presentation:
                    names_old=names_old)
 
 
+# ReMixed's ability animations by the unit's kind (BATTLE.BIN 0x80159D00, read 2026-11-28): for an ability whose
+# halfword has variants, each [mask, charge effect, animation] is tried before the default, and the first whose mask
+# has bit (1 << the shape type of the actor's graphic) wins: 0x80094749 + graphic × 4, the table the remaster keeps at
+# exe+0x673301, where 2 is a chocobo's set of animations and 3 a monster's. 41 abilities have one: the people's monster
+# skills (Choco Attack, Self Destruct, the Breaths...) keep vanilla's animation for a chocobo (mask 4) or a monster
+# (mask 8), and the reactions (A Save, Regenerator, Counter Magic...) get a monster's own. The port's AbilityTypeData
+# holds the defaults; the code mod (AbilityLooks.cs) swaps a variant in for the acting unit.
+ABILITY_LOOK_INDEX, ABILITY_LOOK_HEADS, ABILITY_LOOK_POOL = 0x80093E10, 0x80093FD6, 0x800940BC
+# lui at, 0x8009; addu a0, at, v1; lbu v1, 0x3E10(a0); sll v1, v1, 1; addu a0, at, v1; lhu v1, 0x3FD6(a0);
+# lbu a1, 6(s0); andi a0, v1, 0xE000; andi v1, v1, 0x1FFF; addu v1, at, v1; srl a0, a0, 13; lui at, 0x8009;
+# sll a1, a1, 2; addu at, at, a1; lbu a1, 0x4749(at); ori a2, zero, 1; sllv a1, a2, a1 (0x80159D2C)
+ABILITY_LOOK_CODE = 0x80159D2C, bytes.fromhex(
+    "0980013c21202300103e8390000000004018030021202300d63f83940600059200e06430ff1f633021182300422304000980013c"
+    "802805002108250049472590010006340428a600")
+
+
+def ability_looks(battle_old: bytes, battle_new: bytes, presentation: Presentation) -> list[list[int]]:
+    """[ability, mask, charge effect, animation] for each of ReMixed's per-kind variants that differs from the
+    ability's ported default, with values vanilla's own table uses (as the defaults are kept to), and the default as
+    mask 0 for each ability with one (the mod loader writes the table after the code mod reads it)."""
+    f = lambda ram: ram - BATTLE_BASE  # noqa: E731
+    at, code = ABILITY_LOOK_CODE
+    if battle_new[f(at) : f(at) + len(code)] != code:
+        sys.exit("ReMixed's ability animation selector isn't the code this build expects (0x80159D2C).")
+    old = presentation.types_old
+    used_charge = {old[3 * i] for i in range(len(old) // 3)}
+    used_anim = {old[3 * i + 1] for i in range(len(old) // 3)}
+    looks = []
+    for i in range(len(old) // 3):
+        index = battle_new[f(ABILITY_LOOK_INDEX) + i]
+        head = int.from_bytes(battle_new[f(ABILITY_LOOK_HEADS) + 2 * index : f(ABILITY_LOOK_HEADS) + 2 * index + 2],
+                              "little")
+        pool = f(ABILITY_LOOK_POOL) + (head & 0x1FFF)
+        default = tuple(presentation.types_new[3 * i : 3 * i + 2])
+        for k in range(head >> 13):
+            mask, charge, animation = battle_new[pool + 3 * k : pool + 3 * k + 3]
+            if (charge, animation) != default and charge in used_charge and animation in used_anim:
+                looks.append([i, mask, charge, animation])
+        if looks and looks[-1][0] == i:
+            looks.append([i, 0, *default])
+    return looks
+
+
 # ---------------------------------------------------------------- code mod
 
-CODE_PROJECT = ROOT / "code" / "IvaliceRemixed.Check" / "IvaliceRemixed.Check.csproj"  # builds the DLL too
+CODE_PROJECT =ROOT / "code" / "IvaliceRemixed.Check" / "IvaliceRemixed.Check.csproj"  # builds the DLL too
 CODE_CHECK = "IvaliceRemixed.Check.exe"
 CODE_FILES = ["IvaliceRemixed.dll", "IvaliceRemixed.deps.json", "IvaliceRemixed.pdb"]
 EIU_FILES = ["EventInstructionUpgrade.dll", "EventInstructionUpgrade.deps.json", "EventInstructionUpgrade.pdb"]
@@ -1404,12 +1532,7 @@ STORY_EXPERIMENT: dict | None = None  # was {"event": 401, "marker": bytes([0xB0
 
 def remaster_event(cfg: dict, number: int) -> bytes:
     """The enhanced build's original event script (script/enhanced/eventNNN.e), extracted once into work/."""
-    extract = WORK / "remaster" / "extract" / "enhanced"
-    path = extract / "script" / "enhanced" / f"event{number:03d}.e"
-    if not path.exists():
-        pack = Path(cfg["target"]["tic_dir"]) / "data" / "enhanced" / "0005.pac"
-        ff16tools(cfg, "unpack", "-i", pack, "-f", f"script/enhanced/event{number:03d}.e", "-o", extract)
-    return path.read_bytes()
+    return unpack_once(cfg, "0005.pac", f"script/enhanced/event{number:03d}.e").read_bytes()
 
 
 def write_story_experiment(cfg: dict) -> str:
@@ -1616,6 +1739,9 @@ DISPATCH_UI_TEXT = {
     # line (the code mod's MissionPrompt), with the remaster's own button icons, as its formation's prompts have them.
     "missions_accept": "Accept this mission? It begins as you leave town.   <keyicon=ok> Yes   <keyicon=cancel> No",
     "missions_accepted": "Mission accepted. It begins as you leave town.",
+    # The same for the Depths of Murond's postings (VISITS), which are no missions.
+    "visit_accept": "Go there? It begins as you leave town.   <keyicon=ok> Yes   <keyicon=cancel> No",
+    "visit_accepted": "It begins as you leave town.",
 }
 # The Tavern's left menu (UIMenuButtonLeft: labels, descriptions, actions): row 3 Rumors and Errands, row 7 the same
 # with Errands locked ("???"). Dispatch Missions replaces Errands, as ReMixed's replaces vanilla's errands: row 3's
@@ -1775,6 +1901,39 @@ def paged_lines(lines: list[tuple[str, str]], menus: set[int],
     return out, pages
 
 
+# A list of answers with a sentence before it shows on the PS1 in two boxes: the sentence (its page), then the answers
+# (Beowulf's "Time certainly flies, doesn't it?" by Lionel, 0x09C's message 6, seen on the PS1 2026-11-28). The port
+# put both in one box, and the speech window grew past its three rows: four for Beowulf's, six and seven for Agrias's
+# at 1-A's river camp, which by the cliff at Lionel ran into the window's edge (a tester, 2026-11-28). So a menu whose
+# lead and answers come to more than MENU_ROWS rows shows its lead first, as a line of its own in the same box, and
+# then the answers alone (menu_leads; fitted_boxes shows the lead).
+MENU_ROWS = 3
+
+
+def menu_leads(lines: list[tuple[str, str]], menus: set[int],
+               count: int) -> tuple[list[tuple[str, str]], dict[int, int]]:
+    """lines with each spoken menu past MENU_ROWS rows (its lead's rows and its answers) cut to its answers, and its
+    lead added after the event's count messages as a line of its own; and the leads' line numbers by the menu's."""
+    out, leads = list(lines), {}
+    for n in sorted(menus):
+        if n > len(lines):
+            continue
+        speaker, text = lines[n - 1]
+        head, cursor, rest = text.partition("<cursor>")
+        tag = f'<speaker="{speaker}">'
+        if not speaker or not cursor or not head.startswith(tag):
+            continue
+        lead = head[len(tag):].strip("\n")
+        answers = rest.partition("<cursorend>")[0].split("\n")
+        if not lead or len(lead.split("\n")) + len(answers) <= MENU_ROWS:
+            continue
+        out += [("", "")] * (count - len(out))
+        out.append((speaker, " ".join(lead.split())))
+        leads[n] = len(out)
+        out[n - 1] = (speaker, tag + cursor + rest)
+    return out, leads
+
+
 def message_numbers(code: bytes, lengths: bytes,
                     shown: list[tuple[int, int | None]] | None = None) -> dict[int, int | None]:
     """The message shown by each MESSAGE (0x10) and 0x51 whose number ReMixed's code writes in as it runs (0xE6), by its
@@ -1917,7 +2076,7 @@ def parallel_speakers(lines: list[tuple[str, str]], psx: list[tuple[str, str]]) 
 
 def fitted_boxes(code: bytes, lengths: bytes, sizes: dict[int, int],
                  pages: dict[int, list[int]], menus: set[int] | frozenset[int] = frozenset(),
-                 close_at_end: bool = True
+                 close_at_end: bool = True, leads: dict[int, int] | None = None
                  ) -> tuple[bytes, int, int, int]:
     """ReMixed's event code (the PS1 layout) with its swaps to longer lines made boxes of their own (see CLOSE_BOX) and
     its long lines' later pages shown after their first (PAGE_CHARS). ReMixed kept both speakers' boxes open and
@@ -1930,8 +2089,10 @@ def fitted_boxes(code: bytes, lengths: bytes, sizes: dict[int, int],
     again). Acknowledged notices can page in box 3 as well. For numbers written in as ReMixed runs, message_numbers
     works them out for the PSP script (SCRIPT_VERSION); where it can't, its valid template still reopens the box.
     ``close_at_end`` is false for a split battle copy: that entry jumps over every dialogue opener to the shared END,
-    so emitting closes there creates an empty feather-cursor box instead of closing one."""
+    so emitting closes there creates an empty feather-cursor box instead of closing one. leads (menu_leads): a menu's
+    lead, shown in its box before the menu opens it (counted with the later pages)."""
     out, at, openers, pending, reopened, paged, switched = bytearray(), 0, {}, [], 0, 0, 0
+    leads = leads or {}
     menu_open: dict[int, bool] = {}  # each box: whether a list of answers holds it
     active_speech: int | None = None
     numbers = message_numbers(code, lengths)
@@ -1984,6 +2145,11 @@ def fitted_boxes(code: bytes, lengths: bytes, sizes: dict[int, int],
             if kind in SPEECH_BOXES and active_speech is not None and active_speech != kind:
                 out += close(active_speech)
                 switched += 1
+            if message in leads and not pending and pageable(ins):  # the lead in the box, then the answers
+                lead = bytearray(ins)
+                lead[3:5] = leads[message].to_bytes(2, "little")
+                out += bytes(lead) + WAIT_FOR_MESSAGES + close(kind)
+                paged += 1
             out += b"".join(pending) + ins
             pending = []
             openers[kind] = (ins, None if message is None else sizes.get(message, 0))
@@ -2006,9 +2172,13 @@ def fitted_boxes(code: bytes, lengths: bytes, sizes: dict[int, int],
             menu_swap = message is not None and (message in menus) != menu_open.get(ins[1], False)
             speech_switch = ins[1] in SPEECH_BOXES and active_speech != ins[1]
             resize = message is not None and (menu_swap or size is not None and sizes.get(message, 0) > size)
-            if speech_switch or resize:
+            led = message in leads and not pending
+            if speech_switch or resize or led:
                 if speech_switch and active_speech is not None:
                     out += close(active_speech)
+                if led:  # the lead in the box, then the answers
+                    out += box(opener, leads[message], ins[4]) + WAIT_FOR_MESSAGES
+                    paged += 1
                 again = box(opener, u16(ins, 2), ins[4])
                 # the message's offset in a 0x51 (1) is 2 in a MESSAGE: its PATCH_NEXTs go right before the MESSAGE
                 out += again[:6] + b"".join(bytes([0xE6, p[1] + 1]) + p[2:] for p in pending) + again[6:]
@@ -2312,7 +2482,7 @@ REMIXED_SCENARIOS |= SIDE_CHAPTER_A
 REMIXED_SCENARIOS |= {0xA4: 0x2FF}
 # Balthier at Dorter (0x098: a battle, "a petty thief who wants in the Church vaults"), from 0x369 (a number the
 # remaster leaves empty, below the per-event table's 0x377). Its start (REMIXED_WORLD_STARTS) waits on flag 0xB7, which
-# ReMixed sets from two tavern rumors (BALTHIER_RUMORS), as War of the Lions does: chapter 4's grass-whistle scene
+# ReMixed sets from two tavern rumors (REMIXED_RUMORS), as War of the Lions does: chapter 4's grass-whistle scene
 # (0x056) posts the thefts from the Church, which posts Bervenia's treasure for Dorter, which sets 0xB7. Its end hands
 # on to 0x099 (var 0x3B), Balthier's talk with Ramza and his join (0x78 7), which sets flag 0xB8 so the battle isn't
 # offered again; 0x099 takes the remaster's 439, behind Zalbag at Eagrose's start like 433-438. Found 2026-11-28 (a
@@ -2336,20 +2506,23 @@ REMIXED_SCENARIOS |= ZALBAG_AT_EAGROSE
 # location 15, a battle with Ramza and Agrias (made by 0xE0) whose conditions run 0x11B, where Hirame, whom Agrias
 # saved in 1-A's rescue (0x0F0), meets her again ("Thanks for saving me yet again"); 0x11B clears ReMixed's flag 0x2ED
 # and hands on to 0x103 and so to ReMixed's own final battle (0x07B), as the Algus campaign's end does. ReMixed's own
-# start (location 15's third entry, WORLD 0x80149A4C) is flag 0xAE = 1 and flag 0x2ED = 1, mode 1, which never holds:
-# only 0x112 sets 0xAE, after the rescue, on its way where Hirame wasn't revived (the ELSE of flag 0x81: Lorne's
-# prayers, Bryn's "Rest in peace"), and only 0x03A (chapter 3, story 0x22) sets 0x2ED, while 0xAE is 0; 1-A comes
-# before chapter 3, so ReMixed never plays 0x104 (read 2026-11-13). The port opens it where its scenes belong, with
-# Hirame saved: 0x112's way where she was revived sets 0x2ED (EVENT_CODE_INSERTS), as 0x03A would have later, so a
-# rescue declined ("There's no saving her...") or 1-A not taken leaves it shut. 0x104 starts on 0x2ED set and 0xAE
-# clear (0x03A's rule), the story at least 0x22 (WORLD_AT_LEAST), outside the Algus campaign; 0x11B's own clear of
-# 0x2ED shuts it again, so it's taken once. 0xAE clear also keeps it shut in a save where 0.9.0's start (0xAE set,
-# 0x2ED clear, its 0x11B setting 0x2ED) took it. 0x11B also clears two units' AI targets (PS1 +0x165-0x16A), which
-# the port doesn't map yet: they keep their battle data's. Decided 2026-11-12 (the user: ReMixed's way, open when
-# Hirame was saved); until 2026-11-13 the start waited on 0xAE set, so it opened when she died. Not seen in the game.
+# start (location 15's third entry, WORLD 0x80149A4C) is flag 0xAE = 1 and flag 0x2ED = 1, mode 1. 0x03A (chapter 3,
+# story 0x22) sets 0x2ED only while 0xAE is 0, that is when Hirame was saved in 1-A (0x112 sets 0xAE on its way where
+# she wasn't revived: the ELSE of flag 0x81, Lorne's prayers, Bryn's "Rest in peace"); 0x2ED is ReMixed's tavern rumor
+# 0x1C's flag (a rumor r is listed on flag 0x2D1 + r), the squatters at Fort Zeakden, and that rumor's text sets 0xAE
+# as it's read (REMIXED_RUMORS has how). So in ReMixed the branch opens with Hirame saved and the rumor read. Until
+# 2026-11-28 the port took 0xAE for "Hirame lost" (the rumor's code wasn't known: "never holds", read 2026-11-13) and
+# opened the branch on 0x2ED set and 0xAE clear, rumor or not, and the rumor went once read. Now ReMixed's: 0x112's way
+# where she was revived sets 0x2ED (EVENT_CODE_INSERTS), as 0x03A would have later, so a rescue declined ("There's no
+# saving her...") or 1-A not taken leaves it shut; from the story's 0x22 the rumor is listed while 0x2ED is set, its
+# text sets 0xAE (RUMOR_CODES), and 0x104 starts on both, the story at least 0x22 (WORLD_AT_LEAST), outside the Algus
+# campaign; 0x11B's own clear of 0x2ED shuts it again (and takes the rumor down), so it's taken once. (0.9.0's start, on
+# 0xAE set, never reached a player: Nexus began at 0.9.1.) 0x11B also clears two units' AI targets (PS1 +0x165-0x16A),
+# which the port doesn't map yet: they keep their battle data's. Decided 2026-11-12 (the user: ReMixed's way, open when
+# Hirame was saved), and 2026-11-28 (the user: fix every rumor the port missed). Not seen in the game.
 CHAPTER_3_BRANCH = {0x104: 0x375, 0x11B: 0x376}
 REMIXED_SCENARIOS |= CHAPTER_3_BRANCH
-HIRAME_LOST, CHAPTER_3_BRANCH_OPEN = 0xAE, 0x2ED
+ZEAKDEN_RUMOR_READ, CHAPTER_3_BRANCH_OPEN = 0xAE, 0x2ED
 # Blank remaster CharaName rows reserved for the branch's two named guests.
 HIRAME_NAME, WRIGHT_NAME = 0x36, 0x37
 # The Depths of Murond, ReMixed's post-game hub: 0x0A2 welcomes the player and offers its credits, then its scenario
@@ -2359,6 +2532,23 @@ HIRAME_NAME, WRIGHT_NAME = 0x36, 0x37
 # Continue+ paths return to the world map; its own return to 0x0A3 is renumbered with the rest of its code.
 DEPTHS_OF_MUROND = {0xA2: 0x1B2, 0xA3: 0x1B4}
 REMIXED_SCENARIOS |= DEPTHS_OF_MUROND
+# The main story's way into the Depths (asked 2026-11-28; a tester asked where it was). On the PS1 vanilla's battle code
+# ends the game after the funeral, scenario 0x147: its scenario end tests var 0x27 against 0x147 and goes to the staff
+# roll and the clear save (BATTLE 0x80142EB4; the remaster's 0x239A19, cmp eax, 0x147 -> game mode 0x13). ReMixed
+# turned that test to 0xFFFF, so its funeral (its 0x07C) hands on by its record to 0x0A2, and 0x0A3's Regular Ending
+# sets var 0x27 to 0xFFFF for the staff roll. The remaster's own funeral (event 327) plays in the port, so the code mod
+# (RemixedScenarios.InstallEnding) turns the remaster's test to REGULAR_ENDING and the funeral hands on to 0x0A2 (an
+# offer, write_remixed_scenarios), and 0x0A3's Regular Ending sets var 0x27 to REGULAR_ENDING (EVENT_CODE_PATCHES):
+# the remaster's scenario-word table is indexed by var 0x27, so 0xFFFF would read past it. REGULAR_ENDING is the
+# remaster's event 440, behind Zalbag at Eagrose's start (REMASTER_SCENES_SKIPPED), which never runs in the port; its
+# word is set to the world map's so the scenario end gets as far as the test. The code mod has both numbers too.
+REMASTER_FUNERAL = 0x147
+REGULAR_ENDING = 0x1B8
+# Flag 0x2D0: ReMixed's Bonus Content sets it for whichever entry it starts (WORLD 0x8013E5E8), and the Depths read it as
+# "came from the menu": 0x0A2 shows its credits without asking and goes back to the world map, 0x0A3 lists Leave in
+# place of New Game+, Continue+ and Regular Ending. ReMixed's funeral clears it; the remaster's doesn't, so the code mod
+# clears it as the funeral starts and sets it as a posting is accepted (RemixedScenarios), as ReMixed's menu does.
+FROM_THE_MENU = 0x2D0
 # Beowulf's quest (docs/analysis/story-flow-plan.md, "Beowulf's quest"): ReMixed tells the remaster's quest (the
 # tavern, the colliery's four battles, the "Warning!" battle, Cancer restoring Reis) with the same flags at the same
 # points, but its first colliery battle (0x091, map 30) adds dragon hunters who know Ramza for a heretic, and after Reis
@@ -2667,7 +2857,9 @@ EVENT_CODE_PATCHES: dict[int, list[tuple[bytes, bytes]]] = {
     0x0A3: [(bytes([0xC6, 0x70, 0x27, 0x48]),
              bytes([0xAE, 0x02, 0x00, 0x48, 0x00, 0xC4, 0x02, 0x03, 0x00, 0x70, 0x01])),
             (bytes([0xC6, 0x70, 0x43, 0x0F]),
-             bytes([0xAE, 0x02, 0x00, 0x0F, 0x00, 0xC4, 0x02, 0x03, 0x00, 0x70, 0x01]))],
+             bytes([0xAE, 0x02, 0x00, 0x0F, 0x00, 0xC4, 0x02, 0x03, 0x00, 0x70, 0x01])),
+            # Its Regular Ending: ReMixed's SET var 0x27, 0xFFFF (its staff roll's number), the port's REGULAR_ENDING.
+            (bytes([0xAE, 0x27, 0x00, 0xFF, 0xFF]), bytes([0xAE, 0x27, 0x00]) + REGULAR_ENDING.to_bytes(2, "little"))],
     # 0x0EA's opening marks Algus (Ramza in the Algus campaign) and Delita away (roster +0xD0 = 3) and Luso (0xF), so
     # ReMixed's formation leaves out the scene's guests; its Preparation Menu (0x192) and random battles' event (0x191)
     # clear those bits again, and the port ships neither, so the units would stay away for good. The remaster's
@@ -2767,7 +2959,7 @@ EVENT_CODE_DROPS: dict[int, list[bytes | tuple[bytes, int]]] = {
     0x11D: [bytes.fromhex("83 04 02 02 19 fc"), bytes.fromhex("e6 40 01 ce ff ff")],
     # Balthier's talk (0x099) ends by taking its two rumors down and setting two flags of its WORLD code's: ReMixed lists
     # rumor r on flag 0x2D1 + r, and so does the remaster, whose rumor 22 ("At Battle's End") is ReMixed's 0x16, so
-    # clearing 0x2E7 would take the remaster's down. The port lists the two (BALTHIER_RUMORS) until flag 0xB8, which
+    # clearing 0x2E7 would take the remaster's down. The port lists the two (REMIXED_RUMORS) until flag 0xB8, which
     # 0x099 still sets; 0x2E8 (its own row 23, a mission posting the code mod lists) is left as ReMixed has it. 0x2F0
     # and 0x3F5 are read by nothing the port ships, and 0x2F0 is the remaster's row 31's flag: left out.
     0x099: [bytes.fromhex("be e7 02 b0 e7 02 00 00"), bytes.fromhex("be f0 02 b0 f0 02 01 00"),
@@ -3052,7 +3244,15 @@ EVENT_CODE_INSERTS: dict[int, list[tuple[bytes, bytes]]] = {
     WHEEL: [(bytes.fromhex("10 10 63 09 00 90 00 00 00 00 00 00 00 00 03 e5 01 00"), WHEEL_CLOSE),
             (bytes.fromhex("c1 01 2a 00 7f 02 b0 01 00 00 38 e5 01 00"), WHEEL_CLOSE),
             (bytes.fromhex("9d 00 12 00 04"), WHEEL_CLOSE),
-             (bytes.fromhex("c4 22 08 00 2b 04"), WHEEL_CLOSE)]}
+             (bytes.fromhex("c4 22 08 00 2b 04"), WHEEL_CLOSE)],
+    # Mount Bervenia's closing on the volcano (0x0F7's LABEL 11, run as its copy AFTER_SPLITS[0x0F7]): after "Then let
+    # us make our departure" Agrias walks off west to (0, 11), the last tile of the map's row (VOLCANO is 10 wide), with
+    # no animation to end the walk on, so she keeps walking there. On the PS1 that tile is off the screen's edge; the
+    # remaster's wider view shows her at the edge of the frame walking in place through the last two lines (seen on the
+    # Deck, 2026-11-28). Once the Wizard has walked to his place (his WalkTo, end animation, WaitWalk and turn), she
+    # finishes her walk and is erased: gone off the map's edge before Valmafra's "It is not time."
+    0xF7: [(bytes.fromhex("28 92 00 08 09 00 00 08 01 79 92 00 02 00 29 92 00 2d 92 00 04 00 00 00"),
+            bytes.fromhex("29 90 00 46 90 00"))]}
 # 0x111, 1-A's start in the PSP script (SCRIPT_VERSION_SET), is 0x0EC's code but for the preset it loads: its fixes too.
 for _fixes in (EVENT_CODE_PATCHES, EVENT_CODE_MOVES, QUESTION_BOXES, EVENT_CODE_INSERTS):
     _fixes[0x111] = _fixes[0xEC]
@@ -3516,8 +3716,41 @@ def own_story_destinations() -> dict[int, dict[int, int]]:
     (Dorter all through 1-A, from stage 440). 1-A's are its world-map starts' places, as its objective lines are; the
     Algus campaign has none worked out, so its map shows no marker."""
     return {SIDE_CHAPTER_A_FLAG: side_chapter_destinations()}
-# The chapter-3 branch (CHAPTER_3_BRANCH): location 15, ReMixed's two flags in its order, 0xAE clear (Hirame not lost)
-# and 0x2ED set (opened by her rescue, shut once taken), then the story at least 0x22, outside the Algus campaign; mode
+
+
+# ReMixed's own quests on the world map (a tester's idea, 2026-11-28: "a map marker similar to the main story and
+# sidequests ... in a different color"). The remaster marks a place with its side quest's pin (the "Quest" part of the
+# place, its texture part PinQuest: blue) or its story's diamond ("Next", PinNext: gold); the PS1's map, vanilla's and
+# ReMixed's, has no marker at all, so the look is the remaster's in a colour of the mod's own. A quest of ReMixed's own is
+# each of its world-map starts (REMIXED_WORLD_STARTS: none of them is a start of the remaster's, which
+# REMASTER_STARTS_REPLACED keeps apart) outside its own stories (1-A, the Algus campaign: their way is the objective's
+# diamond, WorldRoads), while the start's checks hold. The code mod (Patches/QuestMarkers.cs) works the checks out as
+# the remaster's world-map program would: (1, var, value) equal, (2, var, value) at least, (3, var, value) at most, (4, 0,
+# character) the character in the roster.
+QUEST_MARKER_CHECK_EQUAL = 1
+
+
+def remixed_quest_markers() -> list[dict]:
+    """The code mod's list of ReMixed's own quests on the world map: each start's place, event and checks."""
+    own_flags = {mark for _, _, mark in OWN_STORY_STEPS}
+    quests = []
+    for location, conditions, event, _mode in REMIXED_WORLD_STARTS:
+        if any(len(c) == 2 and c[0] in own_flags and c[1] == 1 for c in conditions):
+            continue
+        checks = []
+        for condition in conditions:
+            if len(condition) == 2:
+                checks.append([QUEST_MARKER_CHECK_EQUAL, condition[0], condition[1]])
+            elif condition[2] == WORLD_PARTY_HAS:
+                checks.append([WORLD_PARTY_HAS, 0, condition[1]])
+            elif condition[2] in (WORLD_AT_LEAST, WORLD_AT_MOST):
+                checks.append([condition[2], condition[0], condition[1]])
+            else:
+                sys.exit(f"ReMixed's start of 0x{event:X} at {location} has a check the quest markers don't know")
+        quests.append({"place": location, "event": event, "checks": checks})
+    return quests
+# The chapter-3 branch (CHAPTER_3_BRANCH): location 15, ReMixed's two flags in its order, 0xAE set (the squatters
+# rumor read) and 0x2ED set (opened by her rescue, shut once taken), then the story at least 0x22, outside the Algus campaign; mode
 # 1, as ReMixed's. A check may name a row type: EnhancedWorldEvent's 2 is "at least" (it fails
 # while the variable is below the value; 3 is "at most"), which none of the remaster's own rows use. The remaster
 # makes each row into the PS1's program (0x343AF8: type 1 as 1, Unknown10, Unknown8's value; type 4 as 4 and the value;
@@ -3525,7 +3758,7 @@ def own_story_destinations() -> dict[int, dict[int, int]]:
 # and 0x80091518) read a variable and a value after it: so their rows carry both in Unknown8 (write_world_starts). Until
 # 2026-11-12 the build wrote only the value there, which made this start's program [2, 0x22] and read var 0x22 against
 # the next row's type, then the next row's variable as an opcode (past 0x2B: the location's check gave up).
-REMIXED_WORLD_STARTS += [(15, [(HIRAME_LOST, 0), (CHAPTER_3_BRANCH_OPEN, 1), (0x6E, 0x22, WORLD_AT_LEAST),
+REMIXED_WORLD_STARTS += [(15, [(ZEAKDEN_RUMOR_READ, 1), (CHAPTER_3_BRANCH_OPEN, 1), (0x6E, 0x22, WORLD_AT_LEAST),
                                (ALGUS_FLAG, 0)], 0x104, 1)]
 # Beowulf's arc (BEOWULF_QUEST): 0x09C at location 3 with Beowulf (0x1F) and Reis (0x0F) in the party (a check of type
 # 4, its value the character), the "Warning!" battle won (flag 0xAB) and the arc not over (0xB3, which 0x0A0 sets),
@@ -3809,33 +4042,62 @@ TAVERN_ACCEPT = ("(Press Start to go to the tavern.)", "(Choose Dispatch Mission
 TAVERN_POSTED = True
 if TAVERN_POSTED:
     MISSIONS[TAVERN_POSTING] = (TAVERN_SCENE, 15, 0x1B7)
-# ReMixed's ordinary rumor 0x1C points to the chapter-3 Fort Zeakden branch. It is not a mission posting: Start on it
-# does nothing. The code mod lists it only for the same window in which the branch can start: chapter 3 on, Hirame
-# saved, the branch still open, and outside the Algus campaign. It follows the postings so their shipped row numbers
-# remain stable.
-HIRAME_RUMOR = MISSION_RUMORS + len(MISSIONS)
-HIRAME_RUMOR_MESSAGE = 0x1C
-HIRAME_RUMOR_TITLE = "Squatters at Fort Zeakden"
-CONDITIONAL_RUMORS = {HIRAME_RUMOR: (0x22, CHAPTER_3_BRANCH_OPEN, HIRAME_LOST, ALGUS_FLAG)}
-# Balthier's two rumors (ReMixed's messages 0x16 and 0x17). A rumor's text can set event variables as it's shown (F5 66
-# F6 a F5 b F6 v: variable 10a + b = v; vanilla's Haunted Mine sets 0xA6 that way, and the remaster keeps those codes in
-# its Gossip row, +0x14 and +0x1C, applied only by the row's sidequest action). ReMixed lists rumor r on flag 0x2D1 + r:
-# its grass-whistle scene (0x056, at story 0x2B) sets 0x2E7, posting the thefts from the Church (0x16), whose text sets
-# 0x2E8, posting Bervenia's treasure for Dorter (0x17), whose text sets 0xB7 for Balthier's battle (0x098). The remaster
-# plays its own grass-whistle scene, and its rows 22 and 23 are its "At Battle's End" and a mission posting, so the two
-# get rows of their own after Fort Zeakden's, listed from story 0x2C (after the remaster's scene at 0x2B) until 0xB8
-# (0x099, Balthier joined), the second once 0x2E8 is set; the code mod sets each one's variables as its text is shown
-# (RemixedScenarios.RumorCodes). Message -> (title, its variables, which needn't be ReMixed's 0x2FA and 0x2FB: those
-# are the remaster's rows 41 and 42's flags and nothing the port ships reads them). Every town lists them, as the port's
-# conditional rumors aren't by town (War of the Lions has the first at Gollund, the second at Dorter).
-BALTHIER_RUMORS = {0x16: ("Thefts from the Church", [(0x2E8, 1)]),
-                   0x17: ("Bervenia's Gift to Dorter", [(0xB7, 1)])}
-BALTHIER_JOINED, BALTHIER_STORY = 0xB8, 0x2C
-BALTHIER_RUMOR = HIRAME_RUMOR + 1  # the first's row; the second's follows
-CONDITIONAL_RUMORS[BALTHIER_RUMOR] = (BALTHIER_STORY, 0, BALTHIER_JOINED, ALGUS_FLAG)
-CONDITIONAL_RUMORS[BALTHIER_RUMOR + 1] = (BALTHIER_STORY, 0x2E8, BALTHIER_JOINED, ALGUS_FLAG)
+# ReMixed's own tavern rumors (its WLDMES messages 0x16-0x1C, after vanilla's 22). Vanilla's way, which ReMixed keeps:
+# the bar lists rumor r on flag 0x2D1 + r, set by the event that posts it, and a rumor's text can set event variables
+# as it's shown (F5 66 F6 a F5 b F6 v: variable 10a + b = v; vanilla's Haunted Mine opens Beowulf's quest so, and the
+# remaster keeps those codes in its Gossip rows, +0x14 and +0x1C, applied only by a row's sidequest action). The
+# remaster's rows 22 and 23 are its "At Battle's End" and a mission posting, so ReMixed's get rows of their own after
+# the postings, and the code mod lists each while its conditions hold (CONDITIONAL_RUMORS: the story at least, a flag
+# set or 0, two flags clear or 0) and sets its variables as its text comes up under the list's cursor (RUMOR_CODES,
+# RemixedScenarios.RumorRead). Message -> (title, its variables, its conditions). Every town lists them, as the port's
+# rumors aren't by town (War of the Lions has the first two at Gollund and Dorter). Until 2026-11-28 only Fort
+# Zeakden's was listed, without its variable: a player on 0.9.45 never got Balthier's rumor; the user then: fix every
+# rumor the port missed.
+# - 0x1C, the squatters at Fort Zeakden (the chapter-3 branch, CHAPTER_3_BRANCH): posted with Hirame saved (0x2ED),
+#   from the story's 0x22, until 0x11B takes it down; its text sets 0xAE, which the branch's start waits on.
+# - 0x16 and 0x17, Balthier's (0x098): the grass-whistle scene (0x056, at story 0x2B: the remaster plays its own, so
+#   from 0x2C) posts the thefts from the Church, whose text sets 0x2E8, posting Bervenia's treasure for Dorter, whose
+#   text sets 0xB7 for his battle; both until he's joined (0xB8, 0x099).
+# - 0x19, Bremondt chosen as Lionel's liege: posted with the thefts (0x056, flag 0x2EA), until Beowulf's Bremondt arc
+#   is over (0x0A0, which sets 0xB3). Its text sets 0xB2, ReMixed's script setting, which the port fixes at the PSP
+#   script (SCRIPT_VERSION): left out.
+# - 0x1A, the Greene family's bridge, and 0x1B, the Lionsguard: posted by side chapter 1-A's events the port ships
+#   (0x0F5/0x115 set 0x2EB at its story 9; 0x0EC/0x111 set 0x2EC as it starts), never taken down; no variables.
+# - Left out: 0x18 (Hokuten deserters in an old thieves' fort), posted by 0x09B (Agrias and Ovelia meeting again) and
+#   taken down by 0x110 (the deserters and Orlandu), both ReMixed's own and not shipped yet; listed, it would point at
+#   nothing. ReMixed's 0x2FA-0x2FD (set by 0x16-0x19's texts too) are the remaster's rows 41-44's flags and read by
+#   nothing the port ships.
+ZEAKDEN_RUMOR, BALTHIER_JOINED, BALTHIER_STORY = 0x1C, 0xB8, 0x2C
+REMIXED_RUMORS = {
+    ZEAKDEN_RUMOR: ("Squatters at Fort Zeakden", [(ZEAKDEN_RUMOR_READ, 1)], (0x22, CHAPTER_3_BRANCH_OPEN, 0, ALGUS_FLAG)),
+    0x16: ("Thefts from the Church", [(0x2E8, 1)], (BALTHIER_STORY, 0, BALTHIER_JOINED, ALGUS_FLAG)),
+    0x17: ("Bervenia's Gift to Dorter", [(0xB7, 1)], (BALTHIER_STORY, 0x2E8, BALTHIER_JOINED, ALGUS_FLAG)),
+    0x19: ("Lionel's New Liege", [], (BALTHIER_STORY, 0, 0xB3, ALGUS_FLAG)),
+    0x1A: ("The Greene Family's Bridge", [], (0, 0x2EB, 0, 0)),
+    0x1B: ("The Lionsguard", [], (0, SIDE_CHAPTER_A_FLAG, 0, 0))}
+# Their Gossip rows after the postings, in this order, so the rows earlier builds shipped keep their numbers (Fort
+# Zeakden's 42 from 0.9.1, Balthier's 43 and 44 from 0.9.46).
+REMIXED_RUMOR_ROWS = {message: MISSION_RUMORS + len(MISSIONS) + k for k, message in enumerate(REMIXED_RUMORS)}
+CONDITIONAL_RUMORS = {REMIXED_RUMOR_ROWS[m]: conditions for m, (_, _, conditions) in REMIXED_RUMORS.items()}
 # A conditional rumor's variables, set as its text is shown: row -> [(variable, value)].
-RUMOR_CODES = {BALTHIER_RUMOR + k: codes for k, (_, codes) in enumerate(BALTHIER_RUMORS.values())}
+RUMOR_CODES = {REMIXED_RUMOR_ROWS[m]: codes for m, (_, codes, _) in REMIXED_RUMORS.items() if codes}
+# ReMixed's Bonus Content also lists the Depths of Murond (its entry 0, 0x0A3) and the Lion War's credits (entry 23,
+# 0x0A2), both from the Depths' first visit: 0x0A3 sets their flags 0x1A4 and 0x1BB as it opens. The remaster's event
+# 117 sets 0x1A4 for something of its own after Orbonne, so both wait on 0x1BB, which no remaster script touches. The
+# mod posts them in the Tavern's Missions as visits (their own question: RemixedScenarios.Visits), in rows after ReMixed's own
+# rumors (REMIXED_RUMORS) so the rows earlier builds gave the others stay. Entry 0 has no text in ReMixed (its list names it;
+# world message 0x5A8 is blank), so its posting is the mod's, from 0x0A2's welcome; the credits' is ReMixed's. Entry i ->
+# (ReMixed's scenario, the flag that posts it).
+DEPTHS_UNLOCK = 0x1BB
+VISITS = {0: (0xA3, DEPTHS_UNLOCK), 23: (0xA2, DEPTHS_UNLOCK)}
+VISIT_RUMORS = MISSION_RUMORS + len(MISSIONS) + len(REMIXED_RUMORS)
+DEPTHS_POSTING = ("Depths of Murond", [
+    "Spend the Completion Points your first completion of the game earned: learn powerful skills, enhance special "
+    "monsters, change Boco's job, Morph Reis back and forth while she keeps her stats and skills, or transmigrate "
+    "your units back to level 1 with a stat bonus. The Forbidden Tome there changes the game's difficulty.",
+    "Selling your Treasures and Lands earns more CP, with a bonus for selling them all at once.",
+    "(Select this to go there. It begins as you leave town.)"])
+VISIT_ACCEPT = ("(Press Start to view event.)", "(Select this to view it. It begins as you leave town.)")
 # ReMixed's events read a mission's unlock (flag 0x1A4 + entry, which its story events set) as the story's stage: the
 # Treasure Wheel's gil a chest (500 to 10,000), its loot's least tier, its gold chests (from Shades of the Past's
 # unlock) and its cash-in for JP (from All-Star Melee's), and Be A Beta's loot set. The remaster's story never sets
@@ -3951,8 +4213,8 @@ def mission_posting(message: bytes, title: str | None = None,
 
 
 def write_mission_postings(cfg: dict) -> str:
-    """ReMixed's missions (MISSIONS) as postings among the remaster's tavern rumors, plus the Fort Zeakden rumor
-    (CONDITIONAL_RUMORS). Which rows the bar lists, and Start on a posting, are the code mod's (RemixedScenarios,
+    """ReMixed's missions (MISSIONS) as postings among the remaster's tavern rumors, plus ReMixed's own rumors
+    (REMIXED_RUMORS). Which rows the bar lists, and Start on a posting, are the code mod's (RemixedScenarios,
     from the scenarios file). Returns a line for the report."""
     with Disc(remixed_bin(cfg)) as disc:
         messages = disc.read(disc.find("WORLD/WLDMES.BIN")).split(b"\xfe")
@@ -3969,23 +4231,26 @@ def write_mission_postings(cfg: dict) -> str:
                                     "Title": title if i == TAVERN_POSTING else MISSION_TITLE.format(title),
                                     "Text": "\n\n".join(paragraphs)}
         titles.append(title)
-    _, rumor_text = remixed_line(messages[HIRAME_RUMOR_MESSAGE])
-    rows[HIRAME_RUMOR] = {"DLCFlags": 0, "Unknown4": 0, "Unknown8": 0, "Unknown14": "[]", "Unknown1C": "[]",
-                           "UserSituationID": 0, "IconId": 0, "UnkBool2C": 0,
-                           "Title": HIRAME_RUMOR_TITLE, "Text": rumor_text}
-    for k, (message, (title, codes)) in enumerate(BALTHIER_RUMORS.items()):
+    for message, (title, codes, _) in REMIXED_RUMORS.items():
         found = [(10 * a[0] + b[0], v[0])
                  for a, b, v in re.findall(rb"\xf5\x66\xf6(.)\xf5(.)\xf6(.)", messages[message], re.S)]
         if not set(codes) <= set(found):
             raise SystemExit(f"ReMixed's rumor 0x{message:X} doesn't set {codes} (it sets {found})")
         _, text = remixed_line(messages[message])
-        rows[BALTHIER_RUMOR + k] = {"DLCFlags": 0, "Unknown4": 0, "Unknown8": 0, "Unknown14": "[]", "Unknown1C": "[]",
-                                    "UserSituationID": 0, "IconId": 0, "UnkBool2C": 0, "Title": title, "Text": text}
+        rows[REMIXED_RUMOR_ROWS[message]] = {"DLCFlags": 0, "Unknown4": 0, "Unknown8": 0, "Unknown14": "[]",
+                                             "Unknown1C": "[]", "UserSituationID": 0, "IconId": 0, "UnkBool2C": 0,
+                                             "Title": title, "Text": text}
+    for k, i in enumerate(VISITS):
+        title, paragraphs = DEPTHS_POSTING if i == 0 else mission_posting(messages[MISSION_TEXTS + i], accept=VISIT_ACCEPT)
+        rows[VISIT_RUMORS + k] = {"DLCFlags": 0, "Unknown4": 0, "Unknown8": 0, "Unknown14": "[]", "Unknown1C": "[]",
+                                  "UserSituationID": 0, "IconId": 0, "UnkBool2C": 0,
+                                  "Title": title, "Text": "\n\n".join(paragraphs)}
+        titles.append(title)
     if max(rows) >= 64:
         raise SystemExit("the bar lists rumors 0-63; the postings don't fit")
     line = add_nxd_rows(cfg, "gossip.en", "Gossip-en", rows, "0004.en.pac")
-    balthier = ", ".join(title for title, _ in BALTHIER_RUMORS.values())
-    return f"{len(MISSIONS)} postings ({', '.join(titles)}), {HIRAME_RUMOR_TITLE} and Balthier's ({balthier}); {line}"
+    rumors = ", ".join(title for title, _, _ in REMIXED_RUMORS.values())
+    return f"{len(MISSIONS) + len(VISITS)} postings ({', '.join(titles)}) and {len(REMIXED_RUMORS)} rumors ({rumors}); {line}"
 
 
 # ROUND_SLOTS: the battle entries of the missions in rounds (MISSION_ROUND_CHAINS) go in runs of consecutive slots, one
@@ -4569,6 +4834,15 @@ def location_scenario_code(code: bytes, lengths: bytes, unsafe: set[int], empty:
         elif op == 0xB0 and u16(ins, 1) == WORLD_QUEUE_VAR and scenarios and u16(ins, 3) in scenarios:
             queued = scenarios[u16(ins, 3)]  # ADD var 0x55, a scenario: handed on to at the scene's world-map word
             ins[3:5] = bytes(2)
+        elif op == 0xAE and u16(ins, 1) == WORLD_QUEUE_VAR and scenarios and u16(ins, 3) in scenarios:
+            # SET var 0x55, a scenario, which the remaster's world map runs next too (it reads var 0x55, 0x247A4C's
+            # caller): the mod's number, not ReMixed's, which is one of the remaster's own scenes. The Depths' Formation
+            # (0x0A3: SET var 0x55, 0xA3, then the world map) went on to the remaster's 0xA3, Tchigolith Fenlands
+            # (seen in the hidden PC game, 2026-11-28); the Treasure Wheel's way back to the tavern (0x0C3) is the same.
+            ins[3:5] = scenarios[u16(ins, 3)].to_bytes(2, "little")
+        elif op == 0xCD and ins[1] & 0xF3 == 0x80 and scenarios and (ins[3] << 8) + ins[2] in scenarios:
+            ours = scenarios[(ins[3] << 8) + ins[2]]  # the world map with a scenario named (var 0x27): the mod's number
+            ins[2:4] = bytes([ours & 0xFF, ours >> 8])
         elif op == 0xCE and u16(ins, 1) in unsafe and after[AFTER_BATTLE_VARS[0]] == 0 \
                 and after[AFTER_BATTLE_VARS[2]] == AFTER_BATTLE_RETURN and after[AFTER_BATTLE_VARS[1]]:
             back = after[AFTER_BATTLE_VARS[1]]  # event 8's return (AFTER_BATTLE_RETURN)
@@ -4775,12 +5049,9 @@ def second_group_conditions(code: bytes, lengths: bytes) -> list[tuple[int, str]
     return []
 
 def nxd_sqlite(cfg: dict, file: str, pack_name: str = "0004.pac") -> Path:
-    """The game's nxd/<file>.nxd (extracted once) as a fresh SQLite file in work/."""
-    work = WORK / "remaster" / "build" / file
-    base = WORK / "remaster" / "extract" / "enhanced" / "nxd" / f"{file}.nxd"
-    if not base.exists():
-        pack = Path(cfg["target"]["tic_dir"]) / "data" / "enhanced" / pack_name
-        ff16tools(cfg, "unpack", "-i", pack, "-f", f"nxd/{file}.nxd", "-o", WORK / "remaster" / "extract" / "enhanced")
+    """The game's nxd/<file>.nxd (extracted once) as a fresh SQLite file in this build's BUILD_WORK."""
+    work = BUILD_WORK / file
+    base = unpack_once(cfg, pack_name, f"nxd/{file}.nxd")
     shutil.rmtree(work, ignore_errors=True)
     (work / "in").mkdir(parents=True)
     shutil.copy(base, work / "in")
@@ -4801,7 +5072,7 @@ def add_nxd_rows(cfg: dict, file: str, table: str, rows: dict[int, dict], pack_n
     """The game's NXD table in nxd/<file>.nxd with a row (column -> value, Key added) for each key it lacks, after
     edit (which gets the table's database and returns a note) changes the game's own rows. Returns a line for the
     report."""
-    work = WORK / "remaster" / "build" / file
+    work = BUILD_WORK / file
     db = sqlite3.connect(nxd_sqlite(cfg, file, pack_name))
     note = edit(db) if edit else ""
     have = {k for (k,) in db.execute(f'select Key from "{table}"')}
@@ -4823,7 +5094,7 @@ def add_nxd_rows(cfg: dict, file: str, table: str, rows: dict[int, dict], pack_n
 def replace_nxd_rows(cfg: dict, file: str, table: str, rows: dict[int, list[dict]]) -> str:
     """The game's NXD table in nxd/<file>.nxd with the rows of each key (its first key column, Key) replaced by the
     given rows (column -> value, Key added). Returns a line for the report."""
-    work = WORK / "remaster" / "build" / file
+    work = BUILD_WORK / file
     db = sqlite3.connect(nxd_sqlite(cfg, file))
     for key, new in rows.items():
         db.execute(f'delete from "{table}" where Key = ?', (key,))
@@ -5238,7 +5509,7 @@ def write_scenario_texts(cfg: dict, written: list[tuple[list[int], int, list]]) 
     taken = nxd_keys(cfg, "scenarioid", "ScenarioId")
     free = (k for k in range(SCENARIO_TEXT_FIRST_KEY, 10000) if k not in taken)
     texts = {next(free): text for text in written}
-    english = WORK / "remaster" / "build" / "speakers"
+    english = BUILD_WORK / "speakers"
     shutil.rmtree(english, ignore_errors=True)
     (english / "in").mkdir(parents=True)
     shutil.copy(english_nxd(cfg, "Speaker"), english / "in")
@@ -5255,7 +5526,7 @@ def write_scenario_texts(cfg: dict, written: list[tuple[list[int], int, list]]) 
                 new_speakers[key] = {"DLCFlags": 0, "Name": speaker}
     out = MOD_DIR / "FFTIVC" / "data" / "enhanced" / "nxd" / "text" / "scenario"
     out.mkdir(parents=True, exist_ok=True)
-    work = WORK / "remaster" / "build" / "pzd"
+    work = BUILD_WORK / "pzd"
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     for key, (event, first, lines) in texts.items():
@@ -5281,7 +5552,7 @@ def write_scenario_texts(cfg: dict, written: list[tuple[list[int], int, list]]) 
                         edit=lambda db: drop_reused_texts(db, owned))
     # Audit the final table, not only the generated scripts: a line id can be perfectly valid yet draw blank when a
     # second ScenarioId row claims the same event and the runtime loads that other PZD file first.
-    db = sqlite3.connect(WORK / "remaster" / "build" / "scenarioid" / "table.sqlite")
+    db = sqlite3.connect(BUILD_WORK / "scenarioid" / "table.sqlite")
     owners: dict[int, list[int]] = {event: [] for event in owned}
     for key, ids in db.execute('select Key, EventIds from "ScenarioId"'):
         for event in json.loads(ids or "[]"):
@@ -5304,7 +5575,7 @@ def write_world_starts(cfg: dict) -> str:
     do). Each goes after the location's own entries. Returns a line for the report."""
     if not REMIXED_WORLD_STARTS:
         return "none"
-    work = WORK / "remaster" / "build" / "enhancedworldevent"
+    work = BUILD_WORK / "enhancedworldevent"
     db = sqlite3.connect(nxd_sqlite(cfg, "enhancedworldevent"))
     table = "EnhancedWorldEvent"
     done = []
@@ -5474,7 +5745,7 @@ def check_algus_campaign(lengths: bytes, presets: bytes) -> str:
 
     # The world map as built, and the party on it from the campaign's start: its location (var 0x31) and the places
     # and roads its flags show (flag 0x200 + a place).
-    db = sqlite3.connect(WORK / "remaster" / "build" / "enhancedworldevent" / "table.sqlite")
+    db = sqlite3.connect(BUILD_WORK / "enhancedworldevent" / "table.sqlite")
     entries: dict[int, dict[int, list]] = collections.defaultdict(lambda: collections.defaultdict(list))
     for location, entry, kind, values, variable, first, second in db.execute(
             'select Key, Key2, Type, Unknown8, Unknown10, Unknown14, Unknown18 from "EnhancedWorldEvent" '
@@ -5610,7 +5881,7 @@ NO_NAME_IDS = {0x00, 0xFE, 0xFF}  # a generic's, and the battle data's "none"
 def battle_unit_name_ids() -> dict[int, set[int]]:
     """Name id -> the battle entries whose units the port's battle data (the mod's files, else the remaster's: ENTD 1-4,
     the added entries, ReMixed's scenarios' own units in REMIXED_SCENARIOS_FILE) name by it."""
-    stock = WORK / "remaster" / "extract" / "enhanced" / "fftpack"
+    stock = EXTRACT / "fftpack"
     built = MOD_DIR / "FFTIVC" / "data" / "enhanced" / "fftpack"
     uses: dict[int, set[int]] = collections.defaultdict(set)
     files = [(f"battle_entd{k}_ent.bin", (k - 1) * 0x80) for k in range(1, 5)] + [(ADDED_ENTRIES_FILE, 0x200)]
@@ -5694,11 +5965,8 @@ def update_root_nxl(cfg: dict) -> str:
     shipped = sorted(out.glob("*.nxd"))
     if not shipped:
         return "no tables"
-    base = WORK / "remaster" / "extract" / "enhanced" / "nxd" / "root.nxl"
-    if not base.exists():
-        ff16tools(cfg, "unpack", "-i", Path(cfg["target"]["tic_dir"]) / "data" / "enhanced" / "0004.pac",
-                  "-f", "nxd/root.nxl", "-o", WORK / "remaster" / "extract" / "enhanced")
-    work = WORK / "remaster" / "build" / "root-nxl"
+    base = unpack_once(cfg, "0004.pac", "nxd/root.nxl")
+    work = BUILD_WORK / "root-nxl"
     shutil.rmtree(work, ignore_errors=True)
     (work / "in").mkdir(parents=True)
     for path in shipped:
@@ -5726,12 +5994,33 @@ def update_root_nxl(cfg: dict) -> str:
 
 def remaster_fftpack(cfg: dict, name: str, pack: str = "0002.pac") -> bytes:
     """One of the enhanced build's fftpack files, extracted once into work/."""
-    extract = WORK / "remaster" / "extract" / "enhanced"
-    path = extract / "fftpack" / name
-    if not path.exists():
-        ff16tools(cfg, "unpack", "-i", Path(cfg["target"]["tic_dir"]) / "data" / "enhanced" / pack,
-                  "-f", f"fftpack/{name}", "-o", extract)
-    return path.read_bytes()
+    return unpack_once(cfg, pack, f"fftpack/{name}").read_bytes()
+
+
+# ReMixed's own track 99 (its MUSIC_99.SMD, a new piece for side chapter 1-A's volcano battle 0x0F8): the remaster
+# streams recordings, not the PS1's sequences, so it's ReMixed's piece as the PS1 plays it, recorded from ReMixed in
+# SwanStation (tools/deck/psx step.py `record`, from 0x0F8's Preparation Menu, 2026-11-28) and encoded to HCA with its
+# loop (tools/hca, VGAudio): the whole piece loops (182.02 s), so the file is two passes, looping over the second, its
+# last 4096 samples crossfaded into those before the loop's start (the passes differ by the SPU's phase). Its level is
+# the remaster's for the same piece on both sides (track 42, the formation's: 1.166 × the PS1's RMS at a volume of 0.6).
+# It goes into the remaster's own music_00099.sab, which held a piece that plays once, with the loop's flags.
+REMIXED_TRACK_99 = ROOT / "data" / "remixed" / "music" / "track99.hca"
+REMIXED_TRACK_99_VOLUME = 0.6
+MUSIC_99 = "sound/music/music_00099.sab"
+
+
+def write_remixed_music(cfg: dict) -> str:
+    """ReMixed's track 99 in the remaster's music file. Returns a line for the report."""
+    template = unpack_once(cfg, "0006.pac", MUSIC_99)
+    hca = REMIXED_TRACK_99.read_bytes()
+    built = music.build(template.read_bytes(), hca, REMIXED_TRACK_99_VOLUME)
+    out = MOD_DIR / "FFTIVC" / "data" / "enhanced" / MUSIC_99
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(built)
+    info = music.hca_info(hca)
+    start = info["loop"][0] * 1024 + info["loop"][2] - info["insert"]
+    return (f"track 99 from ReMixed's PS1 ({info['frames'] * 1024 / info['rate']:.0f} s, looping from "
+            f"{start / info['rate']:.2f} s), {len(built) // 1024} KB")
 
 
 # The enhanced build has a modern 1920 x 840 title logo in its UI pack. The older FFTPACK opntitle.tex is the
@@ -5746,7 +6035,7 @@ TITLE_LABEL = "IVALICE REMIXED {version}"
 
 def write_title_screen(cfg: dict) -> str:
     """Draw the release's version on the enhanced UI logo's plaque and ship it in the game's .tex container."""
-    work = WORK / "remaster" / "build" / "title-logo"
+    work = BUILD_WORK / "title-logo"
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     source = work / title_plaque.BASE.name
@@ -5970,7 +6259,8 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
     jobs += [(theirs, battle, REMIXED_SCENARIOS[theirs]) for theirs, battle in BATTLE_SPLITS.items()]
     jobs += [(theirs, split, None) for theirs, split in AFTER_SPLITS.items()]  # their post-battle runs: as themselves
     jobs += [(theirs, ours, None) for theirs, ours in TAVERN_EVENTS.items()]  # events alone: no record of their own
-    shared_text: dict[int, tuple] = {}  # a split's scene -> its text: (lines, menus, syncs, pages)
+    shared_text: dict[int, tuple] = {}  # a split's scene -> its text: (lines, menus, syncs, pages, leads)
+    menu_leads_shown = 0  # spoken menus past MENU_ROWS rows whose lead shows first (menu_leads)
     unit_presets: dict[int, bytes] = {}  # the mod's scenario -> its 16 units' presets (UNIT_PRESETS_FILE)
     menu_scenarios = {REMIXED_SCENARIOS[s] for s in MENU_BATTLES.values()}
     menu_battles: dict[int, tuple[int, int]] = {}  # the mod's scenario -> its battle's formations (MENU_BATTLES)
@@ -6186,9 +6476,9 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
         # remaster's layout naming those lines.
         block = test_evt[theirs * 0x2000:(theirs + 1) * 0x2000]
         at = int.from_bytes(block[:4], "little")
-        lines, first, menus, syncs, pages = [], None, set(), set(), {}
+        lines, first, menus, syncs, pages, leads = [], None, set(), set(), {}, {}
         if scene is not None:  # the scene's lines, again in a text of its own
-            lines, menus, syncs, pages = shared_text[scene]
+            lines, menus, syncs, pages, leads = shared_text[scene]
             at = -1
         if 4 <= at < 0x2000:
             messages = fixed_messages(remixed_messages(block[at:]), MESSAGE_FIXES.get(theirs, []))
@@ -6223,6 +6513,9 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
             if theirs not in SLOTTED:
                 lines, made = twin_speakers(lines, script_twins(raw_code, lengths), pages)
                 twin_named += made
+            if theirs not in SLOTTED and theirs not in DYNAMIC_MENU_PLACEHOLDERS and theirs not in TAVERN:
+                lines, leads = menu_leads(lines, menus, len(messages))
+                menu_leads_shown += len(leads)
         templated: dict[int, str] = {}
         twins: dict[int, int] = {}
         laid_out: list[int] = []  # templated lines no one speaks: their line breaks kept as they fill in
@@ -6261,7 +6554,7 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
                 sys.exit("no line ids left for ReMixed's text")
             texts_written.append(([ours], first, lines))
             if theirs in BATTLE_SPLITS and scene is None:
-                shared_text[ours] = (lines, menus, syncs, pages)
+                shared_text[ours] = (lines, menus, syncs, pages, leads)
             message_bases.append((ours, first - PZD_MESSAGE_OFFSET - 1, len(lines)))  # message n: line base + n
             if theirs in SLOTTED:
                 slot_events.append({"event": ours, "first": first,
@@ -6380,7 +6673,7 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
         ps1, made, paged, switched = fitted_boxes(
             ps1, lengths, {n: len(text) for n, (_, text) in enumerate(lines, 1)}, pages,
             menus if theirs not in SLOTTED and theirs not in DYNAMIC_MENU_PLACEHOLDERS else frozenset(),
-            close_at_end=not (theirs in BATTLE_SPLITS and scene is not None)
+            close_at_end=not (theirs in BATTLE_SPLITS and scene is not None), leads=leads
         )  # the tavern's menus are its own (TallMenus)
         boxes_reopened += made
         pages_shown += paged
@@ -6430,7 +6723,7 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
     done.append(write_scenario_texts(cfg, texts_written))
     done.append(f"{menus_all} menu(s), {menus_shown} named by a MESSAGE as it stands (the rest through 0xE6)")
     done.append(f"{sync_sets} wait(s) for ReMixed's text code made sets")
-    done.append(f"{boxes_reopened} swap(s) to a longer line made boxes of their own, {pages_shown} later page(s) of long lines shown in boxes of their own, {notices_closed} notice box(es) closed after their wait")
+    done.append(f"{boxes_reopened} swap(s) to a longer line made boxes of their own, {pages_shown} later page(s) of long lines shown in boxes of their own, {notices_closed} notice box(es) closed after their wait, {menu_leads_shown} spoken menu(s) past {MENU_ROWS} rows with their lead shown first")
     done.append(f"{speech_boxes_switched} speaker switch(es) close the inactive speech box before the next line")
     done.append(f"{objects_dropped} 3D-object instruction(s) on the build's own map looks made waits")
     done.append(f"{graphics_rerouted} LoadEVTCHR instruction(s) routed to ReMixed-only redraws")
@@ -6466,8 +6759,15 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
                                                            for k, s in places)
             + len(message_bases).to_bytes(2, "little") + b"".join(e.to_bytes(2, "little") + b.to_bytes(2, "little")
                                                                   + n.to_bytes(2, "little") for e, b, n in message_bases))
-    # The hand-offs that offer side chapter 1-A: (the remaster's scenario, the one it hands on to, the mode).
+    # The remaster's scenarios the code mod hands on elsewhere: (the remaster's scenario, the one it hands on to, the
+    # mode). The end of chapter 1 offers side chapter 1-A; the funeral goes on to the Depths of Murond, and the Depths'
+    # Regular Ending gets a world-map word so the remaster's scenario end reaches its staff-roll test (REGULAR_ENDING).
     offers = [(CHAPTER_1_END, REMIXED_SCENARIOS[0xEC], 0x81)] if 0xEC in REMIXED_SCENARIOS else []
+    if 0xA2 in REMIXED_SCENARIOS:
+        if REGULAR_ENDING in REMIXED_SCENARIOS.values() or not any(
+                REGULAR_ENDING in chain for chain in REMASTER_SCENES_SKIPPED.values()):
+            sys.exit(f"REGULAR_ENDING (0x{REGULAR_ENDING:X}) must be a remaster scenario that never runs in the port")
+        offers += [(REMASTER_FUNERAL, REMIXED_SCENARIOS[0xA2], 0x81), (REGULAR_ENDING, 0, 0x80)]
     data += len(offers).to_bytes(2, "little") + b"".join(
         s.to_bytes(2, "little") + t.to_bytes(2, "little") + bytes([m]) for s, t, m in offers)
     # The units of the scenarios past the free slots: (the mod's scenario, its 16 units), OWN_ENTRY_SLOT.
@@ -6482,13 +6782,19 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
         data += b"".join(bytes([len(n.encode())]) + n.encode() for n in names)
     # ReMixed's missions posted in the taverns (MISSIONS): the posting's rumor, the mod's scenario, the story progress
     # from which it's posted (0xFFFF: only by the flag) and that flag (0: none).
+    # The Depths' visits (VISITS) follow, posted by their flag alone.
     for i, (theirs, _, _) in MISSIONS.items():
         if u16(world, MISSION_BATTLES - WORLD_BASE + 2 * i) != theirs:
             raise SystemExit(f"ReMixed's mission {i} isn't scenario 0x{theirs:X}")
-    data += len(MISSIONS).to_bytes(2, "little") + b"".join(
-        b"".join(v.to_bytes(2, "little") for v in (MISSION_RUMORS + k, REMIXED_SCENARIOS[theirs],
-                                                   0xFFFF if progress is None else progress, flag))
-        for k, (i, (theirs, progress, flag)) in enumerate(MISSIONS.items()))
+    for i, (theirs, _) in VISITS.items():
+        if u16(world, MISSION_BATTLES - WORLD_BASE + 2 * i) != theirs:
+            raise SystemExit(f"ReMixed's Bonus Content entry {i} isn't scenario 0x{theirs:X}")
+    postings = [(MISSION_RUMORS + k, REMIXED_SCENARIOS[theirs], 0xFFFF if progress is None else progress, flag)
+                for k, (theirs, progress, flag) in enumerate(MISSIONS.values())]
+    visits = [(VISIT_RUMORS + k, REMIXED_SCENARIOS[theirs], 0xFFFF, flag)
+              for k, (theirs, flag) in enumerate(VISITS.values()) if theirs in REMIXED_SCENARIOS]
+    data += len(postings + visits).to_bytes(2, "little") + b"".join(
+        b"".join(v.to_bytes(2, "little") for v in posting) for posting in postings + visits)
     # The battles played after a scene (MENU_BATTLES): (the mod's scenario, its two formations, u8 count, the events
     # whose scene hands on to it), for the code mod to set their second run up as ReMixed's Preparation Menu does.
     data += len(menu_battles).to_bytes(2, "little")
@@ -6522,6 +6828,9 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
         b"".join(v.to_bytes(2, "little") for v in code) for code in codes)
     done.append(f"{len(reloads)} map reload(s) with the entry ReMixed's code names ("
                 + ", ".join(f"0x{s:X}'s of 0x{e:X}" for s, e, _ in reloads) + ")")
+    # The postings that are visits, not missions (VISITS): their rumors, for the code mod's own question on them.
+    data += len(visits).to_bytes(2, "little") + b"".join(rumor.to_bytes(2, "little") for rumor, _, _, _ in visits)
+    done.append(f"{len(visits)} of the postings visit the Depths of Murond (VISITS), and the funeral hands on there")
     if len(menu_battles) != len(set(MENU_BATTLES.values())):
         sys.exit("a scenario of MENU_BATTLES has no battle")
     done.append(f"{len(menu_battles)} battle(s) set up again after their scene, as ReMixed's Preparation Menu does")
@@ -6840,14 +7149,21 @@ def remaster_instruction_size(table: bytes, code: bytes, at: int) -> int:
 def stock_scenario_ids(cfg: dict, name: str) -> set[int]:
     """The line ids of the remaster's English text file nxd/text/scenario/<name> (scenarioNNNN.pzd), from its YAML,
     made once into work/ (the whole pack 0004.en.pac is unpacked the first time)."""
-    extract = WORK / "remaster" / "extract" / "enhanced" / "nxd" / "text" / "scenario"
+    extract = EXTRACT / "nxd" / "text" / "scenario"
     pzd = extract / name.replace(".pzd", ".en.pzd")
     yaml = pzd.with_suffix(".yaml")
     if not yaml.exists():
-        if not pzd.exists():
-            ff16tools(cfg, "unpack-all", "-i", Path(cfg["target"]["tic_dir"]) / "data" / "enhanced" / "0004.en.pac",
-                      "-o", WORK / "remaster" / "extract" / "enhanced")
-        subprocess.run([cfg["tools"]["ff16tools"], "pzd-conv", "-i", str(pzd)], check=True, capture_output=True)
+        unpack_once(cfg, "0004.en.pac", done=pzd.exists)
+        with work_lock("extract"):  # pzd-conv writes the YAML beside its input: on a copy, then renamed in whole
+            if not yaml.exists():
+                temp = Path(tempfile.mkdtemp(prefix=".pzd-", dir=EXTRACT.parent))
+                try:
+                    shutil.copy(pzd, temp / pzd.name)
+                    subprocess.run([cfg["tools"]["ff16tools"], "pzd-conv", "-i", str(temp / pzd.name)], check=True,
+                                   capture_output=True)
+                    put_once(temp / yaml.name, yaml)
+                finally:
+                    shutil.rmtree(temp, ignore_errors=True)
     return {int(i) for i in re.findall(r"^- Id: (\d+)$", yaml.read_text(encoding="utf-8"), re.M)}
 
 
@@ -6858,7 +7174,7 @@ def check_remaster_text(cfg: dict) -> str:
     of the duel borrows from 287's file, did (2026-11-28). ReMixed's own scripts have tools/check_event_dialogue.py.
     Run after the text and the events are written. Exits with what's wrong. Returns a line for the report."""
     table = remaster_length_table(cfg)
-    built = WORK / "remaster" / "build"
+    built = BUILD_WORK
     files = {key: name for key, _, name in sqlite3.connect(built / "scionfiles" / "table.sqlite").execute(
         'select * from "ScionFiles"')}
     owners: dict[int, list[str]] = {}
@@ -7005,11 +7321,9 @@ def audit_stock_event_graphics(cfg: dict, graphics: set[int]) -> int:
 def write_event_graphics(cfg: dict) -> str:
     """The remaster's event graphics with REMIXED_EVENT_GRAPHICS from ReMixed's disc, as fftpack/event_evtchr_bin.bin in
     the mod. Returns a line for the report."""
-    tic = Path(cfg["target"]["tic_dir"]) / "data" / "enhanced"
-    extract = WORK / "remaster" / "extract" / "enhanced"
+    extract = EXTRACT
     source = extract / "fftpack" / "event_evtchr_bin.bin"
-    if not source.exists():
-        ff16tools(cfg, "unpack-all", "-i", tic / "0002.pac", "-o", extract)
+    unpack_once(cfg, "0002.pac", done=source.exists)
     graphics = bytearray(source.read_bytes())
     with Disc(vanilla_bin(cfg)) as vanilla, Disc(remixed_bin(cfg)) as patched:
         theirs_vanilla, theirs = FilePair(vanilla, patched).get(EVTCHR_FILE)
@@ -7046,10 +7360,8 @@ def write_event_graphics(cfg: dict) -> str:
     collisions = sorted(set(entries) & sprite_entries)
     if collisions:
         sys.exit(f"event graphics and unit sprites share replacement texture entries: {collisions}")
-    g2d = WORK / "remaster" / "extract" / "enhanced" / "system" / "ffto" / "g2d.dat"
-    if not g2d.exists():
-        tic = Path(cfg["target"]["tic_dir"]) / "data" / "enhanced"
-        ff16tools(cfg, "unpack-all", "-i", tic / "0007.pac", "-o", WORK / "remaster" / "extract" / "enhanced")
+    g2d = EXTRACT / "system" / "ffto" / "g2d.dat"
+    unpack_once(cfg, "0007.pac", done=g2d.exists)
     neutral = sprites.g2d_entry(g2d, EVENT_NEUTRAL_PALETTE_TEXTURE)
     if len(neutral) != 512 * 442 or any(neutral):
         sys.exit(f"event palette texture 0x{EVENT_NEUTRAL_PALETTE_TEXTURE:X} isn't the expected neutral 512x442 map")
@@ -7108,11 +7420,10 @@ REMIXED_EFFECTS = (306, 331)
 
 def write_remixed_effects(cfg: dict) -> str:
     """Ship ReMixed's changed PS1 effect files under both names the enhanced remaster reads."""
-    extract = WORK / "remaster" / "extract" / "enhanced"
+    extract = EXTRACT
     effect_dir = extract / "fftpack" / "effect"
-    if not all((effect_dir / f"effect_e{effect:03d}_bin.bin").exists() for effect in REMIXED_EFFECTS):
-        tic = Path(cfg["target"]["tic_dir"]) / "data" / "enhanced"
-        ff16tools(cfg, "unpack-all", "-i", tic / "0002.pac", "-o", extract)
+    unpack_once(cfg, "0002.pac",
+                done=lambda: all((effect_dir / f"effect_e{effect:03d}_bin.bin").exists() for effect in REMIXED_EFFECTS))
     output = MOD_DIR / "FFTIVC" / "data" / "enhanced" / "fftpack" / "effect"
     output.mkdir(parents=True, exist_ok=True)
     with Disc(vanilla_bin(cfg)) as vanilla, Disc(remixed_bin(cfg)) as patched:
@@ -7258,7 +7569,7 @@ def remaster_sprite_sets(cfg: dict) -> dict[int, list[int]]:
     entries from 0x200) use in the mod's battle data as built (the remaster's file where the mod has none): sprite set
     -> entries. A special character's sprite set is its graphic, so ReMixed's art for one that the remaster still
     draws would show in its battles."""
-    stock = WORK / "remaster" / "extract" / "enhanced" / "fftpack"
+    stock = EXTRACT / "fftpack"
     built = MOD_DIR / "FFTIVC" / "data" / "enhanced" / "fftpack"
     entry_bytes = UNITS_PER_EVENT * UNIT_SIZE
     used: dict[int, list[int]] = {}
@@ -7298,7 +7609,7 @@ def write_remaster_moves(cfg: dict) -> str:
     """The remaster's own added entries (ADDED_ENTRIES_FILE, from 0x200) with its units off the slots ReMixed gave its
     own characters (REMASTER_MOVED_SPRITE_SETS), into the mod. Returns a line for the report."""
     out = MOD_DIR / "FFTIVC" / "data" / "enhanced"
-    stock = WORK / "remaster" / "extract" / "enhanced" / "fftpack" / ADDED_ENTRIES_FILE
+    stock = EXTRACT / "fftpack" / ADDED_ENTRIES_FILE
     added = bytearray(stock.read_bytes())
     moved = move_remaster_units(added, 0x200)
     if moved:
@@ -7309,13 +7620,10 @@ def write_remaster_moves(cfg: dict) -> str:
 
 def stock_event_paths(cfg: dict) -> list[Path]:
     """The enhanced build's 560 stock event scripts (script/enhanced/eventNNN.e), extracted into work/."""
-    extract = WORK / "remaster" / "extract" / "enhanced"
+    extract = EXTRACT
     scripts = extract / "script" / "enhanced"
+    unpack_once(cfg, "0005.pac", done=lambda: len(list(scripts.glob("event*.e"))) == 560)
     paths = sorted(scripts.glob("event*.e"))
-    if len(paths) != 560:
-        ff16tools(cfg, "unpack-all", "-i", Path(cfg["target"]["tic_dir"]) / "data" / "enhanced" / "0005.pac",
-                  "-o", extract)
-        paths = sorted(scripts.glob("event*.e"))
     if len(paths) != 560:
         raise ValueError(f"the enhanced script pack has {len(paths)} event files, expected 560")
     return paths
@@ -7433,12 +7741,8 @@ MENU_SPEAKER_VALUE = 1  # the Speaker value of the remaster's own menu lines (Ma
 
 def remaster_scenario_yaml(cfg: dict, key: int) -> str:
     """The remaster's English text file scenarioNNNN.en.pzd (pack 0004.en.pac) as FF16Tools' YAML, extracted once."""
-    extract = WORK / "remaster" / "extract" / "enhanced"
-    pzd = extract / "nxd" / "text" / "scenario" / f"scenario{key:04d}.en.pzd"
-    if not pzd.exists():
-        ff16tools(cfg, "unpack", "-i", Path(cfg["target"]["tic_dir"]) / "data" / "enhanced" / "0004.en.pac",
-                  "-f", f"nxd/text/scenario/{pzd.name}", "-o", extract)
-    work = WORK / "remaster" / "build" / "remaster-text"
+    pzd = unpack_once(cfg, "0004.en.pac", f"nxd/text/scenario/scenario{key:04d}.en.pzd")
+    work = BUILD_WORK / "remaster-text"
     work.mkdir(parents=True, exist_ok=True)
     shutil.copy(pzd, work / pzd.name)
     subprocess.run([cfg["tools"]["ff16tools"], "pzd-conv", "-i", str(work / pzd.name)], check=True, capture_output=True)
@@ -7614,7 +7918,7 @@ def write_wiegraf_duel_choice(cfg: dict, test_evt: bytes) -> str:
         sys.exit(f"the port's event {d['event']} names line(s) {sorted(missing)} in neither scenario {d['scenario']} "
                  f"nor {d['change_scenario']}")
     rows = borrowed + rows
-    work = WORK / "remaster" / "build" / "remaster-text"
+    work = BUILD_WORK / "remaster-text"
     path = work / f"scenario{d['scenario']:04d}.en.yaml"
     path.write_text(yaml + "".join(rows), encoding="utf-8")
     subprocess.run([cfg["tools"]["ff16tools"], "pzd-conv", "-i", str(path)], check=True, capture_output=True)
@@ -7651,7 +7955,7 @@ ENTRY_OVERRIDE_KEYS = ("Key", "Key2")
 def write_entry_overrides(cfg: dict) -> str:
     """The remaster's OverrideEntryData with its sprite sets moved and its cells that undo the port's battle data at
     none (ENTRY_OVERRIDE_FIELDS), into the mod. Run after the battle data is written. Returns a line for the report."""
-    stock_dir = WORK / "remaster" / "extract" / "enhanced" / "fftpack"
+    stock_dir = EXTRACT / "fftpack"
     built_dir = MOD_DIR / "FFTIVC" / "data" / "enhanced" / "fftpack"
     names = [f"battle_entd{k}_ent.bin" for k in range(1, 5)]
     expected = b"".join(bytes(_moved_copy(stock_dir / n, (k - 1) * 0x80)) for k, n in enumerate(names, 1))
@@ -7723,10 +8027,9 @@ def write_remixed_sprites(cfg: dict, battle_old: bytes, battle_new: bytes
     remaster_sets = remaster_animation_sets(cfg, battle_old)
     # A texture an alias frees (0x38's, which draws as the Bard) is free only while that alias isn't held back.
     freed = {now: graphic for graphic, (_, now) in REMIXED_SPRITE_ALIASES.items()}
-    g2d = WORK / "remaster" / "extract" / "enhanced" / "system" / "ffto" / "g2d.dat"
-    if SPRITE_REMASTER_ART and not g2d.exists():
-        tic = Path(cfg["target"]["tic_dir"]) / "data" / "enhanced"
-        ff16tools(cfg, "unpack-all", "-i", tic / "0007.pac", "-o", WORK / "remaster" / "extract" / "enhanced")
+    g2d = EXTRACT / "system" / "ffto" / "g2d.dat"
+    if SPRITE_REMASTER_ART:
+        unpack_once(cfg, "0007.pac", done=g2d.exists)
     with Disc(remixed_bin(cfg)) as patched, Disc(vanilla_bin(cfg)) as vanilla:
         for graphic in sorted(REMIXED_SPRITES):
             if graphic < 0x80 and remasters.get(graphic):
@@ -7875,7 +8178,7 @@ def write_dark_knight_shapes(cfg: dict) -> str:
 # (Patches/RemixedFaces.cs). The mod loader serves the files as the game names them.
 FACE_FOLDER = "ui/ffto/common/face"
 FACE_TEMPLATE = "wldface_096_08_uitx"  # the male Squire's face, whose parts (cells, names) every face shares
-FACE_STAGING = WORK / "build-faces"  # the faces as PNGs for FF16Tools (cleared each build)
+FACE_STAGING = BUILD_WORK / "faces"  # the faces as PNGs for FF16Tools (cleared each build)
 FACE_CACHE = WORK / "cache" / "faces"  # the .tex FF16Tools made of each picture, by its hash
 # The remaster's fold (0x0F8338) by graphic, where it isn't the graphic itself (read 2026-11-12). It files the story
 # characters' faces under their second sprite sets: Agrias's (0x1E) under 0x34, Rafa's (0x29) under 0x19, Mustadio's
@@ -7912,12 +8215,7 @@ def write_remixed_faces(cfg: dict, sprite_data: list[list[int]]) -> tuple[str, l
     img-conv from PNGs, one run per distinct picture, cached) and parts files, a pair per palette 8-15, under the
     graphic's own number. Returns a line for the report and the DLL's data: [graphic, its face]."""
     import hashlib
-    tic = Path(cfg["target"]["tic_dir"]) / "data" / "enhanced"
-    extract = WORK / "remaster" / "extract" / "enhanced"
-    template_file = extract / FACE_FOLDER / "textureparts" / f"{FACE_TEMPLATE}.utexpt"
-    if not template_file.exists():
-        ff16tools(cfg, "unpack", "-i", tic / "0008.pac", "-f", f"{FACE_FOLDER}/textureparts/{FACE_TEMPLATE}.utexpt",
-                  "-o", extract)
+    template_file = unpack_once(cfg, "0008.pac", f"{FACE_FOLDER}/textureparts/{FACE_TEMPLATE}.utexpt")
     template = template_file.read_bytes()
     template_path, parts = sprites.texture_parts(template)
     if template_path != f"{FACE_FOLDER}/texture/{FACE_TEMPLATE}.tex":
@@ -7944,7 +8242,7 @@ def write_remixed_faces(cfg: dict, sprite_data: list[list[int]]) -> tuple[str, l
             subprocess.run([exe, "img-conv", "-i", png], check=True, capture_output=True)
             if not png.with_suffix(".tex").exists():
                 sys.exit(f"FF16Tools made no texture of {png}")
-            shutil.move(png.with_suffix(".tex"), cached)
+            put_once(png.with_suffix(".tex"), cached)
             made += 1
         shutil.copy2(cached, out / "texture" / f"{name}.tex")
         (out / "textureparts" / f"{name}.utexpt").write_bytes(
@@ -8001,11 +8299,9 @@ def write_map_looks(cfg: dict) -> str:
     RefinedBgSystemTexture (LOOK_LIGHTS_FROM's, with its pictures), each over the game's placeholder rows for the map.
     Returns a line for the report."""
     import maps
-    tic = Path(cfg["target"]["tic_dir"]) / "data" / "enhanced"
-    extract = WORK / "remaster" / "extract" / "enhanced"
+    extract = EXTRACT
     classic = extract / "fftpack" / "map"
-    if not all((classic / f"map_map{n:03d}_gns.bin").exists() for n in NEW_LOOKS):
-        ff16tools(cfg, "unpack-all", "-i", tic / "0002.pac", "-o", extract)
+    unpack_once(cfg, "0002.pac", done=lambda: all((classic / f"map_map{n:03d}_gns.bin").exists() for n in NEW_LOOKS))
     db = sqlite3.connect(nxd_sqlite(cfg, "refinedbgsystemtexture"))
     lights = [dict(zip(("Key2", "Key3", "DLCFlags", "Comment", "Unknown8", "Unknown10"), row)) for row in db.execute(
         'select Key2, Key3, DLCFlags, Comment, Unknown8, Unknown10 from "RefinedBgSystemTexture" where Key = ? '
@@ -8015,9 +8311,7 @@ def write_map_looks(cfg: dict) -> str:
                              for name in json.loads(row[column] or "[]") if name})
     source = extract / "bg" / "textures" / f"{LOOK_LIGHTS_FROM:03d}"
     for name in light_pictures:
-        if not (source / f"{name}.tga").exists():
-            ff16tools(cfg, "unpack", "-i", tic / "0000.pac", "-f", f"bg/textures/{LOOK_LIGHTS_FROM:03d}/{name}.tga",
-                      "-o", extract)
+        unpack_once(cfg, "0000.pac", f"bg/textures/{LOOK_LIGHTS_FROM:03d}/{name}.tga")
     bg = MOD_DIR / "FFTIVC" / "data" / "enhanced" / "bg"
     pack_maps = MOD_DIR / "FFTIVC" / "data" / "enhanced" / "fftpack" / "map"
     shutil.rmtree(pack_maps, ignore_errors=True)
@@ -8099,12 +8393,7 @@ def write_map_looks(cfg: dict) -> str:
 
 def english_nxd(cfg: dict, table: str) -> Path:
     """The enhanced build's original English NXD for a name table, extracted once into work/."""
-    extract = WORK / "remaster" / "extract" / "enhanced"
-    nxd = extract / "nxd" / f"{table.lower()}.en.nxd"
-    if not nxd.exists():
-        pack = Path(cfg["target"]["tic_dir"]) / "data" / "enhanced" / "0004.en.pac"
-        ff16tools(cfg, "unpack", "-i", pack, "-f", f"nxd/{table.lower()}.en.nxd", "-o", extract)
-    return nxd
+    return unpack_once(cfg, "0004.en.pac", f"nxd/{table.lower()}.en.nxd")
 
 
 DISPATCH_TRAINING = {
@@ -8152,7 +8441,7 @@ def write_dispatch_text(cfg: dict, test_evt: bytes) -> str:
     keys 211 onward are the native-control hierarchy (main menu and Proposition categories). Training keeps keys
     96-102 so an in-flight 0.9.6 course remains compatible.
     """
-    work = WORK / "remaster" / "build" / "dispatch"
+    work = BUILD_WORK / "dispatch"
     shutil.rmtree(work, ignore_errors=True)
     (work / "in").mkdir(parents=True)
     shutil.copy(english_nxd(cfg, "Profit"), work / "in")
@@ -8280,7 +8569,7 @@ def remaster_owned_abilities(cfg: dict, scus_old: bytes) -> dict[int, str]:
     if len(hits) != 1:
         sys.exit(f"Found the exe's ability attribute table {len(hits)} times (expected once).")
     table = hits[0] - REMASTER_ABILITY_RECORD
-    work = WORK / "remaster" / "build" / "original-ability-names"
+    work = BUILD_WORK / "original-ability-names"
     shutil.rmtree(work, ignore_errors=True)
     (work / "in").mkdir(parents=True)
     shutil.copy(english_nxd(cfg, "Ability"), work / "in")
@@ -8402,7 +8691,7 @@ def build_name_tables(cfg: dict, renames: dict[str, dict[int, str]], skip: dict[
     """Write ReMixed's renames, its descriptions and its JP costs into the enhanced build's English name tables, and
     icons for the skillsets it names that have none (fill_command_icons; `job_commands`, the port's job -> command).
     Returns counts."""
-    work = WORK / "remaster" / "build" / "names"
+    work = BUILD_WORK / "names"
     shutil.rmtree(work, ignore_errors=True)
     (work / "in").mkdir(parents=True)
     for table, _, _ in NAME_LISTS.values():
@@ -8506,7 +8795,7 @@ def write_dark_knight_page(cfg: dict) -> str:
     for the report. Run after build_name_tables, whose ability names the help uses."""
     import hashlib
     import job_icons
-    names_db = sqlite3.connect(WORK / "remaster" / "build" / "names" / "names.sqlite")
+    names_db = sqlite3.connect(BUILD_WORK / "names" / "names.sqlite")
     abilities = {k: (n, d) for k, n, d in names_db.execute(
         f'select Key, Name, Description from "{NAME_LISTS["abilities"][0]}-en"')}
     names_db.close()
@@ -8523,8 +8812,6 @@ def write_dark_knight_page(cfg: dict) -> str:
                           pack_name="0004.en.pac")]
 
     # The icons: drawn, made textures by FF16Tools (cached by picture), with the remaster's Mime's parts renamed.
-    tic = Path(cfg["target"]["tic_dir"]) / "data" / "enhanced"
-    extract = WORK / "remaster" / "extract" / "enhanced"
     exe = cfg["tools"]["ff16tools"]
     cache = WORK / "cache" / "job-icons"
     cache.mkdir(parents=True, exist_ok=True)
@@ -8534,21 +8821,20 @@ def write_dark_knight_page(cfg: dict) -> str:
         size, rgba = icons[kind]
         template_name = f"{kind}_020_uitx"
         name = f"{kind}_{DARK_KNIGHT_ICON:03d}_uitx"
-        parts_file = extract / "ui" / "ffto" / "icon" / folder / "textureparts" / f"{template_name}.utexpt"
-        if not parts_file.exists():
-            ff16tools(cfg, "unpack", "-i", tic / "0008.pac", "-f",
-                      f"ui/ffto/icon/{folder}/textureparts/{template_name}.utexpt", "-o", extract)
+        parts_file = unpack_once(cfg, "0008.pac", f"ui/ffto/icon/{folder}/textureparts/{template_name}.utexpt")
         parts = parts_file.read_bytes()
         if sprites.texture_parts(parts)[0] != f"ui/ffto/icon/{folder}/texture/{template_name}.tex":
             sys.exit(f"the remaster's {template_name} parts name another texture: check its layout")
         cached = cache / f"{hashlib.sha1(rgba).hexdigest()}.tex"
         if not cached.exists():
-            png = cache / f"{name}.png"
+            staging = BUILD_WORK / "job-icons"  # this build's, not the shared cache: img-conv writes beside the PNG
+            staging.mkdir(parents=True, exist_ok=True)
+            png = staging / f"{name}.png"
             sprites.write_rgba_png(png, rgba, size, size)
             subprocess.run([exe, "img-conv", "-i", png], check=True, capture_output=True)
             if not png.with_suffix(".tex").exists():
                 sys.exit(f"FF16Tools made no texture of {png}")
-            shutil.move(png.with_suffix(".tex"), cached)
+            put_once(png.with_suffix(".tex"), cached)
             png.unlink()
         out = MOD_DIR / "FFTIVC" / "data" / "enhanced" / "ui" / "ffto" / "icon" / folder
         (out / "texture").mkdir(parents=True, exist_ok=True)
@@ -8567,7 +8853,7 @@ ITEM_RENAMES = {106: "Javelin II", 143: "Escutcheon II"}
 
 def write_item_names(cfg: dict) -> str:
     """ITEM_RENAMES into the enhanced build's English item table. Returns a line for the report."""
-    work = WORK / "remaster" / "build" / "items"
+    work = BUILD_WORK / "items"
     shutil.rmtree(work, ignore_errors=True)
     (work / "in").mkdir(parents=True)
     shutil.copy(english_nxd(cfg, "Item"), work / "in")
@@ -8714,6 +9000,7 @@ class EntdResult:
     # battle data can't carry the byte, so the remaster's scenarios that load the entry list them (UNIT_PRESETS_FILE).
     presets: dict[int, bytes] = field(default_factory=dict)
     sprites_moved: int = 0  # the remaster's units moved off a slot ReMixed gave someone else (REMASTER_MOVED_SPRITE_SETS)
+    whole_units: int = 0  # units taken whole from one of ReMixed's battles (REMIXED_UNITS_IN_REMASTER_BATTLES)
 
 
 def is_random_battle(index: int, names: Names, old_units: list[bytes], new_units: list[bytes]) -> bool:
@@ -8771,6 +9058,20 @@ REVIEWED_BATTLES = {
     0x1CE: 0x177,  # Chapel of St Murond Temple: Vormav, the two Zalbags and the demons (ReMixed adds six units)
 }
 CHANGED_SCORE, CHANGED_GAP = 0.6, 0.2
+# Units of a remaster battle that take ReMixed's unit whole (who it is, its flags, its build and its preset; the
+# remaster's unit id stays), where ReMixed made the character someone else: (entry, slot) -> (ReMixed's entry, slot).
+# The final battle (the remaster's 0x143-0x145, entry 0x1B9; ReMixed's 0x07B, its entry 0x17F): vanilla's Alma there is
+# a guest of her own (sprite set and job 0x14, Face Up), ReMixed's is the Alma who can join (sprite set and job 0x30,
+# its Cleric, White Magic, female, taken from the roster and written back: flags 0x49), starting Critical (preset 9).
+# ReMixed's 0x07B makes her join when the roster has no Alma (the code mod's FinalBattleAlma), and the remaster's
+# closing (event 325) shows the join screen (0x78 7). ReMixed's other Alma there (unit 9, battle id 0x90, not
+# present) is a stand-in for its own scenes, which the remaster's don't name.
+REMIXED_UNITS_IN_REMASTER_BATTLES = {(0x1B9, 2): (0x17F, 2)}
+# Flags the remaster's battle data can't take from those units (ENTD +1): taken from the roster (0x08) and written back
+# (0x01). The PS1 makes such a unit from its data when the roster hasn't the character; the remaster leaves the slot
+# empty (seen on the laptop, 2026-11-28: the final battle had no unit 2, no Alma, from a save without her). So she's
+# made from her data, as the remaster's guest Alma was (flags 0x40), and written back only by joining.
+WHOLE_UNIT_FLAGS_DROPPED = 0x09
 
 
 def character(names: Names, sprite: int) -> object:
@@ -8961,6 +9262,16 @@ def merge_entd(files: FilePair, held: dict[int, str], names: Names) -> EntdResul
                     changed = True
             if (k * 128 + e) not in moved:
                 result.events_changed += changed
+        for (entry, slot), (theirs, their_slot) in REMIXED_UNITS_IN_REMASTER_BATTLES.items():
+            if entry // 128 == k:
+                at = (entry % 128 * UNITS_PER_EVENT + slot) * UNIT_SIZE
+                unit = bytearray(all_new[theirs][their_slot])
+                keep_preset(entry, slot, bytes(unit))
+                unit[ENTD_PRESET] = 0  # the remaster's battle data can't carry it (UnitPresets)
+                unit[1] &= ~WHOLE_UNIT_FLAGS_DROPPED & 0xFF
+                unit[32] = merged[at + 32]  # the remaster's events name the unit by its id
+                merged[at:at + UNIT_SIZE] = unit
+                result.whole_units += 1
         # The remaster's units off the slots ReMixed gave someone else (REMASTER_MOVED_SPRITE_SETS); ReMixed's own
         # scenarios' units go in later (write_remixed_scenarios), on their own slots.
         result.sprites_moved += move_remaster_units(merged, k * 128)
@@ -9063,7 +9374,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.46"
+RELEASE_VERSION = "0.9.47"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:
@@ -9480,6 +9791,7 @@ def main() -> None:
         print(f"  {'Reused numbers':24} " + write_reused_numbers(cfg))
         print(f"  {'Character names':24} " + write_character_names(cfg))
         print(f"  {'Title screen':24} " + write_title_screen(cfg))
+        print(f"  {'Music':24} " + write_remixed_music(cfg))
         print(f"  {'Event graphics':24} " + write_event_graphics(cfg))
         print(f"  {'Ability effects':24} " + write_remixed_effects(cfg))
         line, sprite_data, palette_sheets = write_remixed_sprites(cfg, battle_old, battle_new)
@@ -9511,6 +9823,8 @@ def main() -> None:
                                                       "weapons": weapon_requirements(battle_new),
                                                       "rates": option_defaults(test_evt),
                                                       "monster-reactions": monster_reactions(scus_new),
+                                                      "ability-looks": ability_looks(battle_old, battle_new,
+                                                                                     presentation),
                                                       "jump": jump_rework(battle_new, scus_new),
                                                       "equip-supports": equip_supports(scus_new),
                                                       "sprites": sprite_data + palette_sheets,
@@ -9522,6 +9836,7 @@ def main() -> None:
                                                       "side-chapter-objectives": side_chapter_objectives(),
                                                       "own-story-flags": [mark for _, _, mark in OWN_STORY_STEPS],
                                                       "own-story-destinations": own_story_destinations(),
+                                                      "quest-markers": remixed_quest_markers(),
                                                       "story-stage-floors": [list(row) for row in STORY_STAGE_FLOORS]}}
     shipped = code is not None and bool(code_patches)
     if code and shipped:

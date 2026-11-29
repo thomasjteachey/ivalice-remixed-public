@@ -128,7 +128,8 @@ def roster_records(data: bytes | None = None) -> list[dict]:
 # A battle unit's live fields beyond `units`' listing, read in one peek of the whole array: the turn flag, moved and
 # acted, the pending action's ability and charge (0xFF none), the action statuses (+0x61: 8 Charging) and the HP.
 UNIT_FIELDS = {"turn": (0x1B8, 1), "moved": (0x1B9, 1), "acted": (0x1BA, 1), "ability": (0x1A2, 2),
-               "charge": (0x18D, 1), "statuses": (0x61, 1), "hp": (harness.UNIT_HP, 2), "right_hand": (0x20, 2)}
+               "charge": (0x18D, 1), "statuses": (0x61, 1), "hp": (harness.UNIT_HP, 2), "right_hand": (0x20, 2),
+               "flags": (6, 1)}  # +6: gender, 0x10 joins at the battle's end, 0x08 from the roster, 0x01 written back
 
 
 def unit_records() -> list[dict]:
@@ -514,6 +515,20 @@ def run_case(path: Path) -> None:
             elif command == "shot":
                 path = SHOTS / path_name(case_file) / f"{args[0]}.png"
                 harness.shot(argparse.Namespace(file=path))
+            elif command == "film":
+                # film NAME SECONDS [every=S] [press=KEY]: frames NAME-NNNN.png (tenths of a second in) for that long, an
+                # action's animation and the numbers it shows over its targets; with press, KEY after each frame (a
+                # quote box an ability may bring up waits for it).
+                every = float(next((a.split("=", 1)[1] for a in args[2:] if a.startswith("every=")), "0.5"))
+                press = next((a.split("=", 1)[1] for a in args[2:] if a.startswith("press=")), None)
+                start = next_frame = time.monotonic()
+                while next_frame < start + float(args[1]):
+                    tenths = round((time.monotonic() - start) * 10)
+                    harness.shot(argparse.Namespace(file=SHOTS / path_name(case_file) / f"{args[0]}-{tenths:04d}.png"))
+                    if press:
+                        harness.send(f"key {press}")
+                    next_frame += every
+                    time.sleep(max(0.0, next_frame - time.monotonic()))
             elif command == "defeat":
                 # defeat [UNIT...] or defeat FIELD=VALUE...: the enemies, those battle units, or the units that match
                 # (`defeat job=0x29`: a guest downed, whatever its place among the units).

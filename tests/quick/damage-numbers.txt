@@ -1,0 +1,61 @@
+# Damage numbers over every unit an action hits (a tester, 2026-11-28: the Dark Knight's Unholy Sacrifice showed a
+# number over one unit only, though all in its area took the damage; Cloud's Limit showed none in his first battle).
+# Run with
+#   python -I tools/quick_test.py --restart --location 24 --stop tests/quick/damage-numbers.txt
+# A random battle on Mandalia Plains, four party units placed side by side (the party kept the player's), each with
+# 999 HP before each action so that none falls. In turn they use Unholy Sacrifice (0x0DB, ReMixed's formula 0x13:
+# around itself, area 2, so its neighbours are hit), Braver (0x101, Limit, ReMixed's formula 0x46) and Omnislash
+# (0x107, formula 0x46, area 1) on a neighbour. Then the same with one thing changed in the attributes the game reads
+# (.data 0x78B2E0, 20 bytes an ability: +3 flags 1, +5 flags 3, +8 the formula, +12 the CT): Braver without Show Quote
+# (flags 3 0x12 -> 0x10), Omnislash and Unholy Sacrifice through the remaster's own weapon-skill formula 0x4E, and
+# Unholy Sacrifice without Weapon Strike (flags 1 0x07 -> 0x03). Braver's and Omnislash's CT go to 0 so each acts at
+# once, and each act marks its unit as moved, so its action ends the turn (the next act goes to the next turn) at the
+# facing choice, which F confirms (pressed every few seconds while the next act waits; at a command menu F opens
+# the move selection, where the act takes the turn as well). Each is filmed from its confirm through its animation (Unholy Sacrifice's effect
+# runs about 20 s before its numbers), its formula traced.
+name Damage numbers over every unit an action hits
+send testmode record
+wait world depth=1 state=0 timeout=20
+key RETURN
+wait log "reveal treasures: map" press=RETURN every=3 timeout=180
+formation units=4
+send poke +0x78C700 00
+send poke +0x78C778 00
+send peek +0x78C3FC 20
+send peek +0x78C6F4 20
+send peek +0x78C76C 20
+send trace on
+poke unit player=1 present=1 offset=0x30 hex=E703E703
+send act E0 0DB self moved
+wait log "harness: unit \d+ used 0x0DB" timeout=240
+film unholy 32 every=0.6
+poke unit player=1 present=1 offset=0x30 hex=E703E703
+send act 29 101 ally moved
+wait log "harness: unit \d+ used 0x101" press=F every=3 timeout=300
+film braver 32 every=0.6
+poke unit player=1 present=1 offset=0x30 hex=E703E703
+send act 29 107 ally moved
+wait log "harness: unit \d+ used 0x107" press=F every=3 timeout=300
+film omnislash 32 every=0.6
+poke unit player=1 present=1 offset=0x30 hex=E703E703
+send poke +0x78C6F9 10
+send act 29 101 ally moved
+wait log "harness: unit \d+ used 0x101" press=F every=3 timeout=300
+film braver-no-quote 32 every=0.6
+poke unit player=1 present=1 offset=0x30 hex=E703E703
+send poke +0x78C774 4E
+send act 29 107 ally moved
+wait log "harness: unit \d+ used 0x107" press=F every=3 timeout=300
+film omnislash-4e 32 every=0.6
+poke unit player=1 present=1 offset=0x30 hex=E703E703
+send poke +0x78C3FF 03
+send act E0 0DB self moved
+wait log "harness: unit \d+ used 0x0DB" press=F every=3 timeout=300
+film unholy-no-strike 32 every=0.6
+poke unit player=1 present=1 offset=0x30 hex=E703E703
+send poke +0x78C3FF 07
+send poke +0x78C404 4E
+send act E0 0DB self moved
+wait log "harness: unit \d+ used 0x0DB" press=F every=3 timeout=300
+film unholy-4e 32 every=0.6
+send trace off

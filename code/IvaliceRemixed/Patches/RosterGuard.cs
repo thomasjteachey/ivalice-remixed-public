@@ -20,8 +20,8 @@ namespace IvaliceRemixed.Patches;
 /// units it shows are logged here.</para>
 /// <para>A story character who'd join a second time (<see cref="KeepOutRepeats"/>): before either join, a unit made
 /// afresh from its battle data (its roster slot, +2, 0xFF: the unit setup 0x27612C's) that would join (+6 &amp; 0x10)
-/// under a story name of its own (a name id under 0x100; a generated one is 0x100 and up) the roster already has,
-/// doesn't. A unit loaded from the roster isn't one: its +2 is the slot it came from, and its +6 doesn't keep the data's
+/// under a story name of its own (a name id under 0x100; a generated one is 0x100 and up) the roster's party slots
+/// already have, or its guest slots for a joiner that would be a guest (<see cref="FirstGuestSlot"/>), doesn't. A unit loaded from the roster isn't one: its +2 is the slot it came from, and its +6 doesn't keep the data's
 /// 0x08 (the guest load 0x2766C8 takes +6 from the record and only the data's 0x11 from the flags). Telling them apart by
 /// 0x08 alone kept the guest Beowulf out of his join at the Gollund colliery's end (entry 0x1D3, flags 0x98: he matched
 /// his own guest record, lost his save bit and so his guest slot; a player on 0.9.44, 2026-11-28), and Mustadio's at
@@ -44,6 +44,11 @@ internal static unsafe class RosterGuard
     internal const string JoinNowPattern =
         "48 89 5C 24 08 48 89 6C 24 18 56 57 41 56 48 83 EC 20 44 8A F1 48 8D 2D ?? ?? ?? ?? 33 DB 83 FB 14";
     internal const uint NotWritten = 0xFFFFFFFF;
+    /// <summary>The roster's guest slots start here (0x32-0x35). A guest copy of a character keeps out only another
+    /// guest of it (a joiner that saves its formation), not a party member's join: the Lich's battle writes Ashley back
+    /// into slot 52 as a guest, and the join in her scene after it is her real one, which counting that copy kept out,
+    /// so she never joined and the guest copy went with the scene (seen on the PC, 2026-11-28).</summary>
+    internal const int FirstGuestSlot = 0x32;
     internal const byte JoinsFlag = 0x10, LoadsFormation = 0x08, SavesFormation = 0x01;
     /// <summary>A battle unit's roster slot (+2) when it was made from its battle data, not loaded from the roster.</summary>
     internal const byte NotFromRoster = 0xFF;
@@ -112,7 +117,9 @@ internal static unsafe class RosterGuard
             var name = *(int*)(unit + UnitName);
             if (name is <= 0 or >= RandomName)
                 continue;
-            for (var slot = 0; slot < UnitTables.RosterSlots; slot++)
+            // A guest copy counts only against a joiner that would be a guest itself (it saves its formation).
+            var slots = (unit[6] & SavesFormation) != 0 ? UnitTables.RosterSlots : FirstGuestSlot;
+            for (var slot = 0; slot < slots; slot++)
             {
                 var record = roster + slot * UnitTables.RosterSize;
                 if (record[1] == 0xFF || Character(*(int*)(record + RosterName)) != Character(name))

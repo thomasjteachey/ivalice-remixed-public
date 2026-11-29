@@ -1,0 +1,13 @@
+# A light end-to-end check of a test machine (the laptop, tools/laptop.py): the game boots with both mods, a random
+# battle on Mandalia Plains comes up, one unit is placed and a party unit gets its turn. Run with
+#   python -I tools/laptop.py run --as SESSION --restart --location 24 tests/quick/laptop-smoke.txt
+# (or on this PC: python -I tools/quick_test.py --restart --location 24 --stop tests/quick/laptop-smoke.txt)
+name A random battle on Mandalia Plains comes up
+send testmode record
+wait world depth=1 state=0 timeout=20
+shot world
+key RETURN
+wait log "reveal treasures: map" press=RETURN every=3 timeout=180
+formation units=1
+wait unit player=1 present=1 turn=1 timeout=300
+shot battle

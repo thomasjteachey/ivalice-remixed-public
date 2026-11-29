@@ -71,13 +71,14 @@ internal static unsafe class RemixedScenarios
     /// row), the mod's scenario, the story progress (var 0x6E) from which it's posted (0xFFFF: only by the flag) and a
     /// flag that posts it too (0: none).</summary>
     internal static readonly List<(int Rumor, int Scenario, int Progress, int Unlock)> Postings = [];
-    /// <summary>Ordinary ReMixed rumors added by the build: rumor, minimum story progress, a flag that must be set (0:
-    /// none), and two flags that must be clear. They are shown by <see cref="RumorShown"/> but cannot be accepted as
+    /// <summary>Ordinary ReMixed rumors added by the build: rumor, minimum story progress, a flag that must be set, and
+    /// two flags that must be clear (0: none). They are shown by <see cref="RumorShown"/> but cannot be accepted as
     /// missions.</summary>
     internal static readonly List<(int Rumor, int Progress, int Required, int Clear1, int Clear2)> ConditionalRumors = [];
     /// <summary>The event variables a conditional rumor's text sets as it's shown (the build's RUMOR_CODES: ReMixed's
-    /// text code F5 66 F6 a F5 b F6 v, variable 10a + b = v): (rumor, variable, value). Balthier's two rumors: the first
-    /// posts the second, the second opens his battle at Dorter (flag 0xB7). Set by <see cref="RumorRead"/>.</summary>
+    /// text code F5 66 F6 a F5 b F6 v, variable 10a + b = v): (rumor, variable, value). Balthier's two rumors (the first
+    /// posts the second, the second opens his battle at Dorter, flag 0xB7) and Fort Zeakden's squatters (flag 0xAE, which
+    /// the chapter-3 branch waits on). Set by <see cref="RumorRead"/>.</summary>
     internal static readonly List<(int Rumor, int Variable, int Value)> RumorCodes = [];
     private static int _rumorRead = -1;
     /// <summary>The mission accepted in a tavern (its index in <see cref="Postings"/>), or -1: its battle starts once the
@@ -110,10 +111,33 @@ internal static unsafe class RemixedScenarios
     /// <summary>Per ReMixed event: the remaster's message number for its message 0 (its first line's Id less 0x40001
     /// plus 1), and how many it has.</summary>
     internal static readonly Dictionary<int, (int Base, int Count)> Messages = [];
-    /// <summary>The hand-offs that offer side chapter 1-A: (a scenario of the remaster's, the one it goes on to, the
-    /// mode), from the file. The remaster's end of chapter 1 (0x05A) goes on to ReMixed's offer (its 0x0EC as the mod
-    /// numbers it), which asks in a menu, as ReMixed does: declining goes on to chapter 2.</summary>
+    /// <summary>The remaster's scenarios handed on elsewhere: (a scenario of the remaster's, the one it goes on to, the
+    /// mode), from the file. The remaster's end of chapter 1 (0x05A) goes on to ReMixed's offer of side chapter 1-A (its
+    /// 0x0EC as the mod numbers it), which asks in a menu, as ReMixed does: declining goes on to chapter 2. The funeral
+    /// (<see cref="Funeral"/>) goes on to the Depths of Murond, and <see cref="RegularEnding"/> gets the world map's
+    /// word (<see cref="InstallEnding"/>).</summary>
     internal static readonly List<(int From, int To, int Mode)> Offers = [];
+    /// <summary>The postings that visit the Depths of Murond rather than start a mission (the build's VISITS): their
+    /// rumors, which get their own question (<see cref="MissionPrompt"/>).</summary>
+    internal static readonly HashSet<int> Visits = [];
+
+    /// <summary>
+    /// The end of the game. The remaster's scenario end (0x23987C) ends the game after the funeral, scenario 0x147
+    /// (event 327): var 0x27 = 0x147 returns game mode 0x13, the staff roll and the clear save (0x2D3FA0 with
+    /// [0xD3A848] = 3), before it reads the scenario's word. Vanilla's BATTLE.BIN does the same (0x80142EB4), and ReMixed
+    /// turned its 0x147 to 0xFFFF, so its funeral hands on by its record to the Depths of Murond (0x0A2) and the
+    /// Depths' Regular Ending sets var 0x27 to 0xFFFF for the staff roll. The port's test is turned to
+    /// <see cref="RegularEnding"/>, the number the build gives the Regular Ending (0xFFFF would index past the words'
+    /// table, which the end reads first), and the funeral's word to the Depths (an offer from the file).
+    /// </summary>
+    internal const int Funeral = 0x147, RegularEnding = 0x1B8;
+    /// <summary>ReMixed's "came from the menu" (flag 0x2D0): its Bonus Content sets it for whichever entry it starts
+    /// (WORLD 0x8013E5E8) and its funeral clears it; the Depths read it.</summary>
+    internal const int FromTheMenu = 0x2D0;
+    // The scenario end's test: call the variable getter (var 0x27); cmp eax, 0x147; jne; mov eax, 0x13.
+    internal const string EndingTestPattern = "E8 ?? ?? ?? ?? 3D 47 01 00 00 75 0A B8 13 00 00 00";
+    internal static nint EndingTestAt;
+    private static bool _endingMoved;
 
     /// <summary>
     /// Scenarios whose 16 units come from the mod's file (the build's, past ENTD4's free slots): the mod's scenario ->
@@ -399,8 +423,9 @@ internal static unsafe class RemixedScenarios
         }
         foreach (var (from, to, mode) in Offers)
             game.Log.Info(SetHandOff(from, to, mode)
-                ? $"remixed scenarios: scenario 0x{from:X} hands on to 0x{to:X} (the offer of side chapter 1-A)"
-                : $"remixed scenarios: scenario 0x{from:X} isn't in the table; Chapter 1-A isn't offered");
+                ? $"remixed scenarios: scenario 0x{from:X} hands on to 0x{to:X} (mode 0x{mode:X})"
+                : $"remixed scenarios: scenario 0x{from:X} isn't in the table; it isn't handed on to 0x{to:X}");
+        InstallEnding(image);
         GameSetup = (delegate* unmanaged<long>)game.Hooks.Hook(
             SetupAt, (nint)(delegate* unmanaged<long>)&Setup, "the scenario setup");
         if (OwnEntries.Count > 0 || ReloadEntries.Count > 0)
@@ -482,6 +507,12 @@ internal static unsafe class RemixedScenarios
             if (MenuBattles.Count > 0)
                 PrepareMenuBattle(Nemesis.GetVariable(0x27));
             NoteHeld = 0;
+            // One of ReMixed's scenarios run as a scene (its record has no formation now): its units get no item
+            // start statuses, as on the PS1 (StartStatuses.SceneRun). Any other setup, a battle's included, clears it.
+            var run = Nemesis.GetVariable(0x27);
+            var own = Presets.ContainsKey(run) ? FindRecord(run) : null;
+            StartStatuses.SceneRun = own != null && *(ushort*)(own + 9) == 0;
+            SpriteScale.ForScenario(run);
         }
         catch (Exception e)
         {
@@ -497,6 +528,15 @@ internal static unsafe class RemixedScenarios
             if (NamedHandOffs.Count > 0 && Options.RefreshSettings() is { } changed)
                 _log.Info(changed);
             var argath = Options.Settings.ArgathCampaign;
+            if (Presets.ContainsKey(scenario) || scenario == Funeral)
+                _log.Info($"remixed scenarios: scenario 0x{scenario:X} sets up");
+            // The funeral goes on to the Depths of Murond as ReMixed's does, which clears "came from the menu" first:
+            // the Depths offer New Game+, Continue+ and the Regular Ending only without it.
+            if (scenario == Funeral && _endingMoved && Nemesis.GetVariable(FromTheMenu) != 0)
+            {
+                Nemesis.SetVariable(FromTheMenu, 0, 0);
+                _log.Info($"remixed scenarios: flag 0x{FromTheMenu:X} cleared as the funeral starts");
+            }
             foreach (var (from, to, mode, names) in NamedHandOffs)
             {
                 if (scenario != from)
@@ -701,6 +741,9 @@ internal static unsafe class RemixedScenarios
             {
                 Accepted = -1;
                 _watch = WatchLines;
+                // As ReMixed's Bonus Content does for whichever entry it starts: the Depths read it (FromTheMenu), and
+                // the missions clear it as they open.
+                Nemesis.SetVariable(FromTheMenu, 1, 0);
                 Begin(Postings[accepted].Scenario);
                 return;
             }
@@ -794,6 +837,18 @@ internal static unsafe class RemixedScenarios
         GameLoadEvent(number);
         if (_watch > 0)
             _log.Info($"remixed scenarios: loaded event {number}");
+        if (Array.IndexOf(FinalBattleAlma.Events, number) >= 0)
+        {
+            try
+            {
+                var (_, note) = FinalBattleAlma.Prepare(_battleUnits, _roster);
+                _log.Info($"remixed scenarios: event {number}, the final battle: {note}");
+            }
+            catch (Exception e)
+            {
+                _log.Error($"remixed scenarios: the final battle's Alma: {e.Message}");
+            }
+        }
     }
 
     /// <summary>Starts one of ReMixed's scenarios from the world map as the world map starts its story events (0x247E10:
@@ -860,11 +915,11 @@ internal static unsafe class RemixedScenarios
     }
 
     /// <summary>Whether a conditional rumor is listed under the filter: the story at its progress, its required flag set
-    /// (unless it names none) and its two flags clear.</summary>
+    /// and its two flags clear (each only if it names one: 0 names none).</summary>
     internal static bool ConditionalShown((int Rumor, int Progress, int Required, int Clear1, int Clear2) p, int filter) =>
         filter != MissionsOnly && ReadVariable(StoryProgress) >= p.Progress
-        && (p.Required == 0 || ReadVariable(p.Required) != 0) && ReadVariable(p.Clear1) == 0
-        && ReadVariable(p.Clear2) == 0;
+        && (p.Required == 0 || ReadVariable(p.Required) != 0) && (p.Clear1 == 0 || ReadVariable(p.Clear1) == 0)
+        && (p.Clear2 == 0 || ReadVariable(p.Clear2) == 0);
 
     /// <summary>The posting under the rumor list's cursor (its index in <see cref="Postings"/>), or -1: read only from
     /// the list's own frame (<see cref="MissionPrompt"/>), and checked readable first, as the list is freed when the
@@ -1797,6 +1852,12 @@ internal static unsafe class RemixedScenarios
                 RumorCodes.Add((BitConverter.ToUInt16(data, at), BitConverter.ToUInt16(data, at + 2),
                                 BitConverter.ToUInt16(data, at + 4)));
         }
+        if (at < data.Length)
+        {
+            var visits = Count();
+            for (var k = 0; k < visits; k++, at += 2)
+                Visits.Add(BitConverter.ToUInt16(data, at));
+        }
         return (scenarios, formations);
     }
 
@@ -1827,32 +1888,62 @@ internal static unsafe class RemixedScenarios
         if (record == null)
             return;
         var noted = Nemesis.GetVariable(0x3E);
-        var second = Array.IndexOf(battle.Events, noted) >= 0;
-        var group = SecondGroup(battle.Second, SecondGroupsOn ? Nemesis.GetVariable(0x36) : 0);
+        var heldBack = SaveOptions.HeldBack;
+        var run = MenuBattleRun(Array.IndexOf(battle.Events, noted) >= 0, heldBack);
+        var second = run != MenuRun.Scene;
+        LastMenuRuns.TryGetValue(scenario, out var last);
+        var group = run == MenuRun.Again && last.Group is { } kept ? kept
+            : SecondGroup(battle.Second, SecondGroupsOn ? Nemesis.GetVariable(0x36) : 0);
         *(ushort*)(record + 9) = second ? battle.First : (ushort)0;
         *(ushort*)(record + 0xB) = second ? group : (ushort)0;
         // Its two tracks, as the menu took them: the scene's opening leaves the battle's record in vars 0x3A-0x3C, its
         // music in var 0x3C's high bytes (the build's battle_music). The scene fades its own track out as it ends, and
         // the record has none (the scene's run plays its own), so the battle began in silence (a tester, 2026-11-22:
-        // Mount Bervenia's). The scene's run gets the record's own back.
+        // Mount Bervenia's). The scene's run gets the record's own back. A battle begun again has no var 0x3C at its
+        // setup: it gets the tracks its run had last.
         if (!MenuMusic.TryGetValue(scenario, out var own))
             MenuMusic[scenario] = own = (record[MusicAt], record[MusicAt + 1]);
         var tracks = Nemesis.GetVariable(0x3C);
         var (first, battleTrack) = ((byte)(tracks >> 16), (byte)(tracks >> 24));
-        var given = second && own == (0, 0) && first != 0 && battleTrack != 0;
-        record[MusicAt] = given ? first : own.Item1;
-        record[MusicAt + 1] = given ? battleTrack : own.Item2;
+        var given = run == MenuRun.AfterScene && own == (0, 0) && first != 0 && battleTrack != 0;
+        var music = given ? (first, battleTrack) : run == MenuRun.Again && last.Music is { } heard ? heard : own;
+        record[MusicAt] = music.Item1;
+        record[MusicAt + 1] = music.Item2;
         if (second)
+            LastMenuRuns[scenario] = (group, ((byte)record[MusicAt], (byte)record[MusicAt + 1]));
+        if (run == MenuRun.AfterScene)
         {
             Nemesis.SetVariable(0x3A, noted, 0);
             Nemesis.SetVariable(0x3E, 0, 0);
-            _log?.Info($"remixed scenarios: scenario 0x{scenario:X}'s battle plays tracks 0x{record[MusicAt]:X2} and "
-                       + $"0x{record[MusicAt + 1]:X2}" + (given ? " (the scene's, var 0x3C)" : " (its record's)"));
         }
-        _log?.Info($"remixed scenarios: scenario 0x{scenario:X} " + (second
-            ? $"sets its battle up after event 0x{noted:X}'s scene (formations 0x{battle.First:X}, 0x{group:X})"
-            : "plays its scene first, without a formation"));
+        if (second)
+            _log?.Info($"remixed scenarios: scenario 0x{scenario:X}'s battle plays tracks 0x{record[MusicAt]:X2} and "
+                       + $"0x{record[MusicAt + 1]:X2}" + (given ? " (the scene's, var 0x3C)"
+                           : run == MenuRun.Again && last.Music != null ? " (its last run's)" : " (its record's)"));
+        _log?.Info($"remixed scenarios: scenario 0x{scenario:X} " + run switch
+        {
+            MenuRun.AfterScene => $"sets its battle up after event 0x{noted:X}'s scene (formations 0x{battle.First:X}, 0x{group:X})",
+            MenuRun.Again => $"sets its battle up again, continued or retried (formations 0x{battle.First:X}, 0x{group:X}; "
+                             + "its variables are put back after the setup)",
+            _ => "plays its scene first, without a formation",
+        });
     }
+
+    internal enum MenuRun { Scene, AfterScene, Again }
+
+    /// <summary>Which run of a battle of <see cref="MenuBattles"/> a setup is: its battle's, after its scene noted itself
+    /// (<paramref name="noted"/>); its battle's again, for a battle continued from a save or begun again from the System
+    /// Menu ("Retry from Start of Battle", "Change Formation and Retry"), set up while the variables hold none of the
+    /// save's (<paramref name="heldBack"/>, <see cref="SaveOptions.HeldBack"/>), so with no note; else its scene's. Only a
+    /// battle is begun again or continued, never the scene that comes before it. "Change Formation and Retry" in 1-A's
+    /// desert battle (0x2ED) crashed the game (a player on the Deck, 0.9.45, 2026-11-28: a fault at exe+0x202804 as the
+    /// formation came up): the retry took the scene's run, with no formation in the record.</summary>
+    internal static MenuRun MenuBattleRun(bool noted, bool heldBack) =>
+        noted ? MenuRun.AfterScene : heldBack ? MenuRun.Again : MenuRun.Scene;
+
+    /// <summary>Each battle of <see cref="MenuBattles"/>' second group and tracks as its battle's run last had them, for
+    /// the same battle begun again (its setup has no var 0x36 or 0x3C to read).</summary>
+    private static readonly Dictionary<int, (ushort? Group, (byte, byte)? Music)> LastMenuRuns = [];
 
     /// <summary>A scene of <see cref="MenuBattles"/> that noted itself (var 0x3E, <paramref name="noted"/>) and ended
     /// without handing on to its battle (its question answered no: on the PS1 the note only counts once the menu has set
@@ -1940,6 +2031,19 @@ internal static unsafe class RemixedScenarios
         while (length < NameBytes && name[length] != 0)
             length++;
         return Encoding.UTF8.GetString(name, length).Trim();
+    }
+
+    /// <summary>The end of the game moved to the Depths' Regular Ending (<see cref="Funeral"/>), when the file hands the
+    /// funeral on to the Depths: the scenario end's test of var 0x27 against 0x147 tests <see cref="RegularEnding"/>.</summary>
+    private static void InstallEnding(GameImage image)
+    {
+        if (!Offers.Exists(o => o.From == Funeral))
+            return;
+        EndingTestAt = image.FindUnique(EndingTestPattern);
+        GameImage.WriteCode(EndingTestAt + 6, BitConverter.GetBytes(RegularEnding));
+        _endingMoved = true;
+        _log.Info($"remixed scenarios: the game ends at the Depths' Regular Ending (scenario 0x{RegularEnding:X}), not " +
+                  $"after the funeral (0x{Funeral:X}), as in ReMixed");
     }
 
     /// <summary>A scenario's map-settings word from its record (the scenario it hands on to, the mode); null if the table

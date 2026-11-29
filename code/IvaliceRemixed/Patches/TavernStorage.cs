@@ -242,7 +242,7 @@ internal static unsafe class TavernStorage
     private static bool _missionsTextsShown;
     private static int _lastCatalogState = -1;
     private static int _missionsHelpText;
-    private static int _missionsQuestionText, _missionsAcceptedText;
+    private static int _missionsQuestionText, _missionsAcceptedText, _visitQuestionText, _visitAcceptedText;
     private static bool _uiTextsLoaded;
     private static bool _nativeNumericTextCaptured;
     private static int _nativeCostText;
@@ -1499,11 +1499,14 @@ internal static unsafe class TavernStorage
         _missionsHelpText = Text("missions_help");
         _missionsQuestionText = Text("missions_accept");
         _missionsAcceptedText = Text("missions_accepted");
+        _visitQuestionText = Text("visit_accept");
+        _visitAcceptedText = Text("visit_accepted");
     }
 
     /// <summary>What the Missions list's prompt line says (<see cref="MissionPrompt"/>): its own help, the question
-    /// whether to accept the posting under the cursor, or that one was accepted.</summary>
-    internal enum MissionsPrompt { Help, Question, Accepted }
+    /// whether to accept the posting under the cursor, or that one was accepted; for a visit to the Depths of Murond
+    /// (<see cref="RemixedScenarios.Visits"/>) their own words.</summary>
+    internal enum MissionsPrompt { Help, Question, Accepted, VisitQuestion, VisitAccepted }
 
     /// <summary>Puts <paramref name="prompt"/> in the Missions list's prompt line; false where it can't (no Missions
     /// list up, or no text for it).</summary>
@@ -1513,6 +1516,8 @@ internal static unsafe class TavernStorage
         {
             MissionsPrompt.Question => _missionsQuestionText,
             MissionsPrompt.Accepted => _missionsAcceptedText,
+            MissionsPrompt.VisitQuestion => _visitQuestionText > 0 ? _visitQuestionText : _missionsQuestionText,
+            MissionsPrompt.VisitAccepted => _visitAcceptedText > 0 ? _visitAcceptedText : _missionsAcceptedText,
             _ => _missionsHelpText,
         };
         try

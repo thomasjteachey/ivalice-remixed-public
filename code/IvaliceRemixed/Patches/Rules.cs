@@ -201,6 +201,17 @@ internal static unsafe class Rules
                 game.Log.Error($"rules: monster reactions not applied: {e.Message}");
             }
         }
+        if (rules.Remove("ability-looks"))
+        {
+            try
+            {
+                enabled.Add(AbilityLooks.Install(game, data.GetProperty("ability-looks")));
+            }
+            catch (Exception e)
+            {
+                game.Log.Error($"rules: ability animations by the unit's kind not applied: {e.Message}");
+            }
+        }
         if (rules.Remove("jump-rework"))
         {
             try
@@ -784,6 +795,7 @@ internal static unsafe class Rules
                 data.TryGetProperty("side-chapter-objectives", out var objectives);
                 RemixedScenarios.Install(game, objectives);
                 enabled.Add("ReMixed's own scenarios (its missions, side stories and campaigns) in the remaster's tables");
+                enabled.Add(SpriteScale.Install(game));
             }
             catch (Exception e)
             {
@@ -801,6 +813,17 @@ internal static unsafe class Rules
             catch (Exception e)
             {
                 game.Log.Error($"rules: the world map's grey roads not put right: {e.Message}");
+            }
+        }
+        if (rules.Remove("quest-markers"))
+        {
+            try
+            {
+                enabled.Add(QuestMarkers.Install(game, data.GetProperty("quest-markers")));
+            }
+            catch (Exception e)
+            {
+                game.Log.Error($"rules: ReMixed's own quests not marked on the world map: {e.Message}");
             }
         }
         if (rules.Remove("unit-presets"))

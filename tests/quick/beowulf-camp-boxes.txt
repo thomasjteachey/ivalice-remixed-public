@@ -1,0 +1,9 @@
+# The boxes of Beowulf and Reis's camp by Lionel (ReMixed's 0x09C, the port's scenario 0x1D5). A tester (2026-11-28)
+# saw boxes there run into the window's edge, four rows high. ReMixed's PS1 shows a list of answers with a sentence
+# before it in two boxes: the sentence, then the answers (Beowulf's "Time certainly flies, doesn't it?" and its three
+# answers; frames of the PS1's run in work/psx/run/shots/b9c). A frame before each press, to compare with the PS1's.
+#   python -I tools/quick_test.py --restart tests/quick/beowulf-camp-boxes.txt
+name Beowulf's camp, its boxes
+wait world depth=1 state=0 timeout=20
+scenario 0x1D5
+advance world timeout=240 every=1.5 shots=1

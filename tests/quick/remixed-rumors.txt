@@ -1,0 +1,35 @@
+# ReMixed's own tavern rumors (REMIXED_RUMORS), all listed at once from made-up flags: the story at 0x2C (chapter 4),
+# Fort Zeakden's branch open (0x2ED, Hirame saved), 1-A taken (0x2EC) and past its story 9 (0x2EB), Bervenia's gift
+# posted (0x2E8). Rumors lists Fort Zeakden's squatters, the thefts from the Church, Bervenia's gift, Lionel's new
+# liege, the Greene family's bridge and the Lionsguard after the game's own; the squatters' text sets 0xAE as it comes
+# up (the branch's start waits on it, ReMixed's rule since 2026-11-28) and the rumor stays listed. Run with --restart
+# --location 2 (Eagrose); no world-map start runs, as the case stays in the tavern.
+#   python -I tools/quick_test.py --restart --location 2 tests/quick/remixed-rumors.txt
+name ReMixed's tavern rumors
+wait world depth=1 state=0 timeout=20
+setvar 0x6E 0x2C
+setvar 0x2ED 1
+setvar 0x2EC 1
+setvar 0x2EB 1
+setvar 0x2E8 1
+key C wait=0.5
+key RETURN
+wait world depth=2 state=4 timeout=10
+key S wait=0.5
+key RETURN
+wait world depth=2 state=5 timeout=10
+wait seconds 2
+key RETURN
+wait log the Tavern.s Rumors chosen timeout=10
+wait seconds 2.5
+wait log "rumor 42 read: variable 0xAE = 1" press=DOWN every=1 timeout=40
+wait seconds 1.5
+shot squatters
+expect var 0xAE 1
+key DOWN wait=1
+key DOWN wait=1
+key DOWN wait=1
+key DOWN wait=1
+key DOWN wait=1
+wait seconds 1.5
+shot lionsguard

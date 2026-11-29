@@ -17,6 +17,7 @@ Buttons: CROSS SQUARE TRIANGLE CIRCLE START SELECT UP DOWN LEFT RIGHT L1 R1 L2 R
                              the scenario written into var 0x27 in place of Mandalia's 5); film what follows
     instrument | counters    count the world map's window callbacks (WLDCORE 0x8009E690, 57 types) through stubs at
                              0x800A8000 (free on the world map), then print and reset the counts
+    record | wav NAME        keep the sound from here; write it to NAME.wav (shots/) and stop (44.1 kHz stereo)
     card                     write the memory card to the run folder's card.mcd
 """
 import os
@@ -93,6 +94,11 @@ for command in " ".join(sys.argv[2:]).split(";"):
             sys.exit(f"var 0x27 is 0x{emu.u32(0x800577B8):X}, not Mandalia's 5: `scenario` starts from the state wm")
         emu.poke(0x800577B8, int(p[1], 16).to_bytes(4, "little"))
         log(f"scenario 0x{int(p[1], 16):X} in var 0x27")
+    elif op == "record":
+        emu.record()
+    elif op == "wav":
+        emu.write_wav(os.path.join(SHOTS, p[1] + ".wav"))
+        log("wrote", p[1] + ".wav")
     elif op == "card":
         emu.save_card(os.path.join(HOME, "card.mcd"))
     else:
