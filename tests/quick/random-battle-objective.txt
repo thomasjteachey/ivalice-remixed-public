@@ -1,8 +1,10 @@
 # A random battle's pause-menu objective is "Defeat all enemies!" (BattleObjective row 0), not the last story battle's.
 # ReMixed's random battles' setup (its 0x191, which the mod ships as event 401) shows no conditions, so the remaster
 # kept the objective the last battle's opening set (shrine-knights-objective.txt has the cause). Row 12 ("Protect
-# Cloud!") is put there first; a random battle on Mandalia Plains then sets row 0 as its scenario (0x191) is set up.
+# Cloud!") is put there first; a random battle on Mandalia Plains then sets row 0 as its setup event (401) loads: random battles have no scenario
+# setup of ReMixed's, so the setup hook alone missed them (the laptop, 2026-11-29).
 # Enter confirms the encounter's Fight while the case waits (a run on the laptop, 2026-11-29, stood at Fight / Flee).
+# Its presses take the formation through as well (seen on the laptop, 2026-11-29), so it waits for a party unit's turn.
 # Run with
 #   python -I tools/quick_test.py --restart --location 24 --stop tests/quick/random-battle-objective.txt
 name A random battle's objective is Defeat all enemies
@@ -11,7 +13,6 @@ wait world depth=1 state=0 timeout=20
 send poke +0xD3AD54 0C000000
 key RETURN
 wait log "objective is row 0 \(it was 12\)" press=RETURN every=3 timeout=180
-wait log "reveal treasures: map" press=RETURN every=3 timeout=180
-formation units=1
+wait unit player=1 present=1 turn=1 press=RETURN every=3 timeout=300
 expect peek +0xD3AD54 00 00 00 00
 shot battle

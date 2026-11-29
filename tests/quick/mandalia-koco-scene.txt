@@ -1,0 +1,12 @@
+# Koco, ReMixed's Big Chocobo, in Luso's scene at Mandalia (ReMixed's 0x0EA, the port's scenario 0x7B: a tester on
+# 0.9.45, New Game+: "Chocobo on the left should be Giant"; the scene's frame had two chocobos of one size beside Luso).
+# Patches/SpriteScale.cs (0.9.47) draws Koco (battle id 0x86) 1.25 wide and 1.5 tall in the scene as in its battle.
+# Frames every 1.5 s through the scene at x5 (Koco comes on late, behind Luso), until its battle sets up. Run with
+#   python -I tools/quick_test.py --restart --stop tests/quick/mandalia-koco-scene.txt
+name Koco in Luso's scene at Mandalia
+wait world depth=1 state=0 timeout=20
+scenario 0x7B
+wait unit battle_id=0x86 timeout=60
+send speed 5
+wait log "scenario 0x34D sets up" press=RETURN every=3 film=scene film_every=1.5 timeout=400
+send speed off

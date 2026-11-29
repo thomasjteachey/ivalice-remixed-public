@@ -10,8 +10,8 @@ every change to those lists; don't edit the figures by hand.
 
 | Part | Share of the port | Done | Counted from |
 |---|--:|--:|---|
-| Gameplay: ReMixed's rules ported | 40% | 92% | GAMEPLAY_TODO.md's gameplay items by size: 106 done, 12 open |
-| Gameplay: seen working in the game | 10% | 26% | GAMEPLAY_TODO.md's "Testing" by size: 15 done, 39 open |
+| Gameplay: ReMixed's rules ported | 40% | 93% | GAMEPLAY_TODO.md's gameplay items by size: 106 done, 11 open |
+| Gameplay: seen working in the game | 10% | 26% | GAMEPLAY_TODO.md's "Testing" by size: 15 done, 40 open |
 | Story: ReMixed's own events | 25% | 77% | the 80 events below, half for each the mod ships (80) and the rest once seen working (43) |
 | Story: what its events and battles need | 10% | 84% | GAMEPLAY_TODO.md's "Story port progress" and "Waiting for the story port" by size: 52 done, 10 open |
 | Display, text and art | 15% | 85% | GAMEPLAY_TODO.md's "Waiting for the display, text and art port" by size: 28 done, 5 open |
@@ -45,7 +45,7 @@ every change to those lists; don't edit the figures by hand.
 | 2026-11-15 | 77% | 100% | 14% | 75% | 77% | 61% |
 | 2026-11-19 | 80% | 99% | 25% | 77% | 85% | 69% |
 | 2026-11-28 | 81% | 95% | 26% | 77% | 86% | 82% |
-| 2026-11-29 | 80% | 92% | 26% | 77% | 84% | 85% |
+| 2026-11-29 | 80% | 93% | 26% | 77% | 84% | 85% |
 <!-- /history -->
 
 Before this count, 2026-11-04: "roughly 70%", a judgment.

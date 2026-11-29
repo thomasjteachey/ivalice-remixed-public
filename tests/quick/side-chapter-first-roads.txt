@@ -1,0 +1,26 @@
+# 1-A's first roads drawn from Zeltennia outwards (bug doc item 22, a tester on 0.9.45 with arrows drawn on the map:
+# "node appears, then the line goes from the node, to you"; build_mod.py write_world_starts has names a road's source
+# first since 0.9.48). The party at Zeltennia (--location 5) with 1-A at story 2, as Bryn and Lorne's scene leaves it,
+# and the first stretch's flags clear (REMIXED_WORLD_STEPS at location 5: Zeltennia to Finnath Creek, Bervenia,
+# Dugeura Pass, Grogh Heights, Lesalia). Back from the main menu the world map draws them, filmed for 40 s. Run with
+#   python -I tools/quick_test.py --restart --location 5 --stop tests/quick/side-chapter-first-roads.txt
+name 1-A's first roads from Zeltennia outwards
+wait world depth=1 state=0 timeout=30
+setvar 0x2EC 1
+setvar 0x6E 2
+setvar 0x200 0
+setvar 0x248 0
+setvar 0x228 0
+setvar 0x247 0
+setvar 0x20D 0
+setvar 0x245 0
+setvar 0x226 0
+setvar 0x246 0
+setvar 0x221 0
+setvar 0x23C 0
+key ESCAPE wait=1.5
+wait world depth=2 state=1 timeout=10
+key ESCAPE
+film roads 40 every=1
+shot roads-drawn
+expect var 0x248 1

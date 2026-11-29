@@ -184,7 +184,7 @@ class RestartEach(unittest.TestCase):
             ran.append(case.name)
             if case.name == "b.txt":
                 raise quick_test.CaseFailure("b failed")
-        with mock.patch.object(quick_test.harness, "stop_game", return_value=None),                 mock.patch.object(quick_test, "start_game", side_effect=lambda loc, _: started.append(loc)),                 mock.patch.object(quick_test, "run_case", side_effect=run_case),                 mock.patch.object(quick_test, "final_frame"):
+        with mock.patch.object(quick_test.harness, "stop_game", return_value=None),                 mock.patch.object(quick_test, "start_game", side_effect=lambda loc, *_: started.append(loc)),                 mock.patch.object(quick_test, "run_case", side_effect=run_case),                 mock.patch.object(quick_test, "final_frame"):
             self.assertEqual(quick_test.run_each(args), 1)
         self.assertEqual(ran, ["a.txt", "b.txt", "c.txt"])
         self.assertEqual(started, [None, 24, None])

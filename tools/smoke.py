@@ -165,12 +165,14 @@ LINE_SHOWN = r"remixed scenarios: event \d+'s message \d+ shown as line"  # each
 
 
 def commence(check: str, units: int, ask_wait: float = 60) -> bool:
-    """A scene-first battle's formation: Reveal Treasures declined if it asks, units placed, Space, F once. Whether
-    the battle began (the mod's level-scaling line; ReMixed's scene-first battles load no event as they begin)."""
+    """A scene-first battle's formation: Reveal Treasures left unasked (its L1 + R1 not pressed; declined if it's up),
+    units placed, Space, F once. Whether the battle began (the mod's level-scaling line; ReMixed's scene-first battles
+    load no event as they begin)."""
     begun = h.count_log(BATTLE_BEGUN)
-    free = h.count_log(h.REVEAL_FREE)
+    free, offered = h.count_log(h.REVEAL_FREE), h.count_log(h.REVEAL_OFFERED)
     if ask_wait:
-        h.wait_until(lambda: h.reveal_asking() or h.count_log(h.REVEAL_FREE) > free, ask_wait)
+        h.wait_until(lambda: h.reveal_asking() or h.count_log(h.REVEAL_FREE) > free
+                     or h.count_log(h.REVEAL_OFFERED) > offered, ask_wait)
     time.sleep(6)
     h.answer_reveal("no")
     for _ in range(units):

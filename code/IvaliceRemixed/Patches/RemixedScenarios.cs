@@ -476,10 +476,16 @@ internal static unsafe class RemixedScenarios
             game.Log.Info($"remixed scenarios: scenario 0x{from:X} hands on to 0x{to:X} for a Ramza named {string.Join(" or ", names)}");
         }
         foreach (var (from, to, mode) in Offers)
-            game.Log.Info(SetHandOff(from, to, mode)
-                ? $"remixed scenarios: scenario 0x{from:X} hands on to 0x{to:X} (mode 0x{mode:X})"
+        {
+            var word = mode & ~SaveBeforeOffer.SaveFirst;
+            game.Log.Info(SetHandOff(from, to, word)
+                ? $"remixed scenarios: scenario 0x{from:X} hands on to 0x{to:X} (mode 0x{word:X})"
+                  + ((mode & SaveBeforeOffer.SaveFirst) != 0 ? ", the save screen first" : "")
                 : $"remixed scenarios: scenario 0x{from:X} isn't in the table; it isn't handed on to 0x{to:X}");
+        }
         InstallEnding(image);
+        if (Offers.Exists(o => (o.Mode & SaveBeforeOffer.SaveFirst) != 0))
+            SaveBeforeOffer.Install(game);
         GameSetup = (delegate* unmanaged<long>)game.Hooks.Hook(
             SetupAt, (nint)(delegate* unmanaged<long>)&Setup, "the scenario setup");
         if (OwnEntries.Count > 0 || ReloadEntries.Count > 0)
@@ -590,6 +596,8 @@ internal static unsafe class RemixedScenarios
     /// Taken for a battle resumed from a save, that setup put the first round's conditions back over the second's,
     /// which the round's event had just loaded, so the second round never came (a tester, 2026-11-28; seen in the
     /// hidden game: "a battle resumed from a save is scenario 0x1F5 again, with its conditions 0xB0").</summary>
+    /// <summary>Random battles' setup event, ReMixed's 0x191 (build_mod.py REMIXED_EVENTS).</summary>
+    internal const int RandomBattleEvent = 0x191;
     internal static short* EventReload;
     internal const short EventReloading = 2;
     /// <summary>0x2357C4: sub rsp, 0x28; mov ecx, 0x1FC; call (the variable getter); test eax, eax; jne; mov eax, 2;
@@ -672,6 +680,7 @@ internal static unsafe class RemixedScenarios
                           $"{(argath ? " and the Argath campaign setting on" : "")} " +
                           $"hands on to 0x{(taken ? to : ownTo):X}");
             }
+            SaveBeforeOffer.ClearQueue(scenario);
             if (Presets.TryGetValue(scenario, out var preset))
             {
                 LoadPreset(preset, scenario);
@@ -957,6 +966,11 @@ internal static unsafe class RemixedScenarios
             _watch--;
             _log.Info($"remixed scenarios: loading event {number}");
         }
+        // A random battle's setup event (401, ReMixed's 0x191) has no scenario setup of ReMixed's to set its objective
+        // in (Setup), and shows no conditions: its own goes in as it loads (seen on the laptop, 2026-11-29: a random
+        // battle kept the last battle's "Protect Cloud!").
+        if (number == RandomBattleEvent)
+            SetObjective(number);
         GameLoadEvent(number);
         if (_watch > 0)
             _log.Info($"remixed scenarios: loaded event {number}");
@@ -1888,7 +1902,8 @@ internal static unsafe class RemixedScenarios
 
     /// <summary>The file's records into the tables: u16 count, the scenario records; u16 count, the formation records;
     /// u16 count, (u16 location, u16 scenario) pairs; u16 count, (u16 event, u16 message base, u16 messages); u16 count,
-    /// (u16 scenario, u16 its hand-off, u8 mode) for <see cref="Offers"/>. A scenario id the table has already is replaced.</summary>
+    /// (u16 scenario, u16 its hand-off, u8 mode, with <see cref="SaveBeforeOffer.SaveFirst"/> for the save screen
+    /// first) for <see cref="Offers"/>. A scenario id the table has already is replaced.</summary>
     internal static (int Scenarios, int Formations) Add(byte[] data)
     {
         var at = 0;

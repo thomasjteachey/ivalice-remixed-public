@@ -1,0 +1,52 @@
+# The save screen between chapter 1's end and side chapter 1-A's offer (bug 31: a tester's "I would LOVE a save prompt
+# right after completing chapter 1"; the user chose it, 2026-11-29). The remaster's end of chapter 1 hands on to 1-A's
+# offer (the mod's 0x193) straight (0x81); as it does, Patches/SaveBeforeOffer.cs queues the offer for the world map
+# (var 0x55) and opens the world map's own Save (0x1DDD2C, kind 1). "Create New Save Data" saves at once; the next
+# Enter picks that save and asks "Overwrite this save data?", whose No is the default, and the third Enter takes it.
+# The screen is closed and the offer comes up to its question (its scene stays dark for about 25 s, then fades in, as
+# it does without the save: tests/quick/side-chapter-new-game-plus.txt's frames; two pages of explanation first,
+# the second slow to type out on the laptop).
+# Then the game is restarted with the saves kept, Continue loads the new save (the newest; the boot presses Enter
+# only until it's in, the autopilot's until-loaded), and it's filmed coming back: the save is the remaster's "Between
+# Sequential Battles" kind with var 0x27 = 0x193, which loads into the Units screen; its Escape ("Return to World Map")
+# goes on to the next scenario, the offer, which is filmed to its question again. Chapter 1's end is reached the
+# fast way: 0x59's word pointed at 0x5A (a requested 0x5A would follow its own word and run the offer at once), event
+# 90 played under speed 5. One case, so no one else's run puts the start saves back between the save and the load:
+#   python -I tools/quick_test.py --restart --stop tests/quick/chapter-1-save.txt
+name The save screen between chapter 1's end and 1-A's offer
+wait world depth=1 state=0 timeout=30
+setvar 0x6C 0
+send speed 5
+send poke +0xD3FA02 5A 81
+scenario 0x59 event=0x5A
+wait log "opens the save screen before 0x193" press=RETURN every=2 timeout=420
+send speed off
+wait seconds 4
+shot save-screen
+key RETURN wait=2.5
+shot save-slot
+key RETURN wait=3
+shot save-confirm
+key RETURN wait=3
+shot save-made
+wait log "the save screen closed" press=ESCAPE every=3 timeout=30
+wait log "scenario 0x193 sets up after the save screen" timeout=60
+wait seconds 20
+shot fading-in
+wait seconds 20
+shot explanation
+key RETURN wait=25
+shot explanation-2
+key RETURN wait=8
+shot question
+restart keep-saves
+expect var 0x27 0x193
+shot loaded
+key ESCAPE wait=1
+wait log "scenario 0x193 sets up" timeout=30
+wait seconds 40
+shot loaded-explanation
+key RETURN wait=25
+shot loaded-explanation-2
+key RETURN wait=8
+shot loaded-question

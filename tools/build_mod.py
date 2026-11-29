@@ -500,10 +500,12 @@ EVERYDAY_WORDS = {"attack", "defend", "item", "items", "counter", "jump", "steal
                   "bolt", "poison", "sleep", "silence", "berserk", "frog", "death", "move", "accumulate", "scream",
                   "heal", "wish", "stone", "praise", "threaten", "preach", "solution", "mimic",
                   "spell", "paralyze", "energy", "circle", "catch", "dash", "crush", "loss", "melt", "mute", "soft",
-                  "level", "height", "exp", "ct", "caution", "seal", "shock", "allure", "train", "work", "sacred",
+                  "level", "height", "exp", "ct", "caution", "seal", "shock", "allure", "work", "sacred",
                   "explosive", "vampire", "plague", "gust", "regulator", "porky", "knife", "sword", "spear", "stick",
                   "ball", "axe", "hammer", "katana", "dictionary", "shuriken", "scratch", "zodiac", "fairy", "hurricane",
                   "blizzard", "persuade", "invitation", "difference", "distribute", "tentacle"}
+# "Train" isn't one: the one description naming it is Pass's ("paired with Train"), the ability the remaster calls Tame
+# (a player's report, 0.9.49), and the swap is whole-word and case-sensitive ("train their bodies", "trained" stay).
 # ReMixed's "Dark Knight" is its own job (the remaster's Dark Knight), not vanilla's (Gafgarion's, the remaster's
 # Fell Knight).
 KEPT_NAMES = {"Dark Knight"}
@@ -1199,11 +1201,58 @@ JOB_MENU_GUIDE = {"Key": 1023, "Key2": 4, "Unknown8": 33, "UnknownC": 3206, "Unk
 # Change Display, and Start Confirm Units on the left). The code mod makes the confirm button there Confirm Units too
 # (TavernStorage.OnPickerPress, asked 2026-11-19), so its empty slot 0 shows A (action 26) with "Confirm Units" (1969).
 PICKER_GUIDE = {"Key": 5023, "Key2": 0, "Unknown8": 26, "UnknownC": 1969}
+# Reveal Treasures' hint on the formation screen (asked 2026-11-29): the code mod asks its price when L1 and R1 are held
+# together there (RevealTreasures.cs), so the screen's button bar shows them with "Reveal Treasures" (REVEAL_HINT, a UI
+# text the build adds), on the left beside "Commence Battle". The icons are the map's turn actions, 226 map_lturn and
+# 227 map_rturn (uikeyassign.nxd: L1 and R1 on the pad, Q and E on the keyboard), which turn the map on that screen.
+# The formation's bars are screens 2110-2198, a row per state; the hint goes on the map view's (Select Tile, Return to
+# Valid Tile) and the cursor-on-a-unit ones (Reposition, Status), not the unit lists, Select Position or Switch. It
+# takes a screen's first empty slot, or the next slot after its last where it has none (8 at most, slots 0-7, as the
+# Tavern's Change Display bar has).
+REVEAL_HINT = "Reveal Treasures"
+REVEAL_HINT_ICONS = (226, 227)
+REVEAL_HINT_SCREENS = (2110, 2120, 2175, 2176, 2177, 2178, 2179, 2181, 2182, 2183, 2185, 2187, 2188, 2189, 2190, 2191,
+                       2195, 2196)
+REVEAL_HINT_SLOTS = 8
+# The UI text row write_options_page gives REVEAL_HINT (the button bar is written after it).
+reveal_hint_text: int | None = None
 
 
-def build_job_menu_guide(cfg: dict) -> str:
-    """The game's UIButtonGuide table with JOB_MENU_GUIDE's and PICKER_GUIDE's slots filled in. Returns a line for the
-    report."""
+def reveal_hint_rows(db: sqlite3.Connection, text: int) -> tuple[int, int]:
+    """REVEAL_HINT_SCREENS' bars given the hint (an empty slot filled, or a row added). How many were filled and
+    added."""
+    columns = [c for (_, c, *_) in db.execute('pragma table_info("UIButtonGuide")')]
+    filled = added = 0
+    for screen in REVEAL_HINT_SCREENS:
+        rows = db.execute("select Key2, Unknown8, UnknownC from UIButtonGuide where Key = ? order by Key2",
+                          (screen,)).fetchall()
+        if not rows:
+            sys.exit(f"The formation's button bar {screen} isn't in the game's table any more")
+        if any(icon == REVEAL_HINT_ICONS[0] for _, icon, _ in rows):
+            sys.exit(f"The formation's button bar {screen} shows L1 already")
+        values = {"Unknown8": REVEAL_HINT_ICONS[0], "UnknownC": text, "Unknown14": REVEAL_HINT_ICONS[1],
+                  "Unknown25": 1}
+        empty = next((slot for slot, icon, label in rows if (icon, label) == (0, 0)), None)
+        if empty is not None:
+            db.execute(f"update UIButtonGuide set {', '.join(f'{c} = :{c}' for c in values)} "
+                       "where Key = :Key and Key2 = :Key2", {**values, "Key": screen, "Key2": empty})
+            filled += 1
+            continue
+        slot = rows[-1][0] + 1
+        if slot >= REVEAL_HINT_SLOTS:
+            sys.exit(f"The formation's button bar {screen} has no slot left for Reveal Treasures' hint")
+        like = dict(zip(columns, db.execute("select * from UIButtonGuide where Key = ? and Key2 = ?",
+                                            (screen, rows[-1][0])).fetchone()))
+        like.update(values, Key=screen, Key2=slot)
+        db.execute(f"insert into UIButtonGuide ({', '.join(like)}) values ({', '.join('?' * len(like))})",
+                   list(like.values()))
+        added += 1
+    return filled, added
+
+
+def build_job_menu_guide(cfg: dict, reveal_text: int) -> str:
+    """The game's UIButtonGuide table with JOB_MENU_GUIDE's and PICKER_GUIDE's slots filled in, and Reveal Treasures'
+    hint (UI text reveal_text) on the formation's bars. Returns a line for the report."""
     work = BUILD_WORK / "buttonguide"
     base = unpack_once(cfg, "0004.pac", "nxd/uibuttonguide.nxd")
     shutil.rmtree(work, ignore_errors=True)
@@ -1219,6 +1268,7 @@ def build_job_menu_guide(cfg: dict) -> str:
         values = {k: v for k, v in slot.items() if k not in key}
         db.execute(f"update UIButtonGuide set {', '.join(f'{c} = :{c}' for c in values)} where Key = :Key and Key2 = :Key2",
                    slot)
+    filled, added = reveal_hint_rows(db, reveal_text)
     db.commit()
     db.close()
     ff16tools(cfg, "sqlite-to-nxd", "-i", work / "table.sqlite", "-o", work / "out", "-t", "UIButtonGuide")
@@ -1227,7 +1277,8 @@ def build_job_menu_guide(cfg: dict) -> str:
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(built, target)
     return ("the job menu's slot 4: d-pad up and down, \"Change Page\" (for the Dark Knight's page); the Tavern's "
-            "roster picker on a picked unit: the confirm button, \"Confirm Units\"")
+            "roster picker on a picked unit: the confirm button, \"Confirm Units\"; the formation's L1 + R1 \"Reveal "
+            f"Treasures\" on {filled + added} bars ({filled} in an empty slot, {added} in a slot added)")
 
 
 # ---------------------------------------------------------------- code-dependent abilities
@@ -1760,9 +1811,12 @@ def write_options_page(cfg: dict) -> str:
     taken = nxd_keys(cfg, "ui.en", "UI-en", "0004.en.pac")
     if taken != set(range(max(taken) + 1)):
         raise SystemExit("the game's UI text rows aren't an unbroken run from 0; the options page's would not be found")
+    global reveal_hint_text
     texts, category, listing = options_page(max(taken) + 1)
     reveal_text = max(texts) + 1
     texts[reveal_text] = REVEAL_TEXT
+    reveal_hint_text = max(texts) + 1
+    texts[reveal_hint_text] = REVEAL_HINT
     dispatch = {}
     for name, value in DISPATCH_UI_TEXT.items():
         key = max(texts) + 1
@@ -2890,6 +2944,14 @@ def world_queue(scenario: int) -> bytes:
 # The remaster's end of chapter 1 (0x05A, the explosion at Ziekden) hands on to the mod's 0x0EC (ReMixed's offer of
 # 1-A, in a menu; its start) rather than to 0x074 (RemixedScenarios reads it from the file).
 CHAPTER_1_END = 0x5A
+# It hands on straight (0x81), with the remaster's save screen first (SAVE_FIRST, a bit of the offer's mode the code
+# mod takes off the word: Patches/SaveBeforeOffer.cs opens the world map's own Save as chapter 1's end goes on, and queues
+# the offer for the world map, var 0x55, so a save made there loads on to the offer; docs/REMASTER.md "The remaster's
+# save screen"). A tester asked for a save before the 1-A / chapter-2 question (bug 31); the user chose it (2026-11-29).
+# ReMixed has none there. A scenario word's 0x82 is no save prompt: in the enhanced game it's the Game Over screen
+# ("Retry this battle?", Load, Return to Title Screen; seen on the laptop, 2026-11-29, docs/REMASTER.md "The Game Over
+# after a scenario").
+SAVE_FIRST = 0x40
 # The mark that side chapter 1-A was taken: ReMixed's flag 0x2EC, which 0x0EC and 0x111 set when the player takes the
 # chapter (vanilla's events never name it; nor do the remaster's world-map conditions). 1-A counts its story on var 0x6E
 # from 0, so the remaster's world-map starts on var 0x6E = 1-13 (chapter 1) get "flag 0x2EC = 0" and 1-A's get "= 1".
@@ -2967,13 +3029,12 @@ EVENT_CODE_PATCHES: dict[int, list[tuple[bytes, bytes]]] = {
            # value in this byte as a dispatch errand, hiding them from formations and displaying "Days Remaining: -1".
            # Nothing in 1-A reads their 0x10 back (its ending clears all but the real errand bit), so leave them home.
            (bytes([0xAE, 0x01, 0x00, 0x10, 0x00]), bytes([0xBE, 0x01, 0x00])),
-           # The chapter opens on Zeltennia itself. A world-map start at Zeltennia therefore isn't checked until the
-           # party leaves and returns, letting Finath River be selected before 0x0ED recruits Bryn and Lorne. Chain
-           # the taken chapter directly into 0x0ED; the earlier decline path has already handed off to chapter 2.
-           # A direct remaster scenario chain is mode 0x81. ReMixed's PSP copy used 0x82 here; the remaster accepted
-           # its state writes but stopped at END on a black screen instead of loading 0x0ED. Its world-map start
-           # remains as an existing-save fallback.
-           (bytes([0xCD, 0x80, 0x00, 0x00]), bytes([0xCD, 0x81, 0xED, 0x00])),
+           # The taken chapter ends on the world map, as ReMixed's does (its PostEvent 0x80), and Bryn and Lorne's
+           # scene (0x0ED) is its start at Zeltennia, story 0 (REMIXED_WORLD_STARTS), the one place shown then: the
+           # player picks it to go on, as on the PS1, where leaving Zeltennia starts it. 0.9.13-0.9.49 chained 0x0ED
+           # straight on (mode 0x81), and the opening's regal track played on through the town scene (a tester on
+           # 0.9.45: "the music from the previous scene never stopped"). 1-A's first roads wait for 0x0ED's story 2
+           # (REMIXED_WORLD_STEPS), so the party can't walk to Finnath Creek before Bryn and Lorne join.
            *SIDE_CHAPTER_A_ROSTER_PATCHES],
     # 0x0ED makes Bryn and Lorne join, then writes their final jobs into the live units. Its man's Bard is job 0x38
     # on the PS1; the entry-data conversion cannot see this later event write, and 0x38 is a Lucavi job whose command
@@ -3826,8 +3887,9 @@ def side_chapter_objectives() -> dict[int, str]:
 # stretch: the camera to a place (ReMixed's opcode 0x24, the remaster's EnhancedWorldEvent Type 36), a route drawn
 # between two places (0x20, Type 32: its flag from 0x22D) and a place shown (0x22, Type 34), each once, while its flag
 # is 0, as the remaster's own steps are. A story condition may be an exact value, or (comparison type, value). The
-# opening accepts progress through 2: 0x0EC can return at 0, while its direct 0x0ED chain recruits Bryn and Lorne and
-# reaches the world map at 2. That range also repairs a save made there before the route was revealed. At location 27
+# opening's wait for story 2: 0x0EC returns to the world map at 0, with Zeltennia the one place shown, and Bryn and
+# Lorne's scene (0x0ED, started there) comes back at 2, when the first stretch is drawn; a save made at 2 before it
+# was drawn gets it as it loads. (0.9.48's "at most 2" let the party walk to Finnath Creek before 0x0ED.) At location 27
 # with the story at 0xB (0x0F9's start) the way goes on to
 # Dorter and Orbonne, where 1-A ends. (location, story, [(the flag, type, place, the other place), ...]), in ReMixed's
 # order; each step waits for 1-A as its starts do. ReMixed's two 0x1D steps (var 0x6D, at 5 and 27) are left out, as
@@ -3835,7 +3897,7 @@ def side_chapter_objectives() -> dict[int, str]:
 WORLD_AT_LEAST, WORLD_AT_MOST = 2, 3
 WORLD_CAMERA, WORLD_ROUTE, WORLD_PLACE = 36, 32, 34
 REMIXED_WORLD_STEPS = [
-    (5, (WORLD_AT_MOST, 2), [(0x200, WORLD_CAMERA, 13, None), (0x248, WORLD_ROUTE, 5, 40),
+    (5, 2, [(0x200, WORLD_CAMERA, 13, None), (0x248, WORLD_ROUTE, 5, 40),
             (0x228, WORLD_PLACE, 40, None),
             (0x247, WORLD_ROUTE, 40, 13), (0x20D, WORLD_PLACE, 13, None), (0x245, WORLD_ROUTE, 13, 38),
             (0x226, WORLD_PLACE, 38, None), (0x246, WORLD_ROUTE, 38, 33), (0x221, WORLD_PLACE, 33, None),
@@ -7400,9 +7462,9 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
             + len(message_bases).to_bytes(2, "little") + b"".join(e.to_bytes(2, "little") + b.to_bytes(2, "little")
                                                                   + n.to_bytes(2, "little") for e, b, n in message_bases))
     # The remaster's scenarios the code mod hands on elsewhere: (the remaster's scenario, the one it hands on to, the
-    # mode). The end of chapter 1 offers side chapter 1-A; the funeral goes on to the Depths of Murond, and the Depths'
+    # mode, SAVE_FIRST for the save screen before it). The end of chapter 1 offers side chapter 1-A, after a save; the funeral goes on to the Depths of Murond, and the Depths'
     # Regular Ending gets a world-map word so the remaster's scenario end reaches its staff-roll test (REGULAR_ENDING).
-    offers = [(CHAPTER_1_END, REMIXED_SCENARIOS[0xEC], 0x81)] if 0xEC in REMIXED_SCENARIOS else []
+    offers = [(CHAPTER_1_END, REMIXED_SCENARIOS[0xEC], 0x81 | SAVE_FIRST)] if 0xEC in REMIXED_SCENARIOS else []
     if 0xA2 in REMIXED_SCENARIOS:
         if REGULAR_ENDING in REMIXED_SCENARIOS.values() or not any(
                 REGULAR_ENDING in chain for chain in REMASTER_SCENES_SKIPPED.values()):
@@ -10035,7 +10097,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.49"
+RELEASE_VERSION = "0.9.50"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:
@@ -10395,7 +10457,6 @@ def main() -> None:
     if "enhanced" in targets:
         overrides = build_ability_overrides(cfg, scus_old, scus_new, empty, remaster_owned, code_formulas)
         print(f"  {'Ability attributes':24} {overrides.abilities:4} entries {overrides.fields:5} fields (enhanced NXD)")
-        print(f"  {'Button bar':24} " + build_job_menu_guide(cfg))
         with Disc(vanilla_bin(cfg)) as vanilla, Disc(remixed_bin(cfg)) as patched:
             originals = [FilePair(vanilla, patched).get(p)[0] for p in ENTD_FILES]
         for k, (merged, original) in enumerate(zip(entd.files, originals), 1):
@@ -10440,6 +10501,8 @@ def main() -> None:
         line, brave_story_people = write_brave_story_pages(cfg)
         print(f"  {'Brave Story pages':24} " + line)
         print(f"  {'Options page, reveal':24} " + write_options_page(cfg))
+        # After the options page, which numbers Reveal Treasures' hint among the UI texts it adds.
+        print(f"  {'Button bar':24} " + build_job_menu_guide(cfg, reveal_hint_text))
         print(f"  {'Dispatch Missions':24} " + write_dispatch_text(cfg, test_evt))
         print(f"  {'World-map starts':24} " + write_world_starts(cfg))
         print(f"  {'Remaster sprite sets':24} " + write_remaster_sprite_sets(cfg))

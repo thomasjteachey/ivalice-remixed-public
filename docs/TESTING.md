@@ -175,11 +175,14 @@ start with a second group empty until 2026-11-19, when ReMixed's split-formation
 4 + 2) brings "Commence battle?" up by itself as its last unit is placed; the formation step answers it then
 (`tests/quick/river-camp-squads.txt`).
 
-As the formation screen opens (45 to 78 s after the scenario's setup in the runs so far), Reveal Treasures asks its
-price on a map with a rare item still hidden, in the box that takes the formation's F. The screen logs its first frame
-that takes input ("formation: screen open, N place(s) in G group(s)", from 2026-11-19); `battle` waits for that line (up
-to `--formation-wait`, 90 s), then up to 3 s for the question, and declines it (Down, then F) before placing anyone;
-`--reveal yes` pays instead and waits for its arrows. A map shown for free gets a few seconds for its arrows; a map
+As the formation screen opens (45 to 78 s after the scenario's setup in the runs so far), Reveal Treasures logs that
+L1 + R1 offer its price on a map with a rare item still hidden ("reveal treasures: map N, K panel(s) with their rare
+item: L1 + R1 offers it for P gil of G"; from 2026-11-29 it no longer asks by itself). Held together on the screen's
+tiles, L1 + R1 ask it in the box that takes the formation's F. The screen logs its first frame that takes input
+("formation: screen open, N place(s) in G group(s)", from 2026-11-19); `battle` waits for that line (up to
+`--formation-wait`, 90 s), then up to 3 s for Reveal Treasures' line, and leaves the offer alone; `--reveal yes` holds
+Q + E together (the autopilot's `keys Q E` step, the keys of L1 and R1), pays and waits for its arrows, and `--reveal decline` asks and says No (Down, then F).
+A map shown for free gets a few seconds for its arrows; a map
 with nothing left hidden says nothing (before the screen's own line, the whole 90 s went by there). A mission's win goes on to the Treasure Wheel (event 872). Its lines go on without a
 press, so Enter opens the chest in front and reads its prize, and then changes nothing. Once two presses in a row leave
 ReMixed's code at the same instruction (`state`'s "event at"), `advance` presses Right to turn the ring to the next
@@ -234,6 +237,8 @@ soon as world-map frames run, instead of spending roughly a minute on four-secon
 ```powershell
 python -I tools/quick_test.py --restart tests/quick/araguay-entry.txt
 ```
+
+`--keep-saves` starts from the saves as the last run left them instead of the start set, so a save a case made loads with Continue; its boot presses Enter only until a save is in (the autopilot's `until-loaded`) and waits only for that, as such a save can load somewhere other than the world map. Within a case, `restart keep-saves` does the same, so a case can make a save and load it in one run (`tests/quick/chapter-1-save.txt`).
 
 `--location N` starts the save at world location N instead of its own (a case that needs a tavern uses 2, Eagrose:
 `python -I tools/quick_test.py --restart --location 2 --stop tests/quick/dispatch-button.txt`, about 45 seconds).

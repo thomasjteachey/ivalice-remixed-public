@@ -7,7 +7,10 @@
 # then 1-A's first roads, which the world map draws as it comes back from the scene (its camera on its way: a
 # menu doesn't open then), filmed: each from Zeltennia outwards. Then: Agrias in Ramza's slot 0 and not
 # away, Ramza aside in 19, Mustadio and Beowulf away (+0x11E 0x08), the roster's Alicia 1-A's (not away, no second
-# one), Whitney joined. Frames of the offer as it comes up: no "Objective: Defeat all enemies!" banner before it any more (the
+# one), Whitney joined. Since bug doc item 20 (a tester on 0.9.45: the opening ran straight into Bryn and Lorne's town
+# scene, its track playing on) the opening ends on the world map at Zeltennia, story 0, the one place shown and no
+# road yet, framed; Enter on it starts Bryn and Lorne's scene (0x0ED, the mod's event 404), as leaving Zeltennia
+# does on the PS1, and the world map after it (story 2) draws 1-A's first roads. Frames of the offer as it comes up: no "Objective: Defeat all enemies!" banner before it any more (the
 # tester saw one there; 0.9.8's insert, gone). The offer's lines log no "message N shown": the wait is on 1-A's
 # start making room, as its check begins, then the explanation (pages of it; a press while one types only shows the rest) is pressed through with DOWN before
 # each RETURN: nothing on a page, and on the question it moves to "Play Chapter 1-A" before RETURN takes it (the
@@ -46,8 +49,17 @@ key DOWN wait=1
 key RETURN wait=8
 send speed 5
 wait log "past the PS1's 20 slots marked away" press=RETURN every=1.5 timeout=700
+wait log "objective line is 1-A's \(the story's progress is 0x0" press=RETURN every=1.5 timeout=600
+send speed off
+wait seconds 10
+expect var 0x6E 0
+shot opening-ends-on-world-map
+key RETURN wait=1
+wait log "scenario 0x194 sets up" timeout=40
+send speed 5
 advance world every=1.5 timeout=600
 send speed off
+expect var 0x6E 2
 show roster
 expect roster name_id=0x1E slot=0 errand=0
 expect roster name_id=0x1E count=1

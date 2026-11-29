@@ -1,0 +1,54 @@
+# A probe for bug 46: how many rows the battle menu's Abilities panel draws. One party unit with Holy Sword (0x28) as its
+# secondary; first the game's own five commands (Defend and Equip Change from support byte +0x9B, bits 0x40 and 0x20),
+# then with Two Spells (+0x99 bit 0x20) too, seven commands cut to six. A frame for each row. Seen on the laptop,
+# 2026-11-29: the panel draws four commands in both (it's a four-button widget: RadioButton01-04, its text slots at
+# the battle UI's +0xA4, which 0xE4BDC fills for rows 0-3 only); the fifth and sixth (the game's own Equip Change, Two
+# Spells' Black Magic) can be selected but show as a blank row, and the cursor wraps without scrolling. Still open.
+#   python -I tools/quick_test.py --restart --location 24 --stop tests/quick/menu-rows-probe.txt
+name The Abilities panel's rows, five and six commands
+send testmode record
+wait world depth=1 state=0 timeout=20
+key RETURN
+wait log "reveal treasures: map" press=RETURN every=3 timeout=180
+formation units=1
+poke unit player=1 present=1 offset=0x13 hex=28
+poke unit player=1 present=1 offset=0x9B or=60
+poke unit player=1 present=1 offset=0x34 hex=6300
+poke unit player=1 present=1 offset=0xB1 or=F0
+poke unit player=1 present=1 offset=0xB4 or=F0
+wait unit player=1 present=1 turn=1 timeout=240
+wait seconds 6
+key DOWN wait=1.5
+key RETURN wait=2
+shot five-0
+key DOWN wait=1.5
+shot five-1
+key DOWN wait=1.5
+shot five-2
+key DOWN wait=1.5
+shot five-3
+key DOWN wait=1.5
+shot five-4
+key DOWN wait=1.5
+shot five-5
+key ESCAPE wait=1.5
+shot five-out
+poke unit player=1 present=1 offset=0x99 or=20
+key RETURN wait=2
+shot six-0
+wait log "two spells: unit \d+'s commands 0x01 0x0E 0x28 0x0A 0x0B 0x02" timeout=5
+key DOWN wait=1.5
+shot six-1
+key DOWN wait=1.5
+shot six-2
+key DOWN wait=1.5
+shot six-3
+key DOWN wait=1.5
+shot six-4
+key DOWN wait=1.5
+shot six-5
+key DOWN wait=1.5
+shot six-6
+key DOWN wait=1.5
+shot six-7
+key ESCAPE times=2 wait=1

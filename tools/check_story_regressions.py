@@ -486,10 +486,11 @@ def check() -> list[str]:
         raise AssertionError("direct scenario handoffs use remaster-incompatible modes: " + ", ".join(
             f"{name}@0x{at:X} mode 0x{mode:X} -> 0x{target:X}"
             for name, at, mode, target in unsupported_direct_modes))
-    opening_handoff = (0x193, 0x194)
-    psp_opening_handoff = (0x2F0, 0x194)
-    if direct_handoffs.count(opening_handoff) != 1 or direct_handoffs.count(psp_opening_handoff) != 1:
-        raise AssertionError("both 1-A opening scripts must chain once to 0x194 with direct mode 0x81")
+    # 1-A's opening (0x193, its PSP copy 0x2F0) ends on the world map, as ReMixed's does: Bryn and Lorne's scene
+    # (0x194) is its world start at Zeltennia, so the opening's track doesn't play on through it (bug doc, 1-A).
+    chained = [handoff for handoff in direct_handoffs if handoff in ((0x193, 0x194), (0x2F0, 0x194))]
+    if chained:
+        raise AssertionError(f"1-A's opening must return to the world map, not chain into 0x194: {chained}")
 
     # A recruitment scene's join is display state 7 in a dark screen: the remaster's join screen, which writes the battle
     # back and shows each joiner. A silent join (0x43 1) there leaves the unit in the party with no screen.
@@ -909,16 +910,17 @@ def check_world_objectives(path: Path) -> str:
 
 
 def check_side_chapter_opening_route() -> str:
-    """The opening's direct recruitment chain must not outrun the first world-map route reveal."""
-    from build_mod import (REMIXED_WORLD_STEPS, SIDE_CHAPTER_A_FLAG, WORLD_AT_MOST, WORLD_CAMERA, WORLD_EVENT_UNUSED,
+    """1-A's first roads are drawn once Bryn and Lorne have joined (story 2), not before: the opening returns to the
+    world map at 0, where Zeltennia's start runs their scene."""
+    from build_mod import (REMIXED_WORLD_STEPS, SIDE_CHAPTER_A_FLAG, WORLD_CAMERA, WORLD_EVENT_UNUSED,
                            WORLD_PLACE, WORLD_ROUTE)
 
     path = ROOT / "mod" / "build-work" / "enhancedworldevent" / "table.sqlite"
     if not path.exists():
         raise AssertionError(f"missing built world-event database {path}; run tools/build_mod.py first")
     opening = [step for step in REMIXED_WORLD_STEPS if step[0] == 5]
-    if len(opening) != 1 or opening[0][1] != (WORLD_AT_MOST, 2):
-        raise AssertionError("1-A's Zeltennia route must remain eligible through post-recruitment progress 2")
+    if len(opening) != 1 or opening[0][1] != 2:
+        raise AssertionError("1-A's Zeltennia route must wait for Bryn and Lorne's story 2")
     expected = opening[0][2]
     db = sqlite3.connect(path)
     entries: dict[int, list[tuple[int, list[int], int, int, int]]] = {}
@@ -937,13 +939,13 @@ def check_side_chapter_opening_route() -> str:
         if len(candidates) != 1:
             raise AssertionError(f"1-A opening world action flag 0x{flag:X} has {len(candidates)} generated rows")
         rows = candidates[0]
-        if (WORLD_AT_MOST, [0x6E, 2], 0, WORLD_EVENT_UNUSED, WORLD_EVENT_UNUSED) not in rows \
+        if (1, [2], 0x6E, WORLD_EVENT_UNUSED, WORLD_EVENT_UNUSED) not in rows \
                 or (1, [1], SIDE_CHAPTER_A_FLAG, WORLD_EVENT_UNUSED, WORLD_EVENT_UNUSED) not in rows:
-            raise AssertionError(f"1-A opening world action flag 0x{flag:X} cannot repair a progress-2 save")
+            raise AssertionError(f"1-A opening world action flag 0x{flag:X} doesn't wait for story 2")
     kinds = {kind for _, kind, _, _ in expected}
     if kinds != {WORLD_CAMERA, WORLD_ROUTE, WORLD_PLACE}:
         raise AssertionError("1-A's opening route lost a camera, route, or place action")
-    return f"1-A: {len(expected)} opening world actions remain eligible through progress 2"
+    return f"1-A: {len(expected)} opening world actions wait for story 2"
 
 
 def main() -> None:

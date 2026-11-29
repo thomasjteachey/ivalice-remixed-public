@@ -1220,6 +1220,10 @@ internal static unsafe class Rules
             var chance = ChanceFor(tier, _category);
             if (SeparateChance != null)
                 *SeparateChance = (byte)chance;
+            // A Separate set's tier is each status's chance (Northswain's Strike's KO is 10%, set 0x38's tier 1;
+            // a player's report, 0.9.49, took it for never landing).
+            if (tier != 0 && (copy[0] & 0x20) != 0 && *_game.Routines.Simulating == 0)
+                Tracer.Line(_game.Log, $"rules: ability 0x{*_game.Battle.AbilityId:X3} rolls each status of set 0x{*_code.StatusId:X2} at {chance}%");
             if ((tier != 0 || _category == 19 || _category is >= 60 and <= 74)
                 && *_game.Routines.Simulating == 0 && (copy[0] & 0x20) == 0
                 && _game.TurnCode.Roll(100, chance) != 0)

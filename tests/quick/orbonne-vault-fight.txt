@@ -1,0 +1,16 @@
+# Side chapter 1-A's end under Orbonne (ReMixed's event 0x11A, the port's scenario 0x07F): Delita comes in through
+# the vault's door, fights Whitney (swords drawn on both sides), and takes Ovelia away. A tester (2026-11-29, bug
+# 39) saw the swords "detach in motion" and Delita placed wrong as he grabs Ovelia. Filmed from the door opening to
+# the next scene's load, a frame every third of a second, for a side-by-side with the PS1's (step.py wm
+# "scenario 11A; film orb 2800 4 - CIRCLE 40", the fight from about frame 2360).
+#   python -I tools/quick_test.py --restart --stop tests/quick/orbonne-vault-fight.txt
+name 1-A's end under Orbonne: the fight and Ovelia taken (0x11A)
+wait world depth=1 state=0 timeout=20
+scenario 0x7F
+wait log "loaded event 127" timeout=90
+send speed 5
+wait log "event 127's message (3|11) shown" press=RETURN every=1 timeout=300
+send speed off
+wait log "map movements: scenario 0x7F's field object 2 moves the redrawn map as the remaster's scene 233's" press=RETURN every=4 timeout=180
+wait log "remixed scenarios: loading event (?!127)" press=RETURN every=3 film=fight film_every=0.33 timeout=120
+shot after

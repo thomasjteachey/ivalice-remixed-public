@@ -1,0 +1,20 @@
+# Northswain's Strike's KO chance (a player's report, 0.9.49: "never procs"). ReMixed's Crush Punch (0x9D, the
+# remaster's Northswain's Strike) inflicts status set 0x38, Separate with chance tier 1: each hit rolls KO at 10%
+# (vanilla's set 0x77 rolled 24%), and Dead-immune targets never take it. Not a bug: this checks that the roll is 10%.
+# Run with
+#   python -I tools/quick_test.py --restart --location 24 --stop tests/quick/northswain-ko-chance.txt
+# A random battle on Mandalia Plains, one party unit placed, given Holy Sword (0x28) as its secondary and a Broad
+# Sword (0x13) in the right hand (the ability's weapon requirement); Northswain's Strike on the nearest foe through the
+# game's confirm. Passed on the laptop twice, 2026-11-29.
+name Northswain's Strike rolls its KO at 10%
+send testmode record
+wait world depth=1 state=0 timeout=20
+key RETURN
+wait log "reveal treasures: map" press=RETURN every=3 timeout=180
+formation units=1
+poke unit player=1 present=1 offset=0x13 hex=28
+poke unit player=1 present=1 offset=0x20 hex=1300
+send act 28 9D foe moved
+wait log "harness: unit \d+ used 0x09D" timeout=240
+wait log "rules: ability 0x09D rolls each status of set 0x38 at 10%" press=F every=2 timeout=60
+shot northswain

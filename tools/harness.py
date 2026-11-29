@@ -21,8 +21,9 @@ Steps for battles, built on `send` (each prints what it saw; TESTING.md has the 
                                                        # select source event 124 inside runtime carrier 0x34D, capture
                                                        # its boxes, then one frame after it
     python -I tools/harness.py battle 1F2 --integration --units 1 --second 1  # final integration only: started
-                                                       # from the world map, Reveal Treasures declined (--reveal yes
-                                                       # pays), units placed in both groups, its opening, its enemies
+                                                       # from the world map, Reveal Treasures not asked (--reveal yes
+                                                       # asks with L1 + R1 and pays, decline asks and says No), units
+                                                       # placed in both groups, its opening, its enemies
                                                        # defeated, its closing and the Treasure Wheel, until the world
                                                        # map runs again
     python -I tools/harness.py formation --units 2     # place units and commence (--second 1: a second group too)
@@ -246,7 +247,10 @@ def start(args: argparse.Namespace) -> None:
     if args.script:
         shutil.copy(args.script, mod / "autopilot.txt")
     else:
-        (mod / "autopilot.txt").write_text("# the harness\n" + ("until-world 150\n" if args.world else ""), encoding="utf-8")
+        # until_loaded (quick_test's --keep-saves): Enter only until a save is in, as one made between scenarios loads
+        # into the between-battles menu, not the world map.
+        boot = "until-loaded 150\n" if getattr(args, "until_loaded", False) else "until-world 150\n"
+        (mod / "autopilot.txt").write_text("# the harness\n" + (boot if args.world else ""), encoding="utf-8")
     STATE.parent.mkdir(parents=True, exist_ok=True)
     STATE.write_text(json.dumps({"logs": sorted(p.name for p in LOGS.glob("*.txt")), "started": time.time()}))
 
@@ -581,15 +585,18 @@ def snap(name: str) -> Path:
     return path
 
 
-# Reveal Treasures (code/IvaliceRemixed/Patches/RevealTreasures.cs) asks its price as a formation screen opens on a map
-# whose hidden items still hold a rare one, in the box "Commence battle?" uses (Yes first). Its log says when it asks,
-# how it was answered, and when the arrows it stands over the hidden items (after Yes, or shown for free) are up.
+# Reveal Treasures (code/IvaliceRemixed/Patches/RevealTreasures.cs): on a formation screen on a map whose hidden items
+# still hold a rare one, L1 + R1 held together ask its price, in the box "Commence battle?" uses (Yes first). Its log
+# says, as the screen opens, that the buttons offer it (or that the map is shown for free), then when it asks, how it
+# was answered, and when the arrows it stands over the hidden items (after Yes, or shown for free) are up.
 COMMENCE_ASKED = r"formation: Commence battle\? asked"
 COMMENCE_CLOSED = r"formation: Commence battle\? closed"  # the state it watches set while a unit is placed, too
 # The formation screen's first frame that takes input (RevealTreasures.OnFrame), with its places and groups; Reveal
 # Treasures asks (or shows for free) in that frame, so a map with nothing hidden needn't wait out the question.
 FORMATION_OPEN = r"formation: screen open, (\d+) place\(s\) in (\d+|\?) group\(s\)"
+REVEAL_OFFERED = r"reveal treasures: map \d+, \d+ panel\(s\) with their rare item: L1 \+ R1 offers it"
 REVEAL_ASKED = r"reveal treasures: map \d+, \d+ panel\(s\) with their rare item: asked"
+REVEAL_BUTTONS = "keys Q E"  # the map's turns (L1 and R1 on the pad), held together a moment (Autopilot's keys step)
 REVEAL_ANSWERED = r"reveal treasures: (paid \d+ gil|declined|\d+ gil asked, \d+ held)"
 REVEAL_FREE = r"reveal treasures: map \d+'s \d+ hidden item\(s\) shown, for free"
 REVEAL_ARROWS = (r"reveal treasures: (\d+ arrow\(s\) stand over|no event slot free|the arrows weren't made|"
@@ -612,9 +619,18 @@ def wait_until(check, timeout: float, every: float = 2) -> bool:
     return True
 
 
+def ask_reveal() -> bool:
+    """L1 + R1 on the formation's tiles, for Reveal Treasures' question. Whether it came up."""
+    asked = count_log(REVEAL_ASKED)
+    send(REVEAL_BUTTONS)
+    line = wait_log(REVEAL_ASKED, 6, before=asked)
+    print(f"  reveal treasures, L1 + R1: {line[line.find('reveal'):] if line else 'nothing asked in 6 s'}")
+    return bool(line)
+
+
 def answer_reveal(reveal: str) -> bool:
-    """Answer Reveal Treasures' question if it's up: "no" Down then F (No), "yes" F (Yes: it pays, and the formation
-    takes no input until its arrows are up). Whether it was up."""
+    """Answer Reveal Treasures' question if it's up: "no" or "decline" Down then F (No), "yes" F (Yes: it pays, and the
+    formation takes no input until its arrows are up). Whether it was up."""
     if not reveal_asking():
         return False
     lines = log_lines()
@@ -653,19 +669,27 @@ def formation(units: int, second: int = 0, reveal: str = "no", ask_wait: float =
     """Place units on the formation screen (F picks a tile, F a unit), and with second, that many more in its second
     group (Tab switches to it; ReMixed's missions have two groups, and won't start with one empty), commence (Space; F
     for Yes once the box is up) and wait for the battle's event to load; twice more if it doesn't. First Reveal
-    Treasures is waited for, up to ask_wait seconds: its question is answered with reveal ("no" or "yes"), and when it
-    shows a map's items for free (a free line past the first `free` of them), its arrows are given time to stand. Each
-    step leaves a screenshot in work/harness/shots. The sequence that commenced by hand, and in this order (a bare Space
-    then F 5-10 s later didn't, three times): Space, 4 s, a screenshot, F. With opened (FORMATION_OPEN's count before the
-    battle was started), the screen's own line is waited for instead, up to ask_wait, and Reveal Treasures for 3 s."""
+    Treasures is waited for, up to ask_wait seconds: when it offers its question, reveal "yes" or "decline" asks it (L1 +
+    R1) and answers it (Yes pays, decline says No), "no" leaves it; when it shows a map's items for free (a free line
+    past the first `free` of them), its arrows are given time to stand. Each step leaves a screenshot in
+    work/harness/shots. The sequence that commenced by hand, and in this order (a bare Space then F 5-10 s later
+    didn't, three times): Space, 4 s, a screenshot, F. With opened (FORMATION_OPEN's count before the battle was
+    started), the screen's own line is waited for instead, up to ask_wait, and Reveal Treasures for 3 s."""
     free = count_log(REVEAL_FREE) if free is None else free
+    offered = count_log(REVEAL_OFFERED)
     if opened is not None:
         line = wait_log(FORMATION_OPEN, ask_wait, before=opened)
         print(f"  {line[line.find('formation'):] if line else f'no formation screen logged in {ask_wait:g} s'}")
         ask_wait = 3
-    if wait_until(lambda: reveal_asking() or count_log(REVEAL_FREE) > free, ask_wait, every=0.5) and not reveal_asking():
-        print("  reveal treasures: the hidden items shown for free")
-        nap(5)  # its arrows are made, and the formation takes no input meanwhile
+    if wait_until(lambda: count_log(REVEAL_OFFERED) > offered or count_log(REVEAL_FREE) > free, ask_wait, every=0.5):
+        if count_log(REVEAL_FREE) > free:
+            print("  reveal treasures: the hidden items shown for free")
+            nap(5)  # its arrows are made, and the formation takes no input meanwhile
+        else:
+            print(f"  reveal treasures: offered on L1 + R1{'' if reveal == 'no' else f', asked ({reveal})'}")
+            if reveal != "no":
+                nap(2)  # the screen's first frames
+                ask_reveal()
     snap("formation-0-start")
     if answer_reveal(reveal):
         snap("formation-0-answered")
@@ -1304,8 +1328,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="required acknowledgement that this is the slow final integration gate")
     p.add_argument("--units", type=int, default=1, help="units to place")
     p.add_argument("--second", type=int, default=0, help="units to place in a second formation group (missions: 1)")
-    p.add_argument("--reveal", choices=("no", "yes"), default="no",
-                   help="the answer to Reveal Treasures' question as the formation opens, if it asks (yes pays)")
+    p.add_argument("--reveal", choices=("no", "yes", "decline"), default="no",
+                   help="Reveal Treasures, if the formation offers it: no leaves it, yes asks (L1 + R1) and pays, "
+                        "decline asks and says No")
     p.add_argument("--enemies", type=int, nargs="*", help="the units to defeat (default: the enemy team)")
     p.add_argument("--formation-wait", type=float, default=90,
                    help="seconds from its setup to the formation screen, at most (Reveal Treasures' question ends it)")
@@ -1333,7 +1358,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="confirm through EVENT and capture its first completed/handed-off frame")
     p.add_argument("--units", type=int, default=1, help="units to place in the carrier")
     p.add_argument("--second", type=int, default=0, help="units to place in a second formation group")
-    p.add_argument("--reveal", choices=("no", "yes"), default="no")
+    p.add_argument("--reveal", choices=("no", "yes", "decline"), default="no")
     p.add_argument("--formation-wait", type=float, default=90)
     p.add_argument("--timeout", type=float, default=180)
     p.add_argument("--every", type=float, default=0.25, help="seconds between automatic confirmations")
@@ -1343,7 +1368,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("formation", help="place units and commence")
     p.add_argument("--units", type=int, default=1)
     p.add_argument("--second", type=int, default=0, help="units for a second formation group")
-    p.add_argument("--reveal", choices=("no", "yes"), default="no", help="the answer to Reveal Treasures, if it asks")
+    p.add_argument("--reveal", choices=("no", "yes", "decline"), default="no", help="the answer to Reveal Treasures, if it asks")
     p.set_defaults(run=cmd_formation)
     p = sub.add_parser("advance", help="press Enter through a scene")
     p.add_argument("--until", default="world", help="world, opening, or 'event N'")

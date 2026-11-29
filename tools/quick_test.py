@@ -426,6 +426,28 @@ def wait_log_pressing(pattern: str, timeout: float, before: int, press: str | No
     return harness.count_log(pattern) > before
 
 
+def wait_peek_pressing(at: int, wanted: bytes, timeout: float, press: str | None, every: float,
+                      film: Path | None = None, film_every: float = 1.0) -> bool:
+    """Whether the bytes at `at` become `wanted` within timeout, pressing and filming as wait_log_pressing does."""
+    began = time.monotonic()
+    deadline = began + timeout
+    next_press = began + every
+    next_frame = began
+    while time.monotonic() < deadline:
+        if harness.peek_bytes(at, len(wanted)) == wanted:
+            return True
+        if film is not None and time.monotonic() >= next_frame:
+            tenths = round((time.monotonic() - began) * 10)
+            harness.shot(argparse.Namespace(file=film.with_name(f"{film.name}-{tenths:04d}.png")))
+            next_frame = time.monotonic() + film_every
+            continue
+        if press and time.monotonic() >= next_press:
+            harness.send(f"key {press}")
+            next_press = time.monotonic() + every
+        time.sleep(0.1 if film is not None else 0.25)
+    return harness.peek_bytes(at, len(wanted)) == wanted
+
+
 def path_name(path: Path) -> str:
     return path.stem
 
@@ -462,6 +484,22 @@ def run_case(path: Path) -> None:
                 reply = harness.send(f"scenario {scenario:X}{noted}{event}")
                 if reply.startswith("error"):
                     raise CaseFailure(reply)
+            elif command == "restart":
+                # restart [keep-saves] [location=N]: the game stopped and started again within the case, so a save
+                # the case made loads (keep-saves) in the same laptop run, with no one else's run between to put the
+                # start saves back. Log waits count from the new game.
+                keep = any(a.lower() == "keep-saves" for a in args)
+                location = next((number(a.split("=", 1)[1]) for a in args if a.startswith("location=")), None)
+                harness.stop(argparse.Namespace())
+                gone_by = time.monotonic() + 30  # the stop doesn't wait for the process to exit
+                while harness.game_running():
+                    if time.monotonic() > gone_by:
+                        raise CaseFailure("the game was still running 30 s after the stop")
+                    time.sleep(0.5)
+                start_game(location, 160, keep_saves=keep)
+                starting_logs = harness.log_lines()
+                log_matches.clear()
+                print(f"PASS {case}: restarted{' with the saves kept' if keep else ''}")
             elif command == "setvar":
                 reply = harness.send(f"setvar {number(args[0])} {number(args[1])}")
                 if reply.startswith("error"):
@@ -592,6 +630,31 @@ def run_case(path: Path) -> None:
                         raise CaseFailure(f"log did not match {pattern!r} in {timeout:g}s")
                     log_matches[pattern] += 1
                     print(f"PASS {case}: log matched {pattern!r}")
+                elif kind == "peek":
+                    # wait peek +ADDRESS BYTE... [timeout=S] [press=KEY every=S] [film=NAME [film_every=S]]: until
+                    # those bytes are at an address in the game's image (the game mode at +0xC6B1CC, say), pressing
+                    # and filming meanwhile as `wait log` does.
+                    timeout, press, every, film, film_every = 20.0, None, 1.0, None, 1.0
+                    hexes = []
+                    for arg in args[2:]:
+                        if arg.startswith("timeout="):
+                            timeout = float(arg.split("=", 1)[1])
+                        elif arg.startswith("press="):
+                            press = arg.split("=", 1)[1]
+                        elif arg.startswith("every="):
+                            every = float(arg.split("=", 1)[1])
+                        elif arg.startswith("film="):
+                            film = SHOTS / path_name(case_file) / arg.split("=", 1)[1]
+                        elif arg.startswith("film_every="):
+                            film_every = float(arg.split("=", 1)[1])
+                        else:
+                            hexes.append(arg)
+                    wanted = bytes.fromhex("".join(hexes))
+                    at = harness.image_base() + number(args[1][1:]) if args[1].startswith("+") else number(args[1])
+                    if not wait_peek_pressing(at, wanted, timeout, press, every, film, film_every):
+                        got = harness.peek_bytes(at, len(wanted))
+                        raise CaseFailure(f"peek {args[1]} not {wanted.hex(' ')} in {timeout:g}s (it's {got.hex(' ')})")
+                    print(f"PASS {case}: peek {args[1]} = {wanted.hex(' ')}")
                 elif kind == "seconds":
                     time.sleep(float(args[1]))
                 elif kind == "event":
@@ -615,7 +678,7 @@ def run_case(path: Path) -> None:
                         raise CaseFailure(str(error)) from error
                     print(f"PASS {case}: world menu depth {int(options['depth'])}, state {int(options['state'])}")
                 else:
-                    raise CaseFailure("wait supports unit, entry, log, world, event, or seconds")
+                    raise CaseFailure("wait supports unit, entry, log, peek, world, event, or seconds")
             elif command == "fast-forward":
                 pass  # `fast-forward off`: this case's waits at the game's own speed (read before the case runs)
             elif command == "key":
@@ -714,15 +777,30 @@ def run_case(path: Path) -> None:
     print(f"PASS {case}: complete in {time.monotonic() - started:.1f}s")
 
 
-def start_game(location: int | None = None, boot_timeout: float = 160, new_game_plus: bool = False) -> None:
+def start_game(location: int | None = None, boot_timeout: float = 160, new_game_plus: bool = False,
+               title: bool = False, keep_saves: bool = False) -> None:
+    """Start the hidden game from the clean save and wait for its world map; with title, leave it at the title (no
+    autopilot to the world map: the title's own cases, such as tests/quick/title-plaque.txt); with keep_saves, from the
+    saves as the last run left them."""
     if harness.game_running():
         if not harness.answering():
             raise CaseFailure("the game is running without the quick-test harness; stop it first")
         return
-    args = argparse.Namespace(world=True, script=None, timeout=120.0, keep_saves=False, location=location,
-                              new_game_plus=new_game_plus)
+    args = argparse.Namespace(world=not title, script=None, timeout=120.0, keep_saves=keep_saves, location=location,
+                              new_game_plus=new_game_plus, until_loaded=keep_saves)
     harness.start(args)
-    harness.wait_world_ready(boot_timeout)
+    if title:
+        return
+    if not keep_saves:
+        harness.wait_world_ready(boot_timeout)
+        return
+    # A save the last run made can load somewhere other than the idle world map (one made between scenarios loads
+    # into the between-battles menu): the boot presses Enter only until a save is in, and only its end is waited for.
+    deadline = time.time() + boot_timeout
+    while "autopilot done true" not in (state := harness.send("state")):
+        if time.time() > deadline:
+            raise CaseFailure(f"the boot script did not finish: {state}")
+        time.sleep(0.5)
 
 
 def final_frame(case: Path, outcome: str) -> None:
@@ -750,6 +828,10 @@ def main() -> int:
                         help="start the save at this world location (2 is Eagrose, which has a tavern)")
     parser.add_argument("--new-game-plus", action="store_true",
                         help="start the save as a New Game+ (the remaster's, as from a cleared save)")
+    parser.add_argument("--title", action="store_true",
+                        help="leave the started game at the title instead of going on to the world map")
+    parser.add_argument("--keep-saves", action="store_true",
+                        help="start from the saves as the last run left them (one it made itself loads with Continue)")
     parser.add_argument("--boot-timeout", type=float, default=160,
                         help="seconds to wait for the started game's world map (more on a busy PC)")
     parser.add_argument("--stall", type=float, default=STALL,
@@ -796,7 +878,7 @@ def run_each(args: argparse.Namespace) -> int:
             problem = harness.stop_game()
             if problem:
                 raise CaseFailure(f"the old game could not be stopped: {problem}")
-            start_game(location, args.boot_timeout)
+            start_game(location, args.boot_timeout, args.new_game_plus, args.title)
             booted = time.monotonic()
             run_case(case)
             final_frame(case, "pass")
@@ -836,7 +918,7 @@ def run_cases(args: argparse.Namespace) -> int:
             if problem:
                 raise CaseFailure(f"the old game could not be stopped: {problem}")
         if args.start or args.restart:
-            start_game(args.location, args.boot_timeout, args.new_game_plus)
+            start_game(args.location, args.boot_timeout, args.new_game_plus, args.title, args.keep_saves)
         elif not harness.answering():
             raise CaseFailure("no warm harness game; pass --start")
         for case in args.cases:

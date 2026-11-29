@@ -5,7 +5,7 @@ is, and what it waits on. The technical details (what ReMixed's code does, where
 [MECHANICS.md](MECHANICS.md) and [REMASTER.md](REMASTER.md); data held back is in
 [the build report](generated/mod-build.md).
 
-**Progress: 92% of gameplay** (106 done, 12 open: 9 small, 3 medium, 0 large). Worked out from this list by
+**Progress: 93% of gameplay** (106 done, 11 open: 8 small, 3 medium, 0 large). Worked out from this list by
 `python -I tools/todo_progress.py`, open items weighted by size (small 1, medium 3, large 15) and done ones at 2 each,
 and updated with every change to the list. Everything outside the story and display ports is ported or settled
 (the formulas ReMixed rewrote in place were the last, 2026-11-12; ReMixed's own battles writing their units back,
@@ -217,8 +217,8 @@ What the events need:
   does the same. The Teioh is meant to be an ordinary-sized Black Chocobo leading a flock of chocobos, and the port's
   battle data is ReMixed's unchanged (no enlarging). Seen in the hidden PC game (2026-11-28,
   `tests/quick/teioh-falls.txt`): the Teioh the same size as the flock's chocobos, and once downed (2026-11-29) it
-  kneels and its "Wark!" comes up, as on the PS1. Not seen yet: its fall into a feather after the "Wark!" and the
-  win, as the case pressed before the box was up (the case now waits for it, and for the Treasure Wheel). *small*
+  kneels and its "Wark!" comes up, then the battle is won and goes on to the Treasure Wheel, as on the PS1. The
+  victory banner covers the fall itself within 3 s, which the tester saw. *small*
 - [x] New Game+ opens every Rendezvous mission and the Treasure Wheel's late-game features from the start (a tester's
   idea, 2026-11-29), as ReMixed's New Game+ keeps them: in a New Game+ the mod sets ReMixed's mark of a finished game
   (flag 0x1BB, which its Depths of Murond set too), and the missions and the Wheel read it. A normal game is unchanged.
@@ -234,8 +234,10 @@ What the events need:
   Seen on the PC: The Shrine Knights' four rounds, the scene between the first two, and back to the world map.
 - [x] The Shrine Knights, a tester's three reports (2026-11-28). Seen in the hidden PC game the same day: Isilud's
   opening with his own face, name and line; the battle's objective set to "Defeat all enemies!" over a "Protect
-  Cloud!" left behind; the first round ending with a Squire petrified, on to Wiegraf's line under his own name. Not
-  seen yet: round 2 starting with the reload fix below (2026-11-29), and a random battle's objective.
+  Cloud!" left behind; the first round ending with a Squire petrified, on to Wiegraf's line under his own name. Seen on
+  the laptop (2026-11-29) with the reload fix below: round 2 on the field after a petrified first round, and the four
+  rounds handing on to the Treasure Wheel; then a random battle at Mandalia setting its objective, "Defeat all
+  enemies!", over a "Protect Cloud!" left behind (it needed its own fix, below).
   - Isilud's opening line came out as Wiegraf's line for the round's end, under Wiegraf's name beside Isilud's face.
     That's ReMixed's own slip, the same on the PS1: its opening picks the wrong line. The opening now shows Isilud's
     line and Wiegraf's comes at the round's end. A build check now looks at every ReMixed event for a named line shown
@@ -247,6 +249,7 @@ What the events need:
     ReMixed battle now sets its own as it starts: the one its opening shows if it has one; "Defeat all enemies!" where
     one of its endings waits for the enemies to be down (the Shrine Knights, most missions, random battles); otherwise a
     blank line rather than a wrong one (Teioh, Nightmares and Be A Beta, which end on particular units, and scenes).
+    Random battles have no scenario setup of ReMixed's to set it in, so theirs goes in as their setup event loads.
     `tests/quick/shrine-knights-objective.txt`, `tests/quick/random-battle-objective.txt`
   - The second round never came. As a round ends, its event reloads the battle for the next round, and since
     2026-11-22 the mod took that reload for a battle resumed from a save and put the first round's conditions back,
@@ -609,11 +612,17 @@ battle, Testing).
   is ReMixed's own end of 1-A. *small*
 - [ ] 1-A's roads on the world map were drawn backwards, from the place just shown to the party (a tester on 0.9.45,
   with arrows drawn on a screenshot; the Argath campaign's two roads too). 0.9.5 had turned the road data round; the
-  remaster's own roads name where the party is first. Fixed 2026-11-28, not seen in the game yet (the same test
-  films them). *small*
+  remaster's own roads name where the party is first. Fixed 2026-11-28. Seen in the laptop's game (2026-11-29,
+  `tests/quick/side-chapter-first-roads.txt`): the first stretch ends as the tester's map has it, Zeltennia to Finnath
+  Creek, Bervenia, Dugeura Pass, Grogh Heights and Lesalia, the objective on Finnath. The drawing itself isn't framed
+  yet: the step's camera (to place 13) pans west of them while they're drawn. *small*
 - [ ] The title's "IVALICE REMIXED" plaque ran into the menu once New Game+ is unlocked, as the menu gets a row
-  more (a tester on 0.9.45). It's raised 28 pixels, into the empty band under "THE IVALICE" (fixed 2026-11-28,
-  `tests/quick/title-plaque.txt` for a frame of it; the New Game+ menu itself needs a cleared save). *small*
+  more (a tester on 0.9.45). It's raised 28 pixels, into the empty band under "THE IVALICE" (fixed 2026-11-28).
+  Seen in the laptop's game (2026-11-29, `tests/quick/title-plaque.txt`, `quick_test --title`): on the four-row menu
+  the plaque ends a row's height above "New Game". The six-row menu didn't come: a save marked a New Game+ (its slots'
+  clear mark) doesn't unlock the title's row, so the remaster reads that from elsewhere. Scaled from the tester's
+  0.9.45 frame, the raise is about two thirds of a row there, leaving about a quarter row clear above "New Game".
+  *small*
 - [ ] Bervenia's battle in 1-A started with battle music, then changed to a town scene's music partway and kept
   it (a tester on 0.9.45, New Game+). The battle plays ReMixed's two tracks for it, 8 and then 0x55, the second the
   same one ReMixed's scene plays on that map just before; the scene itself opens on 0x53. Not heard yet (the hidden
@@ -626,17 +635,30 @@ battle, Testing).
   PS1 shows neither there, so it's gone (fixed 2026-11-29; seen in the laptop's game: the explanation straight after
   the fade-in). A real save prompt there is
   the same tester's idea ("I would LOVE a save prompt right after completing chapter 1"), for you to decide on: it
-  needs the remaster's save screen found. *small*
+  needs the remaster's save screen found. You chose it (2026-11-29); a first try handed chapter 1's end on with the
+  remaster's other way of ending a scene, which turned out to be its Game Over screen, so it's back as it was and
+  the save screen is still to find. *medium*
 - [ ] ReMixed's Extra Options and the maps paid for with Reveal Treasures start afresh in New Game+ (a tester on
   0.9.45; they asked whether it's by design). Both are kept in the save's story variables, as ReMixed keeps them,
   and New Game+ starts those afresh; a new save takes the mod's settings (Configure Mod) as its options. Carrying
   them over needs the mod to tell a New Game+ start from a new game and read the cleared save's variables, which
   hasn't been looked into. Until then, setting Configure Mod's options as wanted before New Game+ gives them to it.
-  *medium*
-- [ ] Luso's battle at Mandalia plays again in New Game+ (a tester on 0.9.45: could it make a second Luso, or write
+  Still to do (2026-11-29): the remaster starts a New Game+ with the variables cleared and the mod first sees them on
+  the world map, so it needs the cleared slot's variables read as the title loads it (the slot layout is known to
+  tools/harness.py; the load isn't found). The paid Move-Find maps are the same kind of state. *medium*
+- [x] Luso's battle at Mandalia plays again in New Game+ (a tester on 0.9.45: could it make a second Luso, or write
   the new one over the old?). ReMixed's own: its events make the battle's Luso a guest and offer his join only when
-  the party hasn't him, and the mod keeps a story character who'd join twice out. Not seen in the game yet
-  (`tests/quick/mandalia-luso-again.txt`: one Luso after the battle, the old one). *small*
+  the party hasn't him, whichever answer started the battle (the giant chocobo's or the man's), and the mod keeps a
+  story character who'd join twice out. Seen in the laptop's game (2026-11-29, a New Game+ save,
+  `tests/quick/mandalia-luso-again.txt`): the battle won, no join offered, one Luso after it, the old one in his slot.
+  *small*
+- [x] 1-A's opening (Cid and Agrias) ran straight into Bryn and Lorne's town scene, its regal track playing on
+  through it (a tester on 0.9.45, New Game+; on the PS1 the opening ends on the world map and the town scene starts
+  as the party leaves Zeltennia). 0.9.13 had chained the two scenes. The opening ends on the world map again, at
+  Zeltennia with no road yet ("Travel to Zeltennia Castle."), and Enter there starts Bryn and Lorne's scene; 1-A's
+  first roads come after it, so Finnath Creek can't be reached first. Seen in the laptop's game (2026-11-29,
+  `tests/quick/side-chapter-new-game-plus.txt`): ten seconds on the world map at story 0 with nothing pressed, then
+  Enter, the scene, and story 2. *small*
 - [x] "To falsely claim the title title of Lionsguard" in Grogh Heights' second scene (a tester on 0.9.45): a slip in
   ReMixed's own text (its PSP script), put right in the port (fixed 2026-11-28, checked in the build). *small*
 - [x] The speaker "Dancer" over "We are players in a company of minstrels..." in Bryn and Lorne's scene (a tester
@@ -893,6 +915,19 @@ the Lionel scene's event art and Two Shots have sessions of their own):
     you!") names a portrait the remaster doesn't take. All of his lines now show Gareth's face, seen in the PC game
     beside ReMixed on the PS1 (`tests/quick/dream-gareth-portrait.txt`). His sprite is right but drawn darker than on
     the PS1; that goes with the missing ghostly tint (the Mount Bervenia copies' look), still open.
+  - The copies on Mount Bervenia drawn without ReMixed's slight discoloration (a tester, 2026-11-22), and Gareth
+    darker in the dream: parked 2026-11-29. Found so far: ReMixed's tint command reaches the remaster's own tint code,
+    and Gareth's colours had a fade under way, but the colours the game had written for drawing him were still his
+    plain ones. Still to learn: whether that fade ever reaches the screen, and whether ReMixed's sprites are drawn from
+    those colours at all. Next: read his colours over a few seconds, and the same on the PS1
+    (`tests/quick/remixed-unit-tint-dream.txt`, `tests/quick/remixed-unit-tint-volcano.txt`). *medium*
+  - Delita's fight with Whitney under Orbonne, where a tester (2026-11-29) saw the swords "detach in motion" and
+    Delita placed wrong: confirmed beside ReMixed on the PS1. There, Delita steps past Whitney to his right and
+    thrusts back into him. In the port he stays behind Whitney, overlapping him, his sword pointing away and drawn
+    apart from his hands. Likely cause: the scene's fine sprite moves (the ones that slide Delita a few steps
+    during the fight, with a mode the PS1 reads one way), not the swords themselves. Filmed with
+    `tests/quick/orbonne-vault-fight.txt`, which ends on Ovelia's last line, so it doesn't yet reach Delita taking
+    her away. *medium*
   - Agrias "walking in place while Valmafra and Elias talk on": the scene is the chapel at Riovanes, after the
     Yuguewood. She stands at the foot of the aisle seen from behind, in poses of ReMixed's own with her feet apart
     as in mid-stride, and holds each while the others speak. Seen on the PC both ways through the scene (her first
@@ -1509,7 +1544,9 @@ or new art, none of which the offline check can exercise; the rules behind them 
   2026-11-28). Its boss stats were already ported. ReMixed makes Koco 1.25 wide and 1.5 tall through his sprite's own
   size, which the remaster never used; `Patches/SpriteScale.cs` now draws his sprite at that size in the Mandalia scene
   and battle. Measured in the battle against the ordinary chocobo behind him: 1.23 wide and 1.60 tall (the PS1, same
-  battle: about 1.35 and 1.48). The first two tries did nothing in the game (claimed seen at first, wrongly), and the
+  battle: about 1.35 and 1.48). In the scene too, seen in the laptop's game on 2026-11-29 (a tester on 0.9.45 saw two
+  chocobos of one size there): Koco behind Luso, larger than the chocobo in front
+  (`tests/quick/mandalia-koco-scene.txt`). The first two tries did nothing in the game (claimed seen at first, wrongly), and the
   third crashed the game at the battle's start; each was found and fixed, with an offline check for each.
 - [x] ReMixed's characters in the story characters' second sprites (built 2026-11-12, not seen in the game yet):
   ReMixed gave each story character one sprite and put its own characters in the others. The remaster's own battles
@@ -2055,8 +2092,20 @@ In order:
 - [ ] The ReMixed tab of Settings with a controller on the Deck (Y, the Options tab, Settings, RB to the last tab):
   pick a group, change an option, leave and come back, then see it at work in a battle. Restore Defaults there
   should put the shown group's options back to the mod's settings (the PC's test run couldn't open its question).
-- [ ] Reveal Treasures with a controller on the Deck: a battle on a map with hidden items left asks the price as its
-  formation screen opens; A and B answer it (the PC's run answered with the keyboard), Yes stands ReMixed's arrows
+- [ ] Reveal Treasures on two buttons instead of a question (asked 2026-11-29, built the same day): the formation
+  screen no longer asks the price as it opens. Holding L1 and R1 together (LB and RB, the Deck's bumpers; Q and E on
+  the keyboard, the keys that turn the map) on the screen asks it, in the same box as before. The screen's button bar
+  shows the two buttons' icons with "Reveal Treasures", beside "Commence Battle". A map paid for before, or with its
+  rare items found, still shows its items as the screen opens, with no buttons. Seen on the laptop the same day
+  (`tests/quick/reveal-treasures-buttons.txt`, a Mandalia random battle): "Q E Reveal Treasures" bottom left on the
+  bar, no question as the screen opened, Q alone turning the map with nothing asked, Q + E asking (declined, then
+  asked again and paid), ReMixed's four arrows standing. Still to see: the Deck's bumpers; the hint in the bar's
+  other layouts (six of them get a slot the game didn't have, among them two groups with Commence Battle); the
+  question not coming up while a unit's list or "Commence battle?" is open. The first of the two still turns the map
+  a step, and the hint shows on every map, also where nothing is hidden. The test harness asks with `--reveal yes`
+  (or `decline`). *small*
+- [ ] Reveal Treasures with a controller on the Deck: a battle on a map with hidden items left offers the price on its
+  formation screen (L1 + R1 ask it, from 2026-11-29); A and B answer it (the PC's run answered with the keyboard), Yes stands ReMixed's arrows
   over the hidden items until the battle begins, and a later battle on that map shows them without asking, the gil
   still paid (on the PC, 2026-11-12, a second Chocobo Defense after the first was won asked again, its gil back as
   before paying: the battle's start put the payment back; the fix that keeps it was seen working on the PC in the

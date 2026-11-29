@@ -1,0 +1,38 @@
+# Reveal Treasures on two buttons (asked 2026-11-29): the formation screen no longer asks the price as it opens; L1 +
+# R1 held together ask it, and the screen's button bar shows them with "Reveal Treasures" (RevealTreasures.cs and the
+# build's REVEAL_HINT). Run with
+#   python -I tools/laptop.py run --as SESSION --restart --location 24 --stop tests/quick/reveal-treasures-buttons.txt
+# (or on this PC: python -I tools/quick_test.py --restart --location 24 --stop tests/quick/reveal-treasures-buttons.txt)
+# A random battle on Mandalia Plains (the harness's save hasn't paid for it). On its formation screen: the bar with the
+# hint (formation-open), no question by itself; Q alone, L1's key (the map turns a step, nothing asked); Q + E held
+# together (the question, declined); Q + E again (the question again, paid: ReMixed's arrows over the hidden items,
+# the bar's hint still there). The pad's L1 + R1 are the same two actions, which the harness can't hold here.
+name Reveal Treasures asked by L1 + R1, with its button-bar hint
+send testmode record
+wait world depth=1 state=0 timeout=20
+key RETURN
+wait log "reveal treasures: map \d+, \d+ panel\(s\) with their rare item: L1 \+ R1 offers it" press=RETURN every=3 timeout=180
+wait seconds 6
+shot formation-open
+key Q
+wait seconds 3
+shot q-alone
+send keys Q E
+wait log "rare item: asked" timeout=15
+wait seconds 6
+shot asked
+key DOWN
+wait seconds 3
+key F
+wait log "reveal treasures: declined" timeout=15
+wait seconds 3
+shot declined
+send keys Q E
+wait log "rare item: asked" timeout=15
+wait seconds 6
+shot asked-again
+key F
+wait log "reveal treasures: paid \d+ gil" timeout=15
+wait log "reveal treasures: \d+ arrow\(s\) stand over" timeout=30
+wait seconds 4
+shot paid-arrows

@@ -1,0 +1,25 @@
+# ReMixed's unit tint (vanilla's ColorUnit, op 0x32): its ghosts and copies are drawn pale on the PS1 and plain in the
+# port (a tester, 2026-11-22: "a slight discoloration to all the... copies" on Mount Bervenia). The remaster's ColorUnit
+# (0x241EC4 -> 0x2F7C20 -> 0x2F4944) works out a unit's 16 colours from source entries (7 bytes each,
+# 0x140C6B3BC - 2 + (bank * 0x15E + unit * 16) * 7) into palette bank 3 and 4 (0x140C73B70 + (bank * 0x100 + unit * 16)
+# * 2). Read here in two of ReMixed's events: the summoning scene on the volcano (0x0F8's, the port's 438: mode 1
+# (-6,-4,-2) on the copies 0x90-0x92 at its start) and Gareth's dream (0x0F9, the port's 748: the same on 0x0B).
+# Both banks and their sources right after the tint and five seconds on, with the units, the sprites and a frame.
+name ReMixed's unit tint: the volcano copies
+wait world depth=1 state=0 timeout=25
+send poke +0x11A7D10 1E
+send poke +0x11A7D12 1E
+send poke +0x11A7F40 1E 00
+scenario 0x1B6
+wait log "loaded event 438" timeout=90
+send speed 5
+wait log "event 438's message 23 shown" press=RETURN every=1 timeout=120
+send speed off
+show units
+show sprites
+send peek +0xC74170 0x400
+send peek +0xC6D070 0x1324
+shot volcano-tint
+wait seconds 5
+send peek +0xC74170 0x400
+shot volcano-tint-later

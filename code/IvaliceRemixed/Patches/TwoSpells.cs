@@ -177,6 +177,42 @@ internal static unsafe class TwoSpells
         _commandOwner = (delegate* unmanaged<uint, uint, byte>)game.Hooks.Hook(
             owner, (nint)(delegate* unmanaged<uint, uint, byte>)&CommandOwner, "the command help's owner test");
         OwnerAt = owner;
+        // The command menu's remembered row per unit (0x11 bytes a unit), which the menu's opening (0x2EB408, and
+        // its copy 0x237494) puts the cursor on as it is, after building the list: movsx ecx, byte [rbx + base + x];
+        // mov [rax+0x1B0], cx (r13 the image base in the first, r15 in the copy).
+        foreach (var sib in new[] { "2B", "3B" })
+        {
+            var at = image.FindUnique($"48 6B D8 11 48 8B 05 ?? ?? ?? ?? 42 0F BE 8C {sib} ?? ?? ?? ?? 66 89 88 B0 01 00 00");
+            Rows.Add((nint)(image.ImageStart + *(int*)(at + 16)));
+        }
+    }
+
+    /// <summary>The command menus' remembered rows (each unit's at + 0x11 × its index).</summary>
+    internal static readonly List<nint> Rows = [];
+    private const int RowStride = 0x11;
+
+    /// <summary>
+    /// A unit's remembered command row past the end of its list goes to the last row. The menu opens on that row
+    /// unchecked, so a list that shrank since (a rider's after its own action holds only the mount's skillset; Two
+    /// Spells' between its spells) opened past its end, and confirming there quickly froze the game (a player's report,
+    /// 0.9.49: "unless you first go back and pick" a row).
+    /// </summary>
+    internal static void ClampRow(int index, byte* list)
+    {
+        if ((uint)index >= Battle.UnitCount || list == null)
+            return;
+        var count = 0;
+        while (count < MaxCommands + 1 && list[count] != 0xFF)
+            count++;
+        foreach (var rows in Rows)
+        {
+            var row = (sbyte*)rows + index * RowStride;
+            if (*row >= count && count > 0)
+            {
+                Tracer.Line(_game.Log, $"commands: unit {index}'s remembered row {*row} is past its {count} commands; now {count - 1}");
+                *row = (sbyte)(count - 1);
+            }
+        }
     }
 
     /// <summary>The limit's two halves: Math Skill's lists marked, and the AI's extra lists.</summary>
@@ -767,6 +803,8 @@ internal static unsafe class TwoSpells
         {
             if (result == 0 && (uint)index < Battle.UnitCount)
                 Insert(index, list, _game.TurnCode.Units + index * Battle.UnitSize);
+            if (result >= 0)
+                ClampRow(index, list);
         }
         catch (Exception e)
         {

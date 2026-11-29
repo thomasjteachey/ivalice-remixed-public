@@ -4,15 +4,16 @@ using System.Text.Json;
 namespace IvaliceRemixed.Patches;
 
 /// <summary>
-/// Reveal Treasures (asked 2026-11-11), from ReMixed's Preparation Menu (event 0x192). As a battle's formation screen
-/// opens on a map whose hidden items still hold a rare one and that hasn't been paid for, the screen asks "Reveal item
-/// locations for N gil? Current gil: N." in the box it asks "Commence battle?" in. Yes takes the gil and stands
+/// Reveal Treasures (asked 2026-11-11), from ReMixed's Preparation Menu (event 0x192). On a battle's formation screen,
+/// on a map whose hidden items still hold a rare one and that hasn't been paid for, L1 and R1 held together (the pad's
+/// bumpers, LB and RB; asked 2026-11-29 in place of a question as the screen opened) ask "Reveal item locations for N
+/// gil? Current gil: N." in the box the screen asks "Commence battle?" in. Yes takes the gil and stands
 /// ReMixed's arrows over the map's hidden-item panels that still have something (<see cref="TreasureArrows"/>), taken
 /// off as the battle begins; a panel without one (no sprite or event slot free) is marked as a yellow tile instead,
 /// which the game clears as the battle begins. The price is ReMixed's: a quarter of the
 /// prices of the rare and common items of the panels whose rare item is left, at most gil × those panels / 40 (a tenth
 /// of the gil at most). A map paid for once (flag 0x100 + the map, where ReMixed keeps it) is revealed for free from
-/// then on, as is one whose rare items are all found.
+/// then on, as is one whose rare items are all found: those show as the screen opens, with no buttons.
 /// </summary>
 /// <remarks>
 /// The formation's frame (0x1F16F4, rcx the formation; its caller runs the screen's input when it returns 1, and doesn't
@@ -27,6 +28,16 @@ namespace IvaliceRemixed.Patches;
 /// green and blue tiles over any other, so a hidden item on a deployment tile has those taken off it: it shows yellow
 /// and stays a tile to deploy on (the game's logic reads only kinds 0, 1 and 13; seen on the PC: Ramza placed on one).
 /// The game clears every kind as the battle begins.
+/// <para>The buttons are the remaster's two map-turn actions, 226 map_lturn and 227 map_rturn (uikeyassign.nxd: L1
+/// and R1 on the pad, Q and E on the keyboard, or whatever the player bound them to), read from the input state the
+/// input's frame fills each frame (the input manager [0x3CD9EE8] +8; an action's three bindings at +0x548 + action ×
+/// 0x30, 0x10 bytes each, pressed at +0xA and held at +0xC, as <see cref="FastForwardToggle"/> reads them). The PS1
+/// pad words the box's poll takes didn't do: L1 + R1 held through them (the harness's `pad 0xC`) never reached the
+/// formation (seen on the laptop, 2026-11-29). They ask once both are held, whichever went down first, on the screen's
+/// tiles (mode 0, no box up, no arrows being made). While both are held their pressed bytes are cleared before the
+/// formation's frame runs, so the second of the two isn't also taken as a turn (the game works the bytes out afresh
+/// each frame, so nothing carries over); the first one pressed still turns the map a step. The screen's button bar
+/// shows them with "Reveal Treasures" (the build's REVEAL_HINT, tools/build_mod.py).</para>
 /// <para>The payment is written twice. The formation's setup (0x1EE9B4) puts the event variables aside in the
 /// formation (the whole 0x400-byte block, vars, flags and nibbles, at its +0x68), and the battle's start after
 /// "Commence battle?" Yes (0x1F014C, battle state 0x54) copies them back, so a variable written while the formation
@@ -76,6 +87,9 @@ internal static unsafe class RevealTreasures
     internal const int Places = 0x40; // both groups' places in all, as the formation's setup counts them (SixPlaces)
     internal const int GilVar = 0x2C, PaidFlags = 0x100, NumberBytes = 0x108, NumberType = 0x100, Price = 8;
     private const int WaitFrames = 20; // the box's own wait before the formation polls it is longer (0x1F)
+    /// <summary>The actions that ask, held together: the map's turns, L1 and R1 (Q and E).</summary>
+    internal const int TurnLeft = 226, TurnRight = 227;
+    internal const string AskButtonsName = "L1 + R1";
 
     private static Game _game = null!;
     private static Log _log = null!;
@@ -85,15 +99,18 @@ internal static unsafe class RevealTreasures
     private static delegate* unmanaged<nint, int, byte, byte, void> _setDialog;
     private static delegate* unmanaged<nint, nint, void> _setNumbers;
     private static delegate* unmanaged<nint, int, byte, int, void> _setKind;
-    private static nint* _uiManager, _gameUi;
+    private static nint* _uiManager, _gameUi, _inputManager;
     private static uint* _pressed;
     private static ushort* _held;
     private static nint _numbers; // the vector (+8 the first entry, +0x10 past the last) and its two entries after it
     private static bool _due, _asking;
+    /// <summary>The screen is open (its first frame that takes input has passed), the asking buttons were both held last
+    /// frame, and the map's hidden items are shown (paid for, or for free).</summary>
+    private static bool _open, _buttonsDown, _shown;
     /// <summary>Whether "Commence battle?" was up last frame: its opening is logged for the test harness, which then
     /// knows its Space was taken (tools/harness.py, formation).</summary>
     private static bool _commenceShown;
-    private static int _frames, _price, _map, _failed;
+    private static int _frames, _price, _map, _failed, _turns, _turnLogs;
     /// <summary>Where the formation keeps its copy of the event variables (+0x68), read from its setup's code.</summary>
     internal static int Kept { get; private set; }
 
@@ -124,6 +141,7 @@ internal static unsafe class RevealTreasures
         var poll = image.FindUnique(AnswerPoll);
         _held = (ushort*)GameImage.Rip(poll, 4, 8);
         _pressed = (uint*)GameImage.Rip(poll + 12, 3, 7);
+        _inputManager = (nint*)GameImage.Rip(image.FindUnique(FastForwardToggle.BattleSpeed) + 29, 3, 7);
         _gameUi = (nint*)GameImage.Rip(image.FindUnique(ClearPanels) + 11, 3, 7);
         _showBox = (delegate* unmanaged<nint, byte, byte, void>)image.FindUnique(ShowBox);
         _setDialog = (delegate* unmanaged<nint, int, byte, byte, void>)image.FindUnique(SetDialog);
@@ -133,14 +151,62 @@ internal static unsafe class RevealTreasures
         _numbers = Marshal.AllocHGlobal(0x20 + 2 * NumberBytes);
         _frame = (delegate* unmanaged<nint, byte>)game.Hooks.Hook(
             image.FindUnique(FormationFrame), (nint)(delegate* unmanaged<nint, byte>)&OnFrame, "the formation's frame");
-        BattleEvents.OnStart(game, "reveal treasures", () => (_due, _asking) = (true, false));
+        BattleEvents.OnStart(game, "reveal treasures",
+            () => (_due, _asking, _open, _buttonsDown, _shown, _turnLogs) = (true, false, false, false, false, 0));
         TreasureArrows.Install(game, MarkYellow);
-        _log.Info($"reveal treasures: asked as a formation opens (dialog {_dialog}), shown by ReMixed's arrows");
+        _log.Info($"reveal treasures: asked by {AskButtonsName} on a formation's screen (dialog {_dialog}), shown by " +
+                  "ReMixed's arrows");
+    }
+
+    /// <summary>Whether <paramref name="action"/> is held in the input <paramref name="state"/>, by any binding.</summary>
+    internal static bool IsHeld(nint state, int action)
+    {
+        var record = state + FastForwardToggle.Actions + action * FastForwardToggle.ActionBytes;
+        for (var k = 0; k < FastForwardToggle.Bindings; k++)
+            if (*(byte*)(record + k * FastForwardToggle.BindingBytes + FastForwardToggle.Held) != 0)
+                return true;
+        return false;
+    }
+
+    /// <summary>Whether the map's two turns have just come to be held together in the input <paramref name="state"/>
+    /// (<paramref name="down"/>: they were last frame); while both are held their pressed bytes are cleared, so the
+    /// formation doesn't take the second as a turn.</summary>
+    internal static bool Buttons(nint state, ref bool down)
+    {
+        var both = IsHeld(state, TurnLeft) && IsHeld(state, TurnRight);
+        var fresh = both && !down;
+        down = both;
+        if (both)
+            foreach (var action in (ReadOnlySpan<int>)[TurnLeft, TurnRight])
+                for (var k = 0; k < FastForwardToggle.Bindings; k++)
+                    *(byte*)(state + FastForwardToggle.Actions + action * FastForwardToggle.ActionBytes
+                             + k * FastForwardToggle.BindingBytes + FastForwardToggle.Pressed) = 0;
+        return fresh;
     }
 
     [UnmanagedCallersOnly]
     private static byte OnFrame(nint formation)
     {
+        var asked = false;
+        try
+        {
+            var input = *_inputManager;
+            if (input != 0)
+            {
+                var state = input + FastForwardToggle.State;
+                // Each change of the two turns' held state is logged, a few a battle, so a run shows what the game saw.
+                var turns = (IsHeld(state, TurnLeft) ? 1 : 0) | (IsHeld(state, TurnRight) ? 2 : 0);
+                if (turns != _turns && _open && _turnLogs++ < 12)
+                    _log.Info($"reveal treasures: the map's turns held: {(turns & 1) != 0} {(turns & 2) != 0}");
+                _turns = turns;
+                asked = Buttons(state, ref _buttonsDown);
+            }
+        }
+        catch (Exception e)
+        {
+            if (Interlocked.Increment(ref _failed) <= 3)
+                _log.Error($"reveal treasures: the buttons: {e.Message}");
+        }
         var result = _frame(formation);
         try
         {
@@ -163,15 +229,24 @@ internal static unsafe class RevealTreasures
                 Poll(formation);
                 return 0;
             }
-            if (_due && *(int*)(formation + Mode) == 0 && *(int*)(formation + Confirming) == 0)
+            var tiles = *(int*)(formation + Mode) == 0 && *(int*)(formation + Confirming) == 0;
+            if (_due && tiles)
             {
-                _due = false;
+                (_due, _open) = (false, true);
                 // The screen takes input from here: the test harness places units once it's logged (tools/harness.py).
                 var groups = Nemesis.GetVariable == null ? "?" : $"{Nemesis.GetVariable(0x34)}";
                 _log.Info($"formation: screen open, {*(int*)(formation + Places)} place(s) in {groups} group(s)");
-                if (Ask())
+                Ask(opening: true);
+            }
+            else if (asked && _open && tiles && !TreasureArrows.Busy)
+            {
+                if (Ask(opening: false))
                     return 0;
             }
+            else if (asked && _open)
+                _log.Info($"reveal treasures: {AskButtonsName} held off the screen's tiles (mode {*(int*)(formation + Mode)}, " +
+                          $"confirm {*(int*)(formation + Confirming)}, arrows {(TreasureArrows.Busy ? "being made" : "not")}): " +
+                          "not asked");
             if (TreasureArrows.Busy)
                 return 0; // no input for the formation while the arrows are made
         }
@@ -214,15 +289,31 @@ internal static unsafe class RevealTreasures
 
     private static int ItemPrice(int item) => *(ushort*)(_game.Routines.GetItem((uint)item) + Price);
 
-    /// <summary>Asks, or reveals for free (a map paid for before, or with its rare items found). Whether it asks.</summary>
-    private static bool Ask()
+    /// <summary>As the screen opens (<paramref name="opening"/>): a map paid for before, or with its rare items found,
+    /// shown for free, and otherwise the buttons' offer logged. On the buttons: the question asked (or the map shown for
+    /// free, if it has come to be since). Whether it asks.</summary>
+    private static bool Ask(bool opening)
     {
         if (!SaveOptions.Ready)
+        {
+            if (!opening)
+                _log.Info($"reveal treasures: {AskButtonsName} held before the save's variables are ready: not asked");
             return false;
+        }
         var map = MoveFind.Map();
         var panels = Panels();
         if (map < 0 || !panels.Any(MoveFind.Left))
+        {
+            if (!opening)
+                _log.Info($"reveal treasures: {AskButtonsName} held on map {map}, which has nothing hidden left");
             return false;
+        }
+        if (_shown)
+        {
+            if (!opening)
+                _log.Info($"reveal treasures: {AskButtonsName} held on map {map}, whose hidden items are shown already");
+            return false;
+        }
         var unfound = panels.Where(p => !MoveFind.RareTaken(p)).ToList();
         if (unfound.Count == 0 || SaveOptions.Read(PaidFlags + map) != 0)
         {
@@ -235,6 +326,14 @@ internal static unsafe class RevealTreasures
         var items = unfound.Select(p => ((int)*(ushort*)(MoveFind.Records + p * MoveFind.PanelSize + 2),
                                          (int)*(ushort*)(MoveFind.Records + p * MoveFind.PanelSize + 4))).ToList();
         var price = Cost(items, gil, ItemPrice);
+        if (opening)
+        {
+            // The tests wait for "reveal treasures: map" as the screen opens (tests/quick); tools/harness.py's
+            // REVEAL_OFFERED reads this line, and REVEAL_ASKED (": asked") must not.
+            _log.Info($"reveal treasures: map {map}, {unfound.Count} panel(s) with their rare item: {AskButtonsName} " +
+                      $"offers it for {price} gil of {gil}");
+            return false;
+        }
         var ui = Ui();
         if (ui == 0 || *(nint*)(ui + BoxNode) == 0)
             return false;
@@ -321,6 +420,7 @@ internal static unsafe class RevealTreasures
         if (!TreasureArrows.Begin(arrows))
             foreach (var arrow in arrows)
                 MarkYellow(arrow.Panel);
+        _shown = true;
         return arrows.Count;
     }
 

@@ -4133,6 +4133,22 @@ internal static unsafe class SelfTest
             Check($"the list {start}; the rider's own action marks {own} (not acted), then {afterOwn}; the mount's skill marks {mountSkill}, then {afterMount}; mount first {first}, then the rider's own {thenOwn}; a Jump (skillset {jumpSet:X2}) {jump}",
                   start == "01 05 B0 02 03" && own == 0 && afterOwn == "B0" && mountSkill == 1 && afterMount == "01 05 02 03"
                   && first == 0 && afterMountFirst == "01 05 02 03" && keptOwn && thenOwn == 1 && jump == 1);
+            // The menus' remembered rows: a rider's list down to the mount's skillset alone (its own action taken
+            // from row 2) reopens on that skillset's row, not past the list's end (a player's freeze, 0.9.49).
+            var rowsFound = TwoSpells.Rows.Count;
+            var rowsBefore = TwoSpells.Rows.Select(r => *((byte*)r + 3 * 0x11)).ToArray();
+            var shortList = stackalloc byte[] { 0xB0, 0xFF };
+            var longList = stackalloc byte[] { 0x01, 0x05, 0xB0, 0x02, 0xFF };
+            foreach (var r in TwoSpells.Rows)
+                *((byte*)r + 3 * 0x11) = 2;
+            TwoSpells.ClampRow(3, longList);
+            var kept = TwoSpells.Rows.All(r => *((byte*)r + 3 * 0x11) == 2);
+            TwoSpells.ClampRow(3, shortList);
+            var clamped = TwoSpells.Rows.All(r => *((byte*)r + 3 * 0x11) == 0);
+            for (var k = 0; k < rowsFound; k++)
+                *((byte*)TwoSpells.Rows[k] + 3 * 0x11) = rowsBefore[k];
+            Check($"the command menus' remembered rows ({rowsFound} found): row 2 kept in a list of 4 {kept}, back to 0 in the mount's list of 1 {clamped}",
+                  rowsFound == 2 && kept && clamped);
             RidingActions.TurnEnded(3);
             // Call the installed walk-check stub with rcx = unit and rbx = sprite, as at 0x20BA7B.
             var walkCheck = GameImage.Rip(game.Image.ImageStart + 0x20BA7B, 1, 5);
@@ -5925,6 +5941,13 @@ internal static unsafe class SelfTest
               $"0x{uiCheck - game.Image.ImageStart:X} on [0x{inputState - game.Image.ImageStart:X}], {Ps1Pad.Actions.Length} buttons",
               frameAt == 0x37FB7C && padAt == 0x2E942E8 && testAt == 0xFC598 && uiCheck - game.Image.ImageStart == 0xF0D00
               && inputState - game.Image.ImageStart == 0x3CD9EE8 && Ps1Pad.Actions.Length == 12);
+        var saveScreenAt = game.Image.FindUnique(SaveBeforeOffer.SaveScreenPattern);
+        var savePlaces = $"0x{game.Image.FindUnique(SaveBeforeOffer.EndDispatchPattern) - game.Image.ImageStart:X} "
+                         + $"0x{saveScreenAt - game.Image.ImageStart:X} "
+                         + $"0x{game.Image.FindUnique(SaveBeforeOffer.FadeResetPattern) - game.Image.ImageStart:X} "
+                         + $"[0x{GameImage.Rip(saveScreenAt + 0x14, 3, 7) - game.Image.ImageStart:X}]";
+        Check($"the save before an offer: the scenario end's dispatch, the save screen, the fader's reset, the fader: {savePlaces}",
+              savePlaces == "0x20DAEC 0x1DDD2C 0x1DDA5C [0x3CD9E00]");
         var (setsAt, recordsAt) = EventTables.ConditionTables(game.Image);
         Check($"0xCE's tables: the condition sets at 0x{setsAt - game.Image.ImageStart:X}, the records at 0x{recordsAt - game.Image.ImageStart:X}",
               setsAt - game.Image.ImageStart == 0xD40040 && recordsAt - game.Image.ImageStart == 0xD3F550);
@@ -10785,7 +10808,8 @@ internal static unsafe class SelfTest
     /// <summary>
     /// Reveal Treasures (RevealTreasures): its code is where it expects, ReMixed's price (a quarter of the items' prices,
     /// at most gil × panels / 40, as its 200 gil of 2000 at Gariland), the dialog's two numbers laid out as the game
-    /// passes them, and the payment written into the formation's copy of the event variables as the game lays them out.
+    /// passes them, the payment written into the formation's copy of the event variables as the game lays them out, and
+    /// the buttons that ask (L1 + R1 held together).
     /// </summary>
     public static int RevealTreasureRules(Game game, Log log)
     {
@@ -10830,6 +10854,39 @@ internal static unsafe class SelfTest
         Check("and with 10000 gil the cap, 10000 × 1 / 40 = 250",
               RevealTreasures.Cost([(0x04, 0xF1)], 10000, i => prices[i]) == 250);
         Check("nothing with no gil", RevealTreasures.Cost(panels, 0, i => prices[i]) == 0);
+        {
+            // The asking actions (226 and 227, the map's turns: L1 and R1, Q and E), frame by frame in a made-up input
+            // state: L1 down and pressed; R1 down too (asks; both pressed bytes cleared); both still held (no second
+            // ask; L1 held by its second binding now); R1 let go; both again (asks again).
+            var size = FastForwardToggle.Actions + (RevealTreasures.TurnRight + 1) * FastForwardToggle.ActionBytes;
+            var state = (nint)System.Runtime.InteropServices.NativeMemory.AllocZeroed((nuint)size);
+            byte* Byte(int action, int binding, int at) => (byte*)(state + FastForwardToggle.Actions
+                + action * FastForwardToggle.ActionBytes + binding * FastForwardToggle.BindingBytes + at);
+            void Set(int action, int binding, bool held, bool pressed)
+            {
+                *Byte(action, binding, FastForwardToggle.Held) = (byte)(held ? 1 : 0);
+                *Byte(action, binding, FastForwardToggle.Pressed) = (byte)(pressed ? 1 : 0);
+            }
+            var (l, r) = (RevealTreasures.TurnLeft, RevealTreasures.TurnRight);
+            var down = false;
+            var asks = new List<bool>();
+            var pressedLeft = new List<int>();
+            Set(l, 0, true, true);
+            asks.Add(RevealTreasures.Buttons(state, ref down)); pressedLeft.Add(*Byte(l, 0, FastForwardToggle.Pressed));
+            Set(r, 0, true, true);
+            asks.Add(RevealTreasures.Buttons(state, ref down)); pressedLeft.Add(*Byte(r, 0, FastForwardToggle.Pressed));
+            Set(l, 0, false, false); Set(l, 1, true, false); Set(r, 0, true, false);
+            asks.Add(RevealTreasures.Buttons(state, ref down)); pressedLeft.Add(0);
+            Set(r, 0, false, false);
+            asks.Add(RevealTreasures.Buttons(state, ref down)); pressedLeft.Add(0);
+            Set(r, 0, true, true);
+            asks.Add(RevealTreasures.Buttons(state, ref down)); pressedLeft.Add(*Byte(r, 0, FastForwardToggle.Pressed));
+            System.Runtime.InteropServices.NativeMemory.Free((void*)state);
+            Check($"{RevealTreasures.AskButtonsName} (actions {l} and {r}) ask once held together, by any binding, " +
+                  $"whichever went down first, and again after one is let go; the first press kept, the second " +
+                  $"cleared (asks {string.Join(" ", asks.Select(a => a ? 1 : 0))}, pressed {string.Join(" ", pressedLeft)})",
+                  asks.SequenceEqual([false, true, false, false, true]) && pressedLeft.SequenceEqual([1, 0, 0, 0, 0]));
+        }
         var vector = (nint)System.Runtime.InteropServices.NativeMemory.AllocZeroed(0x20 + 2 * RevealTreasures.NumberBytes);
         RevealTreasures.Numbers(vector, 1025, 19180);
         var first = *(nint*)(vector + 8);

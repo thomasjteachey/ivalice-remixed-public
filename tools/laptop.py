@@ -497,6 +497,10 @@ def remote(_: argparse.Namespace) -> int:
 
 
 def main() -> int:
+    # quick_test's output can hold characters a redirected cp1252 stdout can't write (a U+FFFD from the laptop's log):
+    # printing it crashed `run` after the cases, before the shots' list (2026-11-29). Replace them instead.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("run", help="quick cases on the laptop (quick_test.py's arguments after the options)")

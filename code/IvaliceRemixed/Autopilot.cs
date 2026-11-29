@@ -11,7 +11,8 @@ namespace IvaliceRemixed;
 /// The script has a command a line: <c>wait 5</c> (seconds), <c>press A</c> (a button held for a few polls, then let
 /// go: A B X Y START BACK UP DOWN LEFT RIGHT LB RB), <c>hold START 2</c> (seconds), <c>key RETURN</c> (a key pressed:
 /// sent to the game's windows as key messages and seen by GetAsyncKeyState and GetKeyState; RETURN ESCAPE SPACE
-/// BACK TAB UP DOWN LEFT RIGHT, a letter or digit, F1-F12, or a number), <c>scenario 1EC</c> (started from the world
+/// BACK TAB UP DOWN LEFT RIGHT, a letter or digit, F1-F12, or a number), <c>keys Q E</c> (two keys held together, the
+/// second a moment after the first), <c>scenario 1EC</c> (started from the world
 /// map's next frame, as Start does it), <c>action 1A</c> (the game's action test, 0x0FC598, says yes to that action
 /// for a moment: its menus and the PS1 code check buttons through it), <c>pad 0x40</c> (PS1 button bits ORed into the
 /// pad word the test is given), <c>ui1 1A</c> (one of the UI's three action checks, 0x0F0D00, 0x0F0D4C and 0x0F0D98 for
@@ -46,7 +47,7 @@ internal static unsafe class Autopilot
     private static Game _game = null!;
     private static delegate* unmanaged<uint, byte*, uint> _gameGetState;
     private static delegate* unmanaged<int, short> _gameAsyncKey, _gameKey;
-    private static volatile int _key; // the virtual key held, or 0
+    private static volatile int _key, _key2; // the virtual keys held (a second for the "keys" step), or 0
     private static volatile int _action = -1; // the action the test says yes to, or -1
     private static volatile uint _pad; // PS1 button bits ORed into the test's pad word
     // The battle loop's frame (0x37FB7C) builds the PS1 button words from the first pad's struct ([0x2E942E8]: +2 the
@@ -220,6 +221,15 @@ internal static unsafe class Autopilot
                     Hold(hold[0], double.Parse(hold[1]));
                     break;
                 }
+                case "keys":
+                {
+                    var pair = arg.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                    if (pair.Length != 2)
+                        return "error: keys takes two keys";
+                    PressKeys(pair[0], pair[1]);
+                    Thread.Sleep(250);
+                    break;
+                }
                 case "key":
                     PressKey(arg);
                     Thread.Sleep(250);
@@ -304,6 +314,28 @@ internal static unsafe class Autopilot
                     _log.Info($"autopilot: on the world map ({Patches.RemixedScenarios.WorldFrames} frames seen)");
                     break;
                 }
+                case "until-loaded":
+                {
+                    // Enter every second until a save is in (var 0x27, the scenario, leaves the title's value) or the
+                    // world map's frames run, for up to the given seconds: a save made between scenarios (the save
+                    // before 1-A's offer) loads into the remaster's between-battles menu, never the world map, where
+                    // until-world's Enters went on into its Units screens.
+                    var deadline = DateTime.UtcNow.AddSeconds(double.Parse(arg));
+                    var frames = Patches.RemixedScenarios.WorldFrames;
+                    int Scenario() => Patches.Nemesis.GetVariable == null ? 0 : Patches.Nemesis.GetVariable(0x27);
+                    var title = Scenario();
+                    while (DateTime.UtcNow < deadline)
+                    {
+                        Thread.Sleep(1000);
+                        if (Patches.RemixedScenarios.WorldFrames != frames || Scenario() != title)
+                            break;
+                        PressKey("RETURN");
+                    }
+                    Thread.Sleep(3000);
+                    _log.Info($"autopilot: a save is in (var 0x27 = 0x{Scenario():X}, "
+                              + $"{Patches.RemixedScenarios.WorldFrames} world frames seen)");
+                    break;
+                }
                 case "units":
                     return LogUnits();
                 case "log":
@@ -335,12 +367,44 @@ internal static unsafe class Autopilot
         return 1;
     }
 
+    private static int KeyCode(string name) => Keys.TryGetValue(name, out var known) ? known
+        : name.Length == 1 && char.IsLetterOrDigit(name[0]) ? char.ToUpperInvariant(name[0])
+        : name.StartsWith('F') && int.TryParse(name[1..], out var f) ? 0x6F + f
+        : Convert.ToInt32(name, 0);
+
+    /// <summary>Two keys held together (the <c>keys A B</c> step): the first down, the second 80 ms later, both held
+    /// 300 ms, then let go, as a player presses a pair (Reveal Treasures' Q + E on the formation screen).</summary>
+    private static void PressKeys(string first, string second)
+    {
+        var (a, b) = (KeyCode(first), KeyCode(second));
+        nint[] windows;
+        lock (Windows)
+        {
+            Windows.Clear();
+            EnumWindows(&CollectWindow, 0);
+            windows = [.. Windows];
+        }
+        nint Scan(int key) => (nint)MapVirtualKeyW((uint)key, 0) << 16;
+        _log.Info($"autopilot: keys {first} + {second} (0x{a:X2}, 0x{b:X2}) to {windows.Length} window(s) (polls so far {_polls})");
+        _key = a;
+        foreach (var window in windows)
+            PostMessageW(window, 0x100, a, 1 | Scan(a));
+        Thread.Sleep(80);
+        _key2 = b;
+        foreach (var window in windows)
+            PostMessageW(window, 0x100, b, 1 | Scan(b));
+        Thread.Sleep(300);
+        (_key, _key2) = (0, 0);
+        foreach (var window in windows)
+        {
+            PostMessageW(window, 0x101, b, 1 | Scan(b) | unchecked((nint)0xC0000000));
+            PostMessageW(window, 0x101, a, 1 | Scan(a) | unchecked((nint)0xC0000000));
+        }
+    }
+
     private static void PressKey(string name)
     {
-        var key = Keys.TryGetValue(name, out var known) ? known
-            : name.Length == 1 && char.IsLetterOrDigit(name[0]) ? char.ToUpperInvariant(name[0])
-            : name.StartsWith('F') && int.TryParse(name[1..], out var f) ? 0x6F + f
-            : Convert.ToInt32(name, 0);
+        var key = KeyCode(name);
         nint[] windows;
         lock (Windows)
         {
@@ -563,10 +627,10 @@ internal static unsafe class Autopilot
     private static int NoClipCursor(nint rect) => 1;
 
     [UnmanagedCallersOnly]
-    private static short AsyncKey(int key) => key == _key && key != 0 ? unchecked((short)0x8001) : _gameAsyncKey(key);
+    private static short AsyncKey(int key) => key != 0 && (key == _key || key == _key2) ? unchecked((short)0x8001) : _gameAsyncKey(key);
 
     [UnmanagedCallersOnly]
-    private static short Key(int key) => key == _key && key != 0 ? unchecked((short)0x8000) : _gameKey(key);
+    private static short Key(int key) => key != 0 && (key == _key || key == _key2) ? unchecked((short)0x8000) : _gameKey(key);
 
     private static void Hold(string name, double seconds)
     {
