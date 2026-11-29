@@ -285,7 +285,8 @@ pointers, as `send peek` takes it (the redrawn map's first animation running: `t
 sprite answers for the unit, as once its body has gone to a crystal: `tests/quick/riovanes-gate-end-real-crystal.txt`). `show`
 prints the battle units' roster slots and battle ids (or the roster, their jobs, or the unit sprites' 15 sheet slots
 and 16 sprite objects) into the case's output, as evidence; `send` prints what the game answers (`send state`, `send
-peek +0x3C7C950 4`, `send watch`). A case on the
+peek +0x3C7C950 4`, `send watch`; `send ability 0x10D` gives an ability's action record as the battle reads it, its
+14 bytes in the PS1's order). A case on the
 formation screen waits for its own line first (`wait log "formation: screen open"`), as quick_test's `formation`
 gives Reveal Treasures only a second.
 A battle unit also matches on its live fields (turn, moved, acted, ability, charge, statuses, hp, right_hand, and

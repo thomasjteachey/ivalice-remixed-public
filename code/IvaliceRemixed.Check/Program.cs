@@ -11057,11 +11057,22 @@ internal static unsafe class SelfTest
             TreasureArrows.ArrowTable[3] = arrow;
             var (passed, upper, none) = (find(3, 4, 0), find(5, 6, 1), find(5, 6, 0));
             TreasureArrows.ArrowTable[3] = 0;
+            // An arrow being made (no battle unit yet, first on the list) is in the table with three standing: the
+            // formation's frame reads the unit of the sprite under the cursor unchecked (Lionel's gate, 0.9.53).
+            var table = TreasureArrows.ArrowTable;
+            var fits = TreasureArrows.Hide([other + 1, other + 2, other + 3], arrow, table);
+            var making = find(3, 4, 0);
+            var tableHeld = table[0] == other + 1 && table[2] == other + 3 && table[3] == arrow;
+            var overflow = TreasureArrows.Hide([other + 1, other + 2, other + 3, other + 4], arrow, table);
+            var cleared = TreasureArrows.Hide([], 0, table) && table[0] == 0 && table[3] == 0;
             *listHead = gameHead;
             System.Runtime.InteropServices.NativeMemory.Free((void*)sprites);
             Check("the tile lookup's replacement finds a tile's first sprite (the arrow, with none listed), passes over a " +
                   "listed arrow to the unit under it, and matches the level",
                   unlisted == arrow && passed == unit && upper == other && none == 0);
+            Check("an arrow being made goes into the lookup's table with three standing, so the lookup passes over it to " +
+                  "the unit under it; a fifth doesn't fit, and an empty table is all 0",
+                  fits && tableHeld && making == unit && !overflow && cleared);
         }
         Check("the arrows' palettes are ReMixed's for panels 0-3 (4, 2, 3, 5), grey (6) with the rare item found",
               Enumerable.Range(0, 4).Select(p => TreasureArrows.PaletteFor(p, false)).SequenceEqual([4, 2, 3, 5])

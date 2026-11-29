@@ -1,0 +1,44 @@
+# Mount Bervenia's second fight (the dark-Agrias battle, 0x2EB, after its summoning scene 0x1B6), two tester reports
+# on 0.9.53 (New Game+ 1-A):
+# - an empty banner in the middle of the screen right before the formation screen: frames from the scene's last line
+#   (event 438's message 44, the doppelganger's) through the hand-off until a few seconds into the formation, with
+#   ReMixed's event instructions traced in the log;
+# - two knights turning blue as the doppelganger fades at the end. Her fall runs 0x0F7's LABEL 17 (event 746), which
+#   shows each copy still standing, tints it blue and erases it (op32 mode 1 (0, 0, 0x20), op99), skipping a copy
+#   whose own fall (0x117's labels, event 759) set its flag: 0x84, 0x82, 0x86, 0x87, 0x88 for 0x81-0x85. ReMixed
+#   tests 0x84 for 0x84 and 0x85 too (build_mod.py EVENT_CODE_RUNS). The harness's `defeat` doesn't bring on the
+#   copies' own falls, so the two knight copies (0x84, 0x85) are downed and their flags set as their falls set them;
+#   then the doppelganger. Neither should come back: no camera on them, no line from 0x85 (event 746's message 49),
+#   no blue knight.
+name Bervenia dark-Agrias battle: the banner before the formation, the knight copies at her fall
+wait world depth=1 state=0 timeout=25
+send poke +0x11A7D10 1E
+send poke +0x11A7D12 1E
+send poke +0x11A7F40 1E 00
+copy roster 2 3
+scenario 0x1B6
+wait log "loaded event 438" timeout=90
+send speed 5
+wait log "event 438's message 44 shown" press=RETURN every=0.8 timeout=300
+send speed off
+send trace on
+film last-line 3 every=0.5
+key RETURN
+wait log "formation: screen open" timeout=150 film=handoff film_every=0.5
+send trace off
+film formation-open 4 every=0.5
+formation units=5
+wait unit battle_id=0x80 present=1 timeout=100
+defeat battle_id=0x84
+defeat battle_id=0x85
+setvar 0x87 1
+setvar 0x88 1
+send var 0x87
+send var 0x88
+send var 0x84
+wait seconds 3
+shot copies-down
+defeat battle_id=0x80
+wait log "event 746's message 32 shown" press=RETURN every=0.8 timeout=150
+wait log "condition set 1 fires" press=RETURN every=1.5 timeout=150 film=fall film_every=0.5
+show units

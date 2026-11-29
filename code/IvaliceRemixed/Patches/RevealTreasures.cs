@@ -207,6 +207,7 @@ internal static unsafe class RevealTreasures
             if (Interlocked.Increment(ref _failed) <= 3)
                 _log.Error($"reveal treasures: the buttons: {e.Message}");
         }
+        TreasureArrows.Shield(); // an arrow half made isn't the sprite under the cursor (the frame reads its unit)
         var result = _frame(formation);
         try
         {

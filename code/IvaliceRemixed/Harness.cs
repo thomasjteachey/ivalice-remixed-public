@@ -156,6 +156,15 @@ internal static unsafe class Harness
                 VirtualProtect(at, data.Length, old, out _);
                 return $"wrote {data.Length} byte(s) at 0x{at:X}";
             }
+            case "ability":
+            {
+                // ability ID: the game's action record (its 14 bytes as the PS1's attributes: range, area, vertical,
+                // the four flag bytes, element, formula, X, Y, status, CT, MP), as the battle reads it.
+                var id = Number(parts[1]);
+                var record = (uint)id < 0x170 ? _game.RuleCode.GetAbilityAction(id) : null;
+                return record == null ? $"ability 0x{id:X3}: no record"
+                    : $"ability 0x{id:X3}: {Convert.ToHexString(new ReadOnlySpan<byte>(record, 14))}";
+            }
             case "var":
                 return $"var 0x{Number(parts[1]):X} = 0x{Patches.Nemesis.GetVariable(Number(parts[1])):X}";
             case "setvar":

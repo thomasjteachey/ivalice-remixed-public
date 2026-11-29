@@ -361,7 +361,10 @@ internal static unsafe class TreasureArrows
             step = _step();
         while (step == 2);
         if (step != 0)
+        {
+            Publish(); // made but not finished: hidden from the tile lookup until it is (Shield)
             return false;
+        }
         var arrow = Waiting[0];
         Waiting.RemoveAt(0);
         var sprite = _find(_queuedId);
@@ -552,12 +555,62 @@ internal static unsafe class TreasureArrows
         return code.ToArray();
     }
 
-    /// <summary>The arrows' sprites, for the tile lookup's table and the formation's input.</summary>
+    /// <summary>The arrows' sprites, for the tile lookup's table and the formation's input; the one being made is in the
+    /// table too, from the moment the loader has made its sprite (<see cref="Shield"/>).</summary>
     private static void Publish()
     {
         _sprites = Standing.Select(a => a.Sprite).ToArray();
-        for (var k = 0; k < TableSize; k++)
-            _table[k] = k < _sprites.Length ? _sprites[k] : 0;
+        Hide(_sprites, Making(), _table);
+    }
+
+    /// <summary>The tile lookup's table: the standing arrows' sprites and the one being made (0 for none), the rest 0.
+    /// Whether all of them fit.</summary>
+    internal static bool Hide(ReadOnlySpan<nint> standing, nint making, nint* table)
+    {
+        var k = 0;
+        foreach (var sprite in standing)
+            if (k < TableSize)
+                table[k++] = sprite;
+        var fit = standing.Length <= TableSize;
+        if (making != 0)
+        {
+            if (k < TableSize)
+                table[k++] = making;
+            else
+                fit = false;
+        }
+        while (k < TableSize)
+            table[k++] = 0;
+        return fit;
+    }
+
+    /// <summary>The sprite of the arrow being made, once the loader has made it (it has no battle unit), else 0.</summary>
+    private static nint Making()
+    {
+        if (_queuedId < 0 || Waiting.Count == 0)
+            return 0;
+        var sprite = _find(_queuedId);
+        return sprite != 0 && *(nint*)(sprite + Unit) == 0 && Standing.All(a => a.Sprite != sprite) ? sprite : 0;
+    }
+
+    /// <summary>Before each frame of the formation while arrows are being made: the one the loader is making goes into
+    /// the tile lookup's table. The formation's frame (0x1F16F4) first finds the sprite under the cursor (0x2607E4) and
+    /// reads that sprite's battle unit unchecked (+0x148, then its +1). The loader can take more than a frame over a
+    /// sprite (it steps again the next frame), and the game's own placing steps it too, so a half-made arrow stood
+    /// unlisted at the list's head for a frame; with the cursor on its hidden item's tile the frame read address 1 and
+    /// the game crashed (a tester on 0.9.53, paying at Lionel Castle's gate; seen on the laptop the same day there, at
+    /// exe+0x1F1866, as the formation opened on a map shown for free: the cursor starts on a hidden item's tile).</summary>
+    internal static void Shield()
+    {
+        try
+        {
+            if (Busy)
+                Publish();
+        }
+        catch (Exception e)
+        {
+            Failed("hiding the arrow being made", e);
+        }
     }
 
     /// <summary>The formation's input, run with the arrows cut off the list.</summary>

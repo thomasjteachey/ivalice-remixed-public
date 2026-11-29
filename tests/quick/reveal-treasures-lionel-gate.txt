@@ -1,0 +1,37 @@
+# Reveal Treasures paid for at Lionel Castle's gate, Gaffgarion's last fight (battle entry 0x19F, scenarios 0xBF-0xC3;
+# the exe's map 268 is map 12, Lionel Castle Gate, with a variant bit, and var 0x33 is 12). A player on 0.9.53: "if you
+# choose to pay to reveal items buried, the game crashes". Seen on the laptop the same day: the game faulted at
+# exe+0x1F1866 (reading address 1) the frame after the arrows began. The formation's frame reads the battle unit of
+# the sprite under the cursor unchecked, and the cursor starts on a hidden item's tile there, where an arrow was being
+# made (no unit yet, not yet passed over by the tile lookup). The story progress is set to 15 first, the map's point in
+# ReMixed's lock (before it, every rare item counts as found and the map is shown for free, with no offer: the same
+# arrows, the same crash). 0xBF plays its scene, then its formation. Run with
+#   python -I tools/laptop.py run --as SESSION --restart --stop tests/quick/reveal-treasures-lionel-gate.txt
+name Reveal Treasures paid for at Lionel's gate
+send testmode record
+wait world depth=1 state=0 timeout=20
+setvar 0x6E 15
+scenario 0xBF
+wait log "formation: screen open" press=RETURN every=3 timeout=300
+wait log "reveal treasures: map 12, \d+ panel\(s\) with their rare item: L1 \+ R1 offers it" timeout=10
+send var 0x33
+wait seconds 6
+shot formation-open
+# For a second report (Luso and Choco Cure): the game's records of Choco Cure and Venom Fang. ReMixed's attribute
+# byte 4 (the 5th) is 0x10 and 0x11: no team-only bit (0x80 allies, 0x40 enemies), so an enemy's lands on Luso.
+send ability 0x10D
+send ability 0x11B
+send keys Q E
+wait log "rare item: asked" timeout=15
+wait seconds 6
+shot asked
+key F
+wait log "reveal treasures: paid \d+ gil" timeout=15
+wait log "reveal treasures: \d+ arrow\(s\) stand over" timeout=30
+wait seconds 4
+shot paid-arrows
+show sprites
+formation units=1
+wait log "arrow\(s\) taken off" timeout=60
+wait seconds 20
+shot battle

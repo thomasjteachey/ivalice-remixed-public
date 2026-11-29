@@ -692,6 +692,27 @@ battle, Testing).
   44 water tiles. Seen in the hidden PC game (2026-11-28, `tests/quick/bervenia-lava-panels.txt`: a party unit
   given Terrain Master and Move 8): its Move range lit across the lava at the lava's surface ("Submerged 2" under the
   cursor), and the panels on the slopes and ridges on the ground. *small*
+- [ ] An empty banner in the middle of the screen before Mount Bervenia's second fight's formation (a tester on 0.9.53,
+  New Game+). The port's: ReMixed on the PS1 goes from the summoning scene straight to its Preparation Menu over the
+  map. Seen in the laptop's game (`tests/quick/bervenia-banner-and-fall.txt`, 2026-11-29): after the scene's END
+  (event 438) the battle (0x2EB) sets up on a black screen, and about 6-10 s later a wide, empty parchment box opens
+  in the middle of the screen (a box's opening animation) and stays about 20 s, until the map is drawn; then the
+  formation's own "Formation" banner. No event instruction runs while it's up (ReMixed's trace is quiet from 438's END
+  to the formation), so the remaster puts it up during the battle's setup or map load. Not the cause: 438's END closing
+  window 3, which it never opens (taken out in a test build, the box still came); not the objective row (a pause-menu
+  value). Still to find: which of the remaster's screens it is (the battle-title UI with TextPlaceTitle and
+  TextBattleMapTitle, 0x14F264, is a lead) and why 0x2EB's has no text, and whether other scene-to-battle hand-offs
+  (0x34A, 0x34B, 0x2EA) show it too. *medium*
+- [x] Two knights turning blue as the dark Agrias fades at the end of Mount Bervenia's second fight (a tester on
+  0.9.53, New Game+). ReMixed's own slip, which the port carried: her fall (0x0F7's LABEL 17) shows each copy still
+  standing, tints it blue and erases it, as a copy's own fall does, skipping one whose fall has set its flag. It tests
+  the Valmafra copy's flag (0x84) for the two knight copies (0x84, 0x85, whose falls set 0x87 and 0x88), so knight
+  copies already downed came back blue at her fall, camera and line included. The copies are knights like Alicia and
+  Lavian, hence "on the player's team". The build now tests each copy's own flag (`EVENT_CODE_RUNS`). Seen in the
+  laptop's game (`tests/quick/bervenia-banner-and-fall.txt`, 2026-11-29, the two knight copies downed first): with
+  their flags unset, as ReMixed's wrong test reads them, both came back blue at her fall and the second said its line
+  again; with the fix and their flags set as their own falls set them, only the copies still standing (Valmafra's, the
+  Wizard's, one knight's) fade, then the doppelganger. Not checked beside the PS1, where the same slip runs. *small*
 - [x] "Change Formation and Retry" crashed the game in 1-A's desert battle with the Tonberries (the user on the
   Deck, 0.9.45, 2026-11-28), as the formation screen came up. That battle is one of ReMixed's played after a scene:
   the mod gives its record its formation only on the run right after the scene, which it tells by a note the scene
@@ -926,10 +947,15 @@ the Lionel scene's event art and Two Shots have sessions of their own):
     "Knight" with a knight's own face, not Orlandeau's (the dream is played on the way in
     `tests/quick/side-chapter-roads.txt`). Not seen on a Deck.
     Later (2026-11-29), a tester saw the wrong face on his lines: a brown-haired man in armour instead of Gareth's
-    fair-haired one. The build had been sending his face to another man's portrait, and his first line ("Caught
-    you!") names a portrait the remaster doesn't take. All of his lines now show Gareth's face, seen in the PC game
-    beside ReMixed on the PS1 (`tests/quick/dream-gareth-portrait.txt`). His sprite is right but drawn darker than on
-    the PS1; that goes with the missing ghostly tint (the Mount Bervenia copies' look), still open.
+    fair-haired one. The build had been sending his face to another man's portrait. All of his lines now show
+    Gareth's face, seen in the PC game beside ReMixed on the PS1 (`tests/quick/dream-gareth-portrait.txt`). His sprite
+    is right but drawn darker than on the PS1; that goes with the missing ghostly tint (the Mount Bervenia copies'
+    look), still open.
+    That fix also gave Gareth's face to the line before his first, taking it for "Caught you!": the Voice's "A
+    comfortable middle ground between waking and slumber." (ReMixed's message 2), which no longer showed on 0.9.53 (a
+    tester, bug 37). On the PS1 it's style 9, the voice with no box and no face, in a small plain box at the top.
+    It's a notice now, as the Stone's voice at Eagrose is (`NOTICE_MESSAGES`), and Gareth's own lines are as they were
+    (ReMixed loads his face set before each).
   - The copies on Mount Bervenia drawn without ReMixed's slight discoloration (a tester, 2026-11-22), and Gareth
     darker in the dream: parked 2026-11-29. Found so far: ReMixed's tint command reaches the remaster's own tint code,
     and Gareth's colours had a fade under way, but the colours the game had written for drawing him were still his
@@ -2129,6 +2155,16 @@ In order:
   question not coming up while a unit's list or "Commence battle?" is open. The first of the two still turns the map
   a step, and the hint shows on every map, also where nothing is hidden. The test harness asks with `--reveal yes`
   (or `decline`). *small*
+- [ ] Paying for Reveal Treasures at Lionel Castle's gate, Gaffgarion's last fight, crashed the game (a player on
+  0.9.53). Seen on the laptop (2026-11-29): the game faulted the frame after the arrows began, also on a map shown
+  for free. The formation screen looks up the sprite under its cursor every frame and reads that sprite's unit
+  without checking it. An arrow takes the game's unit loader more than a frame to make, and until it was finished it
+  wasn't on the list the lookup passes over. There the cursor starts on a hidden item's tile, so the half-made arrow
+  was found and the game read nothing. The same could happen on any map with the cursor on a hidden item's tile as
+  its arrow is made. Now the arrow being made is passed over from the moment its sprite exists. Seen on the laptop
+  the same day (`tests/quick/reveal-treasures-lionel-gate.txt`): paid at the gate, four arrows standing, taken off as
+  the battle began, and the battle going on to Ramza's first line; the Mandalia case (`reveal-treasures-buttons.txt`)
+  still passes. Still to see: the Deck. *small*
 - [ ] Reveal Treasures with a controller on the Deck: a battle on a map with hidden items left offers the price on its
   formation screen (L1 + R1 ask it, from 2026-11-29); A and B answer it (the PC's run answered with the keyboard), Yes stands ReMixed's arrows
   over the hidden items until the battle begins, and a later battle on that map shows them without asking, the gil

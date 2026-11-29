@@ -2532,9 +2532,17 @@ shadow_messages = eiu_events.shadow_messages
 # write it into their MESSAGEs as the message to show, so Isilud's box at the start (unit 0x89, MESSAGE 1) showed
 # message 4, Wiegraf's line for the round's end: "Knight Templar Wiegraf" beside Isilud's portrait (a tester,
 # 2026-11-28), and Isilud's own line (3) never showed. The opening's is 1 (+2), the number its MESSAGE has.
+# Mount Bervenia's dark-Agrias battle (0x0F7's LABEL 17, the doppelganger's fall): each copy still standing (0x81-0x85)
+# is shown, tinted blue and erased, unless its own fall (0x117's labels) set its flag: 0x84, 0x82, 0x86, 0x87, 0x88.
+# ReMixed tests 0x84 (copy 0x81's) for copies 0x84 and 0x85 too, so a knight copy already downed came back for her
+# fall: the camera on it, its blue tint and its fade again, two knights in blue (a tester on 0.9.53, New Game+).
 EVENT_CODE_RUNS: dict[int, list[tuple[bytes, bytes]]] = {
     0x0B1: [(bytes.fromhex("ae 71 00 02 00 af 00 00 b2 00 01 b0 71 00 02 00 04 e6 42 71 10 10 70 01 00 89"),
              bytes.fromhex("ae 71 00 01 00 af 00 00 b2 00 01 b0 71 00 02 00 04 e6 42 71 10 10 70 01 00 89"))],
+    0x0F7: [(bytes.fromhex("af 00 00 84 00 01 03 1f 84 00 84 00 00"),
+             bytes.fromhex("af 00 00 87 00 01 03 1f 84 00 84 00 00")),
+            (bytes.fromhex("af 00 00 84 00 01 03 1f 85 00 85 00 00"),
+             bytes.fromhex("af 00 00 88 00 01 03 1f 85 00 85 00 00"))],
 }
 
 
@@ -3527,8 +3535,8 @@ NOTICE_STYLE_PLACE = 0xF0
 # the Holy Stone...", style 9, the voice with no box; a tester on 0.9.39: "some on screen text that SPEEDS by") and
 # the Argath campaign's opening narration (0x0FD's "During the Fifty Year War..."). ReMixed's timed narration (its FF:
 # the Argath campaign's ending, 0x103's 12, and its credits, 0x0A2) would need a hold instead, as 0x0A4's has: open in
-# docs/GAMEPLAY_TODO.md.
-NOTICE_MESSAGES = {0xA4: {19}, 0xEC: {26, 28}, 0x111: {26, 28}, 0x10E: {2, 4, 8, 11}, 0x0FD: {18}}
+# docs/GAMEPLAY_TODO.md. Gareth's dream (0x0F9) opens on the Voice's line, style 9 as the Stone's are (bug 37).
+NOTICE_MESSAGES = {0xA4: {19}, 0xEC: {26, 28}, 0x111: {26, 28}, 0x10E: {2, 4, 8, 11}, 0x0FD: {18}, 0xF9: {2}}
 NOTICE_BOX_PLACE = 0x98
 for _event in NOTICE_MESSAGES:
     EVENT_BOXES.setdefault(_event, {}).update({NOTICE_STYLE_PLACE | box:
@@ -5230,17 +5238,18 @@ MIDSCENE_JOIN_SCREENS = {0x008: 1, 0x040: 2, 0x06E: 3, 0x07B: 1, 0x099: 1,
 
 # ReMixed's 1-A rescue names Agrias while she is off the field, so a unit portrait resolves to none. Its EVTFACE
 # set 0 portrait 7 is her own ReMixed face. In Gareth's dream (0x0F9) ReMixed redrew set 1 portrait 6 as Gareth (fair
-# hair, white shirt; set 1 portrait 8 is another man, brown-haired, in armour), and his lines after the first load set
-# 1 and name portrait 6, which the remaster shows as ReMixed's (RemixedFaces.RemasterEventFaces), so they stay. His
-# first ("Caught you!") names portrait 9 with no set loaded: the PS1 shows Gareth there too, but the remaster takes
-# only 1-8 and drew the man in armour (a tester's frame, 2026-11-29). It becomes set 1's portrait 6. (Until then the
-# build sent his portrait 6 lines to 8, after a misreading of 6 as Orlandeau's.) The build ships the four redrawn
+# hair, white shirt; set 1 portrait 8 is another man, brown-haired, in armour), and every line of his ("Caught you!",
+# message 4, on) loads set 1 itself and names portrait 6, which the remaster shows as ReMixed's
+# (RemixedFaces.RemasterEventFaces), so they need nothing here. (Until 0.9.53 the build sent them to 8, after a
+# misreading of 6 as Orlandeau's.) 0.9.53 also gave message 2 set 1's portrait 6, taking it for "Caught you!": it is
+# the Voice ("A comfortable middle ground..."), style 9, the voice with no box and no face on the PS1, and with a face
+# it no longer showed (a tester, bug 37). It's a notice now (NOTICE_MESSAGES). The build ships the four redrawn
 # portraits' textures (EVENT_FACE_ART).
 # The set's load goes in front of the MESSAGE's PATCH_NEXTs: from 0.9.48 to 0.9.52 it went between them and the
 # MESSAGE, so the rescue's two lines of Agrias's (0x112 block 4, both with their numbers written in as it runs) kept
 # their PSX templates and flashed across the screen as caption text (a tester, bug 29).
 # event -> (speaker battle id, old portrait, new portrait, set to load before the message, exact message count).
-SCENE_PORTRAIT_FIXES = {0x112: (0x22, 0, 7, 0, 5), 0x0F9: (0x0B, 9, 6, 1, 1)}
+SCENE_PORTRAIT_FIXES = {0x112: (0x22, 0, 7, 0, 5)}
 
 
 def fix_scene_portraits(code: bytes, lengths: bytes, event: int) -> bytes:
@@ -10309,7 +10318,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.53"
+RELEASE_VERSION = "0.9.54"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:

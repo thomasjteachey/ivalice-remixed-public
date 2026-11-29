@@ -1,11 +1,17 @@
 # 1-A's dream at event 0x0F9 / scenario 0x2EC. Gareth is the knight actor 0x0B. On the PS1 every one of his lines shows
 # his face, ReMixed's set 1 portrait 6 (fair hair, white shirt); the port showed another man's, brown-haired in armour
-# (a tester, 2026-11-29). Framed: his first line ("Caught you!", portrait 9 in ReMixed, the port's message 4), then his
+# (a tester, 2026-11-29). Framed: his first line ("Caught you!", the port's message 4), then his
 # first named one (portrait 6, the port's message 6). Run with
 #   python -I tools/quick_test.py --start --stop tests/quick/dream-gareth-portrait.txt
 name Gareth's dream portrait
 wait world depth=1 state=0 timeout=30
 scenario 0x2EC
+# The Voice's line first (ReMixed's message 2, style 9: no box, no face on the PS1). 0.9.53 gave it Gareth's face,
+# taking it for "Caught you!", and it no longer showed (a tester, bug 37); it's a notice now, as the Stone's lines are.
+wait log "event 748's message (1|33) shown" timeout=120
+wait log "event 748's message (2|34) shown" press=RETURN every=4 timeout=40
+wait seconds 1.5
+shot voice-line
 send speed 5
 wait log "event 748's message (3|35) shown" press=RETURN every=2 timeout=120
 send speed off
