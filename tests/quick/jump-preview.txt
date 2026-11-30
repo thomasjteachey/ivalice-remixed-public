@@ -1,0 +1,30 @@
+# The turn order previews a Jump while it's chosen (asked 2026-11-30): with the battle menu's cursor on Jump and while
+# its target is picked, the turn list shows where the Jumping unit lands, as it does for a charged spell. Run with
+#   python -I tools/quick_test.py --restart --location 24 --stop tests/quick/jump-preview.txt
+# A random battle on Mandalia Plains, one party unit given Jump (0x12) as its secondary. Frames of the turn list: the
+# cursor on Attack (no preview), on Jump (the preview), Jump's target picked (the preview kept), back on the panel (kept),
+# on Attack again (none, and no frame left on the list) and back in the top menu from Jump (none, no frame).
+name The turn order previews Jump
+send testmode record
+wait world depth=1 state=0 timeout=20
+key RETURN
+wait log "reveal treasures: map" press=RETURN every=3 timeout=180
+formation units=1
+poke unit player=1 present=1 offset=0x13 hex=12
+wait unit player=1 present=1 turn=1 timeout=240
+wait seconds 3
+key DOWN wait=1
+key RETURN wait=1.5
+shot attack
+key DOWN times=2 wait=1
+wait log "jump preview: unit \d+'s Jump in the turn order" timeout=10
+shot jump
+key RETURN wait=1.5
+shot jump-target
+key ESCAPE wait=1.5
+shot back-panel
+key UP times=2 wait=1.5
+shot panel-attack
+key DOWN times=2 wait=1.5
+key ESCAPE wait=1.5
+shot back-top

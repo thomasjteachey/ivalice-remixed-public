@@ -629,6 +629,13 @@ battle, Testing).
   such command gets its box as a secondary does (`Patches/TwoSpells.cs`). Seen in the game (the laptop, 2026-11-29,
   `tests/quick/dragon-tech-help.txt`): on Jump its box, on Dragon Tech its own ("Uses special kinds of attacks
   normally exclusive to dragons and dragonkin"), then the Breaths'. *small*
+- [x] Jump in the turn order's preview (asked 2026-11-30). The turn order previews where a charged spell lands
+  while the cursor is on it in its list, but Jump has no list, so choosing Jump showed nothing. Now, with the cursor
+  on Jump in the Abilities panel and while Jump's target is picked, the turn order shows where the Jumping unit
+  lands, framed as a spell's preview (with no name on it, as the remaster draws a Jump's turn). Leaving Jump puts
+  the list back with no frame left behind (`Patches/JumpPreview.cs`). Seen in the game (the laptop, 2026-11-30,
+  `tests/quick/jump-preview.txt`): no preview on Attack, Ramza's landing on Jump and while aiming, kept back on the
+  panel, gone on Attack and in the top menu. *small*
 - [ ] Damage numbers over the units an ability hits (a tester, 2026-11-28: Unholy Sacrifice showed a number over one
   enemy only, though all in its area took damage; Cloud's Limit showed none in his first battle). Not reproduced:
   in random battles on the laptop (`tests/quick/damage-numbers.txt`, 2026-11-28/29) Unholy Sacrifice showed a

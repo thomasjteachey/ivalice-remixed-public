@@ -176,6 +176,7 @@ try
         problems += SelfTest.ReflectBounces(game, log);
         problems += SelfTest.GunSkillRules(game, log);
         problems += SelfTest.DragonTechRules(game, log);
+        problems += SelfTest.JumpPreviews(game, log);
         // Last: its unlock changes the remaster's unlocked-jobs routine, which JobLevelRules checks as it was.
         problems += SelfTest.JobMenuPagesRules(game, log);
     }
@@ -12192,6 +12193,85 @@ internal static unsafe class SelfTest
     /// skillset 0x64 (its patched bytes, run from a copy), Jump's list without ordinary abilities (through the menu's
     /// weapon stub), and the AI's type 9 entries (its stub, run against landing pads).
     /// </summary>
+    /// <summary>
+    /// The turn order's Jump preview: for the acting unit, with no list preview, when the Abilities panel's cursor is on
+    /// Jump or the battle UI aims a Jump; not on another command, nor over an ability list's own preview.
+    /// </summary>
+    public static int JumpPreviews(Game game, Log log)
+    {
+        var failures = 0;
+        void Check(string name, bool ok)
+        {
+            if (!ok) failures++;
+            log.Info($"self-test: Jump preview, {name}{(ok ? "" : ": WRONG")}");
+        }
+        if (JumpPreview.BuildAt == 0)
+        {
+            log.Info("self-test: Jump preview, not in this build's rules: installed on this copy");
+            try
+            {
+                JumpPreview.Install(game);
+            }
+            catch (Exception e)
+            {
+                Check($"can't be installed: {e.Message}", false);
+                return failures;
+            }
+        }
+        Check($"the preview builder (0x{JumpPreview.BuildAt - game.Image.ImageStart:X}) is hooked", JumpPreview.BuildAt != 0);
+        var root = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(0x4000);
+        var panel = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(0x400);
+        var savedRoot = *JumpPreview.Root;
+        var savedPanel = *JumpPreview.Panel;
+        var savedActing = *JumpPreview.Acting;
+        var savedState = *JumpPreview.State;
+        var savedUi = *JumpPreview.UiRoot;
+        var ui = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(0x2000); // +0x10 → +0x100, its +0x40 → +0x200, its +0x48 → the widget at +0x400
+        *(byte**)(ui + 0x10) = ui + 0x100;
+        *(byte**)(ui + 0x140) = ui + 0x200;
+        *(byte**)(ui + 0x248) = ui + 0x400;
+        *JumpPreview.UiRoot = (byte**)ui;
+        ui[0x400 + 0x15FD] = 1;
+        var savedCommands = new Span<byte>(JumpPreview.Commands, 6).ToArray();
+        var unit = JumpPreview.Units + 4 * Battle.UnitSize;
+        var savedUnit = unit[1];
+        *JumpPreview.Root = root;
+        *JumpPreview.Panel = panel;
+        *JumpPreview.Acting = 4;
+        unit[1] = 0x32;
+        byte[] commands = [0x01, 0x0B, 0x12, 0x64, 0xFF, 0xFF];
+        commands.CopyTo(new Span<byte>(JumpPreview.Commands, 6));
+        *JumpPreview.State = 0x04;
+        int At(int row, int mode = 0)
+        {
+            *(short*)(panel + 0x1B0) = (short)row;
+            *(int*)(root + 0x346C) = mode;
+            return JumpPreview.Previewed();
+        }
+        Check("the cursor on Jump (row 2) previews unit 4", At(2) == 4);
+        Check("the cursor on Attack, the primary or Dragon Tech doesn't", At(0) == -1 && At(1) == -1 && At(3) == -1);
+        Check("an ability list's own preview (mode 1, or 2 for items) stays the game's", At(2, 1) == -1 && At(2, 2) == -1);
+        ui[0x400 + 0x15FD] = 0;
+        Check("the panel closed (the top menu keeps its row on Jump), no preview", At(2) == -1);
+        ui[0x400 + 0x15FD] = 1;
+        *JumpPreview.State = 0x16;
+        Check("aiming, with no battle UI unit to aim a Jump, no preview", At(2) == -1);
+        *JumpPreview.State = 0x04;
+        unit[1] = 0xFF;
+        Check("no unit in the acting slot, no preview", At(2) == -1);
+        unit[1] = savedUnit;
+        *JumpPreview.Root = savedRoot;
+        *JumpPreview.Panel = savedPanel;
+        *JumpPreview.Acting = savedActing;
+        *JumpPreview.State = savedState;
+        *JumpPreview.UiRoot = savedUi;
+        System.Runtime.InteropServices.NativeMemory.Free(ui);
+        savedCommands.CopyTo(new Span<byte>(JumpPreview.Commands, 6));
+        System.Runtime.InteropServices.NativeMemory.Free(root);
+        System.Runtime.InteropServices.NativeMemory.Free(panel);
+        return failures;
+    }
+
     public static int DragonTechRules(Game game, Log log)
     {
         var failures = 0;

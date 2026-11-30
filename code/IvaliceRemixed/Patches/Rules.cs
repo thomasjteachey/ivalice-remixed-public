@@ -236,6 +236,18 @@ internal static unsafe class Rules
                 game.Log.Error($"rules: Dragon Tech not applied: {e.Message}");
             }
         }
+        if (rules.Remove("jump-preview"))
+        {
+            try
+            {
+                JumpPreview.Install(game);
+                enabled.Add("the turn order previews a Jump while it's chosen");
+            }
+            catch (Exception e)
+            {
+                game.Log.Error($"rules: the turn order's Jump preview not applied: {e.Message}");
+            }
+        }
         if (rules.Remove("death-counter"))
         {
             try

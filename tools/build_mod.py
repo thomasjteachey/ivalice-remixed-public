@@ -816,7 +816,8 @@ CODE_RULES = ["unevadable", "team-targeting", "auras", "limit-charge", "status-t
               "taken-equipment", "victory-bonus",
               "move-find", "nemesis", "separate-saves", "remixed-events", "pack-files", "remixed-sprites",
               "remixed-faces", "old-guests", "guest-lookup", "map-movements", "remixed-scenarios", "world-roads",
-              "quest-markers", "unit-presets", "story-ai", "ability-looks", "brave-story-pages", "command-panel"]
+              "quest-markers", "unit-presets", "story-ai", "ability-looks", "brave-story-pages", "command-panel",
+              "jump-preview"]
 
 
 GEOMANCY_TABLE = 0x8015D350  # ReMixed's BATTLE.BIN: 12 x (status set, element, effect), one per Elemental
@@ -10418,7 +10419,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.57"
+RELEASE_VERSION = "0.9.58"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:
