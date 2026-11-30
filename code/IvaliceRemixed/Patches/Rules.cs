@@ -942,7 +942,8 @@ internal static unsafe class Rules
             try
             {
                 MovementBonus.Install(game);
-                enabled.Add("Athlete (0x1F7) adds 1 to Jump and Pass (0x1FC) 1 to Move");
+                Movement.UseAthlete(game);
+                enabled.Add("Athlete (0x1F7) adds 1 to Jump and keeps 20 CT after moving; Pass (0x1FC) adds 1 to Move");
             }
             catch (Exception e)
             {

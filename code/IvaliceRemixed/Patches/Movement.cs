@@ -6,8 +6,8 @@ namespace IvaliceRemixed.Patches;
 /// <summary>
 /// ReMixed's movement abilities that act around a unit's turn (docs/MECHANICS.md:
 /// "Repurposed movement and reaction abilities"): First Move (0x1F4) and
-/// Move-Cleanse (0x1F5), installed by <see cref="Supports"/>; and its rewrite of the
-/// post-move step, installed by <see cref="Rules"/> ("post-move").
+/// Move-Cleanse (0x1F5), installed by <see cref="Supports"/>; Athlete's (0x1F7)
+/// CT, and the rewrite of the post-move step, installed by <see cref="Rules"/>.
 /// </summary>
 internal static unsafe class Movement
 {
@@ -17,7 +17,7 @@ internal static unsafe class Movement
     private static delegate* unmanaged<int, int> _endOfTurn;
     private static delegate* unmanaged<byte*, int> _moveTriggers, _postMove, _turnOver;
     private static delegate* unmanaged<byte> _moveAmount; // Move-Get Exp and JP's amount (PS1 0x8017F0EC; 0x283B78)
-    private static bool _cleanse, _rewrite;
+    private static bool _cleanse, _rewrite, _athlete;
     private static int _failed;
 
     /// <summary>
@@ -141,7 +141,14 @@ internal static unsafe class Movement
 
     private static bool _firstMove;
 
-    /// <summary>Hooks the end of turn once: First Move's count and Two Spells' pair share it.</summary>
+    /// <summary>Athlete keeps the movement portion of CT at the end of a turn (PS1 0x801528A0).</summary>
+    internal static void UseAthlete(Game game)
+    {
+        HookEndOfTurn(game);
+        _athlete = true;
+    }
+
+    /// <summary>Hooks the end of turn once: First Move, Two Spells and Athlete share it.</summary>
     internal static void HookEndOfTurn(Game game)
     {
         if (_endOfTurn != null)
@@ -164,21 +171,42 @@ internal static unsafe class Movement
     [UnmanagedCallersOnly]
     private static int EndOfTurn(int index)
     {
+        byte* athleteUnit = null;
+        var athleteBonus = false;
         try
         {
-            if ((uint)index < Battle.UnitCount && *_game.Routines.Simulating == 0)
+            if ((uint)index < Battle.UnitCount)
             {
                 var unit = _code.Units + index * Battle.UnitSize;
-                if (_firstMove && unit[1] != 0xFF && unit[Battle.UnitTurn] != 0 && TurnsEnded[index] < 0xFF)
-                    TurnsEnded[index]++;
-                TwoSpells.TurnEnded(index);
+                athleteUnit = unit;
+                var movedIndex = unit[Battle.UnitIndex];
+                // The remaster checks the indexed unit's moved flag, not this unit's flag directly.
+                var movedUnit = movedIndex < Battle.UnitCount ? _code.Units + movedIndex * Battle.UnitSize : null;
+                var movementSpent = (unit[Battle.UnitStatuses + 4] & 0x08) != 0
+                    || (movedUnit != null && movedUnit[1] != 0xFF && (movedUnit[Battle.UnitMoved] & 1) != 0);
+                athleteBonus = _athlete && unit[1] != 0xFF && unit[Battle.UnitTurn] != 0
+                    && (unit[6] & 0x20) == 0 && (unit[Battle.UnitMovement + 2] & MovementBonus.Athlete) != 0
+                    && movementSpent;
+                if (*_game.Routines.Simulating == 0)
+                {
+                    if (_firstMove && unit[1] != 0xFF && unit[Battle.UnitTurn] != 0 && TurnsEnded[index] < 0xFF)
+                        TurnsEnded[index]++;
+                    TwoSpells.TurnEnded(index);
+                }
             }
         }
         catch (Exception e)
         {
             Failed("counting turns", e);
         }
-        return _endOfTurn(index);
+        var result = _endOfTurn(index);
+        if (athleteBonus)
+        {
+            // The game's end-of-turn step has already applied the action's CT bonus and capped at 60.
+            athleteUnit[0x41] = (byte)Math.Min(60, athleteUnit[0x41] + 20);
+            Tracer.Line(_game.Log, $"movement: Athlete, unit {index} keeps 20 CT for moving");
+        }
+        return result;
     }
 
     /// <summary>

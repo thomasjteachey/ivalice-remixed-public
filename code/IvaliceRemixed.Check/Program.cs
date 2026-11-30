@@ -3943,6 +3943,36 @@ internal static unsafe class SelfTest
         System.Runtime.InteropServices.NativeMemory.Free(unit);
         Check($"Move/Jump 4/3: plain {plain}, Athlete {athlete}, Pass {pass}, both with Move+1 and Jump+1 {all}; Jump 4 with Jump+3 and Athlete {capped}; the other movement bits {others}",
               plain == "4/3" && athlete == "4/4" && pass == "5/3" && all == "6/5" && capped == "4/7" && others == "4/3");
+        // The actual end-of-turn routine applies the move/action CT bonuses and our Athlete hook.
+        const int slot = 19;
+        var battleUnit = game.TurnCode.Units + slot * Battle.UnitSize;
+        Span<byte> saved = stackalloc byte[Battle.UnitSize];
+        new ReadOnlySpan<byte>(battleUnit, Battle.UnitSize).CopyTo(saved);
+        var simulating = game.Routines.Simulating;
+        var oldSimulation = *simulating;
+        *simulating = 1;
+        int CtAfter(bool athleteEquipped, bool moved, bool acted, byte ct = 0)
+        {
+            System.Runtime.InteropServices.NativeMemory.Clear(battleUnit, Battle.UnitSize);
+            battleUnit[1] = slot;
+            battleUnit[Battle.UnitIndex] = slot;
+            battleUnit[Battle.UnitTurn] = 1;
+            battleUnit[Battle.UnitMoved] = (byte)(moved ? 1 : 0);
+            battleUnit[Battle.UnitActed] = (byte)(acted ? 1 : 0);
+            battleUnit[Battle.UnitMovement + 2] = (byte)(athleteEquipped ? MovementBonus.Athlete : 0);
+            battleUnit[0x41] = ct;
+            game.TurnCode.EndOfTurn(slot);
+            return battleUnit[0x41];
+        }
+        var plainCt = CtAfter(false, true, true);
+        var athleteCt = CtAfter(true, true, true);
+        var waitCt = CtAfter(true, false, true);
+        var noActCt = CtAfter(true, true, false);
+        var capCt = CtAfter(true, true, true, 50);
+        saved.CopyTo(new Span<byte>(battleUnit, Battle.UnitSize));
+        *simulating = oldSimulation;
+        Check($"end-of-turn CT: plain move+act {plainCt}, Athlete move+act {athleteCt}, act only {waitCt}, move only {noActCt}, cap {capCt}",
+              plainCt == 0 && athleteCt == 20 && waitCt == 20 && noActCt == 40 && capCt == 60);
         return failures;
     }
 
