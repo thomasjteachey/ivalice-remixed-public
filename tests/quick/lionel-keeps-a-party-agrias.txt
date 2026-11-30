@@ -1,0 +1,15 @@
+# Lionel's dismissal of the guest Agrias (event 158, scenario 0x9E) with no guest Agrias, as a New Game+ party has it:
+# its own Agrias keeps the chapter-2 opening's guest out of the join (Patches/RosterGuard.cs). The dismissal now
+# takes a guest only (Patches/DismissByName.cs GuestOnly), so nobody goes, where the remaster's search from slot 1
+# took the party's Agrias. Party slot 18 is given Agrias (name id 0x1E, level 30). The scene and where the roster is
+# checked: lionel-dismisses-the-guest.txt. Run with
+#   python -I tools/quick_test.py --restart --stop tests/quick/lionel-keeps-a-party-agrias.txt
+name Lionel keeps a party Agrias when there's no guest
+wait world depth=1 state=0 timeout=30
+copy roster 0 18 sprites=0x1E job=0x1E name_id=0x1E level=30
+show roster
+scenario 0x9E event=0x9E
+wait log "loads event 158 in place of event" timeout=60
+advance event 4 every=1.5 shots=1 timeout=700
+show roster
+expect roster name_id=0x1E slot=18 count=1

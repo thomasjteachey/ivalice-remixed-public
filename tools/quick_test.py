@@ -272,14 +272,15 @@ def records(kind: str) -> list[dict]:
 
 
 def poke_units(args: list[str], case: str) -> None:
-    """poke unit FIELD=VALUE... offset=OFF hex=BYTES (or or=BYTES, ORed into what's there): every matching unit."""
-    wanted, offset, data, merge = {}, None, b"", False
+    """poke unit FIELD=VALUE... offset=OFF hex=BYTES (or or=BYTES, ORed into what's there, or and=BYTES, ANDed): every
+    matching unit."""
+    wanted, offset, data, merge = {}, None, b"", ""
     for arg in args:
         key, value = arg.split("=", 1)
         if key == "offset":
             offset = number(value)
-        elif key in ("hex", "or"):
-            data, merge = bytes.fromhex(value), key == "or"
+        elif key in ("hex", "or", "and"):
+            data, merge = bytes.fromhex(value), key if key != "hex" else ""
         else:
             wanted[key.replace("-", "_")] = number(value)
     if offset is None or not data:
@@ -289,12 +290,14 @@ def poke_units(args: list[str], case: str) -> None:
         raise CaseFailure(f"poke unit: no unit {describe(wanted)}")
     for u in chosen:
         at = u["address"] + offset
+        put = data
         if merge:
-            data = bytes(a | b for a, b in zip(harness.peek_bytes(at, len(data)), data))
-        reply = harness.send(f"poke 0x{at:X} {data.hex()}")
+            was = harness.peek_bytes(at, len(data))
+            put = bytes((a | b) if merge == "or" else (a & b) for a, b in zip(was, data))
+        reply = harness.send(f"poke 0x{at:X} {put.hex()}")
         if reply.startswith("error"):
             raise CaseFailure(reply)
-    print(f"PASS {case}: poked +0x{offset:X} = {data.hex()} on unit(s) {[u['index'] for u in chosen]}")
+    print(f"PASS {case}: poked +0x{offset:X} {merge or '='} {data.hex()} on unit(s) {[u['index'] for u in chosen]}")
 
 
 SPRITES, SPRITE_UNIT, UNIT_INDEX = 0xD3A410, 0x148, 0x1BC  # the unit sprites' list; a sprite's unit; a unit's index

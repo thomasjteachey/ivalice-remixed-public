@@ -371,6 +371,12 @@ internal static unsafe class OldGuests
         if (GuestSideChapterAgrias(_roster, progress) is >= 0 and var slot)
             _log.Info($"old guests: 1-A's Agrias made chapter 2's guest in place of the second Agrias an earlier build "
                       + $"made (roster slot {slot} to guest slot)");
+        foreach (var (from, to, guest) in RepairLeftoverGuests(_roster, _inventory, progress, Guests))
+            _log.Info(to >= 0
+                ? $"old guests: the guest (name id 0x{guest.Name:X}) an earlier build left in guest slot {from} past her "
+                  + $"departure (story progress 0x{guest.Until:X}) moved into party slot {to}, as her rejoin would have"
+                : $"old guests: the guest (name id 0x{guest.Name:X}) an earlier build left in guest slot {from} past her "
+                  + "departure dismissed: the party has her already");
         if (RepairWhitneyAsRamza(_roster, _inventory, progress, _getVariable(SideChapterFlag) != 0) is { Whitney: >= 0 } whitneyFix)
             _log.Info($"old guests: Whitney, left in the party after 1-A by an earlier build, dismissed from roster slot "
                       + $"{whitneyFix.Whitney}" + (whitneyFix.Ramza > 0 ? $"; Ramza back in slot 0 from slot {whitneyFix.Ramza}" : ""));
@@ -468,6 +474,69 @@ internal static unsafe class OldGuests
         into[1] = number;
         from[1] = 0xFF;
         return party;
+    }
+
+    /// <summary>
+    /// A guest still in a guest slot past the story point where the remaster's event sends her away (a guest of
+    /// <paramref name="guests"/>, on its new sprite set with the guest's own name id: Agrias's 0x34 past Lionel, progress
+    /// 0x16; Rafa's 0x19 past 0x29), which builds before 0.9.56 could leave: their DismissUnit there took the first unit
+    /// of the sprite set from slot 1, a party member before the guest (<see cref="DismissByName.GuestOnly"/>), and the
+    /// rejoin after (refused while any slot has the sprite set) then kept the guest. A player on an earlier build's save
+    /// after side chapter 1-A (2026-11-29): Lionel took 1-A's levelled Agrias, and the guest stayed one for good after
+    /// Bariaus Valley. She joins the party as the rejoin would have had her (the first free slot from 1, under her
+    /// party name id, 0x1E or 0x29), her levels and gear with her; if the party has her already, the guest goes as
+    /// DismissUnit would (her equipment to the inventory). The remaster's own scenarios that lend a party member to a
+    /// guest slot (0x21F-0x241) lend one under her party name, which this leaves alone. Returns each: the guest slot, the
+    /// party slot (−1: dismissed), the guest.
+    /// </summary>
+    internal static List<(int From, int To, Guest Guest)> RepairLeftoverGuests(byte* roster, byte* inventory, int progress,
+                                                                                Guest[] guests)
+    {
+        var repaired = new List<(int, int, Guest)>();
+        if (roster == null)
+            return repaired;
+        for (var slot = FirstGuestSlot; slot < FirstGuestSlot + GuestSlots; slot++)
+        {
+            var record = roster + slot * UnitTables.RosterSize;
+            if (record[1] == 0xFF)
+                continue;
+            var name = *(int*)(record + RosterName);
+            var match = Array.FindIndex(guests, g => record[0] == g.Sprites && name == g.Name && progress >= g.Until);
+            if (match < 0)
+                continue;
+            var guest = guests[match];
+            var party = RosterGuard.Character(name);
+            int free = -1, has = -1;
+            for (var other = 0; other < FirstGuestSlot; other++)
+            {
+                var unit = roster + other * UnitTables.RosterSize;
+                if (unit[1] == 0xFF)
+                    free = free < 0 && other > 0 ? other : free;
+                else if (RosterGuard.Character(*(int*)(unit + RosterName)) == party && has < 0)
+                    has = other;
+            }
+            if (has >= 0)
+            {
+                for (var k = 0; k < EquipmentSlots && inventory != null; k++)
+                {
+                    var item = *(ushort*)(record + Equipment + 2 * k);
+                    if (item is not 0 and not 0xFF && item < Items && inventory[item] < MaxOwned)
+                        inventory[item]++;
+                }
+                record[1] = 0xFF;
+                repaired.Add((slot, -1, guest));
+                continue;
+            }
+            if (free < 0)
+                continue; // a full party: she stays where she is
+            var into = roster + free * UnitTables.RosterSize;
+            new Span<byte>(record, UnitTables.RosterSize).CopyTo(new Span<byte>(into, UnitTables.RosterSize));
+            into[1] = (byte)free;
+            *(int*)(into + RosterName) = party;
+            record[1] = 0xFF;
+            repaired.Add((slot, free, guest));
+        }
+        return repaired;
     }
 
     /// <summary>

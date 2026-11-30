@@ -1,0 +1,37 @@
+# Bremondt's castle (ReMixed's 0x09E, the port's 433 = 0x1B1, map 13): Bremondt calls on the Power of Darkness and comes
+# back as a Dark Dragon (unit 0xA8, ReMixed's grey dragon, graphic 0x57), which says "Ungaaah!" as it falls. A tester
+# (2026-11-29, bug 63 b): the dragon drew as slices of a sheet, both in the change and on the field; not seen
+# here on 0.9.55 (the change at x5 and at the game's own speed, the dragon's turn, its fall): compare by eye with
+# ReMixed's on the PS1 (work/psx/run/shots bm7-*, bmE-*), its grey dragon whole throughout.
+#   python -I tools/laptop.py run --as SESSION --restart tests/quick/bremondt-dark-dragon.txt
+name Bremondt's Dark Dragon
+wait world depth=1 state=0 timeout=20
+# The tester's way, answer 1 at the camp: Beowulf in the party, Reis in the roster but taken (her errand byte, roster
+# +0x11E, 2), so the event's var 0x15 is 0.
+copy roster 0 5 sprites=0x1F job=0x1F name_id=31 right_hand=0x13
+copy roster 0 6 sprites=0x0F job=0x0F name_id=15 right_hand=0x13
+send poke +0x11A8C3E 02
+scenario 0x1B1
+wait log "formation: screen open" press=RETURN every=1 timeout=150
+formation units=2
+show roster
+send speed 5
+advance opening every=1.5 timeout=300
+wait unit present=1 turn=1 timeout=240
+shot first-turn
+show units
+send trace on
+# The change at the game's own speed, as a player sees it (the opening above runs at x5).
+send speed off
+defeat battle_id=0xA7
+film change 120 every=1 press=RETURN
+send speed 5
+shot after-change
+show units
+# The dragon on the field: its own turn, moving and acting (the tester's shots had it on the stairs).
+wait unit battle_id=0xA8 turn=1 timeout=300
+film turn 40 every=0.5
+defeat battle_id=0xA8
+film fall 60 every=1 press=RETURN
+show state
+send trace off

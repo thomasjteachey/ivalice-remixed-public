@@ -1,0 +1,24 @@
+# The Broken Equipment option's text on the ReMixed tab of the game's Settings: its third line says stolen equipment
+# always comes back (asked 2026-11-29). Run with
+#   python -I tools/quick_test.py --restart --location 24 --stop tests/quick/options-broken-equipment-text.txt
+# The world map's menu (Escape) opens on Units, its tabs Units, Inventory, Chronicle, Options (Q and E); Options lists
+# Save, Load, Settings, Return to Title Screen, Exit Game (seen 2026-11-29). Settings' tabs go by E, the ReMixed tab
+# (category 6, OptionsPage.cs) after the game's six in-game ones; its first row picks a group (Levels, Jobs & Gear
+# first) and Broken Equipment is that group's eighth option, so eight rows down. All seen on the laptop, 2026-11-29: the
+# text's three lines fit. A second run lost an E pressed
+# while the menu was still opening (it ended in the Chronicle), so the menu gets two seconds and each E its own press.
+name The Broken Equipment option's text
+wait world depth=1 state=0 timeout=20
+key ESCAPE wait=1.5
+wait world depth=2 state=1 timeout=10
+wait seconds 2
+key E wait=1.5
+key E wait=1.5
+key E wait=1.5
+key DOWN times=2 wait=1
+shot options-settings
+key F wait=2.5
+key E times=6 wait=1.2
+shot remixed-tab
+key DOWN times=8 wait=0.8
+shot broken-equipment

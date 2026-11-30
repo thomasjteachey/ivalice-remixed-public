@@ -109,6 +109,7 @@ try
         problems += SelfTest.ErrandAndListRules(game, log);
         problems += SelfTest.MonsterWriteBackRule(game, log);
         problems += SelfTest.FormationStartRule(game, log);
+        problems += SelfTest.PresetGroupsRule(game, log);
         problems += SelfTest.GuestFormationRule(log);
         problems += SelfTest.SixPlacesRule(game, log);
         problems += SelfTest.ErrandLockRules(game, log);
@@ -5603,12 +5604,38 @@ internal static unsafe class SelfTest
         ok &= before == -1 && after == -1 && moved == 18 && twice == -1 && roster[18 * size + 1] == 0xFF
               && guest[1] == OldGuests.FirstGuestSlot && guest[0] == OldGuests.Agrias
               && *(int*)(guest + OldGuests.RosterName) == OldGuests.Agrias && guest[OldGuests.RosterLevel] == 15;
+        // The same save past Lionel (OldGuests.RepairLeftoverGuests): Lionel took 1-A's Agrias and left the opening's
+        // guest (name 0x34, level 12), whom Bariaus Valley's rejoin then kept a guest. She joins the party's first free
+        // slot under Agrias's own name; before Lionel, and a party member lent to a guest slot (her party name), stay.
+        Record(OldGuests.FirstGuestSlot, OldGuests.Agrias, OldGuests.OldAgrias, 12);
+        Record(OldGuests.FirstGuestSlot + 1, beowulf, beowulf, 20);  // a guest who isn't one of them
+        var guests = new[] { new OldGuests.Guest(OldGuests.OldAgrias, OldGuests.Agrias, OldGuests.Agrias, OldGuests.OldAgrias,
+                                                 OldGuests.GuestAgriasUntil),
+                             new OldGuests.Guest(OldGuests.OldRafa, OldGuests.Rafa, OldGuests.Rafa, OldGuests.OldRafa, 0x29) };
+        var early = OldGuests.RepairLeftoverGuests(roster, null, OldGuests.GuestAgriasUntil - 1, guests);
+        var joined = OldGuests.RepairLeftoverGuests(roster, null, 0x19, guests);
+        var joinedAgain = OldGuests.RepairLeftoverGuests(roster, null, 0x19, guests);
+        var party = joined.Count == 1 ? roster + joined[0].To * size : null;
+        ok &= early.Count == 0 && joined.Count == 1 && joined[0].From == OldGuests.FirstGuestSlot && joined[0].To == 1
+              && joinedAgain.Count == 0 && guest[1] == 0xFF && party != null && party[1] == 1
+              && party[0] == OldGuests.Agrias && *(int*)(party + OldGuests.RosterName) == OldGuests.Agrias
+              && party[OldGuests.RosterLevel] == 12 && roster[(OldGuests.FirstGuestSlot + 1) * size + 1] != 0xFF;
+        // A guest left beside a party Agrias goes; a party Agrias lent to a guest slot under her own name stays.
+        Record(OldGuests.FirstGuestSlot + 2, OldGuests.Agrias, OldGuests.OldAgrias, 10);
+        var extra = OldGuests.RepairLeftoverGuests(roster, null, 0x19, guests);
+        roster[1 * size + 1] = 0xFF;
+        Record(OldGuests.FirstGuestSlot + 3, OldGuests.Agrias, OldGuests.Agrias, 30);
+        var lent = OldGuests.RepairLeftoverGuests(roster, null, 0x40, guests);
+        ok &= extra.Count == 1 && extra[0].To == -1 && roster[(OldGuests.FirstGuestSlot + 2) * size + 1] == 0xFF
+              && lent.Count == 0 && roster[(OldGuests.FirstGuestSlot + 3) * size + 1] != 0xFF;
         System.Runtime.InteropServices.NativeMemory.Free(units);
         System.Runtime.InteropServices.NativeMemory.Free(roster);
         log.Info($"self-test: no story character joins twice, {kept} kept out then {again} (Alicia, Lavian and the guest "
                  + $"Agrias beside 1-A's; Rad, loaded units, the guest Beowulf among them, and random names join); an "
                  + $"earlier build's two Agrias "
-                 + $"(slot {moved} to the guest slot, then {twice}){(ok ? "" : ": WRONG")}");
+                 + $"(slot {moved} to the guest slot, then {twice}); its guest left past Lionel joins the party "
+                 + $"({string.Join(", ", joined.Select(j => $"{j.From} to {j.To}"))}), or goes beside a party Agrias "
+                 + $"({extra.Count}){(ok ? "" : ": WRONG")}");
         return ok ? 0 : 1;
     }
 
@@ -5645,9 +5672,19 @@ internal static unsafe class SelfTest
         var (bryn, lorne, elias) = (Find(0x69), Find(0x6A), Find(0x6B));
         var ok = bryn == 4 && lorne == 9 && elias == 12 && Find(0x78) == -1 && Find(0x6C) == -1
                  && Find(0x69, 7) == 7 && site[0] == 0xE9;
+        // Lionel's and Riovanes's departures (DismissByName.GuestOnly): an earlier build's two Agrias, the levelled one
+        // in party slot 18 and the guest in 51 (an empty guest slot of hers before it skipped); Rafa in the party alone
+        // (New Game+): nobody. The id matches no sprite set, so the remaster's own loop ends at 0x36.
+        Record(18, OldGuests.Agrias, OldGuests.Agrias);
+        roster[OldGuests.FirstGuestSlot * size] = OldGuests.Agrias;
+        Record(OldGuests.FirstGuestSlot + 1, OldGuests.Agrias, OldGuests.OldAgrias);
+        Record(22, OldGuests.Rafa, OldGuests.Rafa);
+        var (agrias, rafa) = (Find(DismissByName.GuestOnly | OldGuests.Agrias), Find(DismissByName.GuestOnly | OldGuests.Rafa));
+        ok &= agrias == OldGuests.FirstGuestSlot + 1 && rafa == -1;
         System.Runtime.InteropServices.NativeMemory.Free(roster);
         log.Info($"self-test: DismissUnit by name, Bryn 0x69 → slot {bryn}, Lorne → {lorne}, Elias → {elias} "
-                 + $"(not Ramza's slot 0), none for an empty slot's name; a sprite set's find stands; its test jumps "
+                 + $"(not Ramza's slot 0), none for an empty slot's name; a sprite set's find stands; a guest's departure "
+                 + $"takes guest slot {agrias}, not the party's Agrias, and no party Rafa ({rafa}); its test jumps "
                  + $"away ({site[0]:X2}){(ok ? "" : ": WRONG")}");
         return ok ? 0 : 1;
     }
@@ -8567,6 +8604,88 @@ internal static unsafe class SelfTest
         var empty = FormationStart.LeaderUnavailable(slot0);
         Check($"roster slot 0's unit asked for: on hand {!here}, away {!away}, the slot empty {!empty}",
               !here && away && empty);
+        return failures;
+    }
+
+    /// <summary>ReMixed's preset formation groups: the four tests of var 0x1FF moved, and the units a group asks for
+    /// after Beowulf's camp's answers 1 (Reis taken) and 3 (Ramza taken).</summary>
+    public static int PresetGroupsRule(Game game, Log log)
+    {
+        var failures = 0;
+        void Check(string name, bool ok)
+        {
+            if (!ok) failures++;
+            log.Info($"self-test: preset groups, {name}{(ok ? "" : ": WRONG")}");
+        }
+        if (PresetGroups.OpenAt == 0)
+        {
+            Check("aren't installed", false);
+            return failures;
+        }
+        bool Called(nint at, int call = 5) => *(byte*)(at + call) == 0xE8 && *(ushort*)GameImage.Rip(at + call, 1, 5) == 0xB848;
+        Check($"the opening's test (0x{PresetGroups.OpenAt - game.Image.ImageStart:X}) passes the formation and calls ours",
+              Called(PresetGroups.OpenAt, 7) && *(byte*)PresetGroups.OpenAt == 0x49);
+        Check($"Start's test (0x{PresetGroups.StartAt - game.Image.ImageStart:X}) calls ours, its slot-0 test taken out",
+              Called(PresetGroups.StartAt) && *(byte*)(PresetGroups.StartAt + 14) == 0x90
+              && *(byte*)(PresetGroups.StartAt + 19) == 0xB8);
+        Check($"Remove Unit's test (0x{PresetGroups.RemoveAt - game.Image.ImageStart:X}) passes the slot, message 0x74",
+              Called(PresetGroups.RemoveAt) && *(byte*)PresetGroups.RemoveAt == 0x44
+              && *(byte*)(PresetGroups.RemoveAt + 14) == 0x90 && *(byte*)(PresetGroups.RemoveAt + 29) == 0xBA
+              && *(int*)(PresetGroups.RemoveAt + 30) == 0x74);
+        Check($"the placing's test (0x{PresetGroups.SwapAt - game.Image.ImageStart:X}) passes the slot, message 0x74",
+              Called(PresetGroups.SwapAt) && *(byte*)PresetGroups.SwapAt == 0x89
+              && *(byte*)(PresetGroups.SwapAt + 14) == 0xBA && *(int*)(PresetGroups.SwapAt + 15) == 0x74);
+        Check($"the party list keeps Reis whatever flag 0x2F7 says (0x{PresetGroups.ReisAt - game.Image.ImageStart:X})",
+              PresetGroups.ReisAt != 0 && *(byte*)PresetGroups.ReisAt == 0x90 && *(byte*)(PresetGroups.ReisAt + 5) == 0x90
+              && *(byte*)(PresetGroups.ReisAt - 17) == 0x80);
+        // The functions it calls start as the game's do: 0x1F36A0 and 0x1F3394 with mov [rsp+8 / +0x10], rbx, 0x1F3128
+        // with mov rax, rsp, 0x303408 with mov rax, rsp too; 0x2607E4 may be TreasureArrows' replacement.
+        var calls = PresetGroups.Calls;
+        string Head(nint at) => Convert.ToHexString(new ReadOnlySpan<byte>((void*)at, 5));
+        Check($"its calls: 0x{calls[0] - game.Image.ImageStart:X} {Head(calls[0])}, 0x{calls[1] - game.Image.ImageStart:X} "
+              + $"{Head(calls[1])}, 0x{calls[2] - game.Image.ImageStart:X} {Head(calls[2])}, 0x{calls[3] - game.Image.ImageStart:X}, "
+              + $"0x{calls[4] - game.Image.ImageStart:X}",
+              Head(calls[0]) == "48895C2408" && Head(calls[1]).StartsWith("488BC4") && Head(calls[2]) == "48895C2410"
+              && Head(calls[3]) == "48895C2410" && calls[4] != 0);
+        // ReMixed's table's first groups: 0 Ramza, 1 Ramza Beowulf Reis, 2 Bryn Lorne; the rest none.
+        var groups = new byte[PresetGroups.Groups * PresetGroups.GroupUnits];
+        Array.Fill(groups, (byte)0xFF);
+        groups[0] = 0;
+        groups[5] = 0; groups[6] = 0x1F; groups[7] = 0x0F;
+        groups[10] = 0x69; groups[11] = 0x6A;
+        var size = PresetGroups.RosterSlots * PresetGroups.RosterSize;
+        var roster = stackalloc byte[size];
+        new Span<byte>(roster, size).Clear();
+        for (var s = 0; s < PresetGroups.RosterSlots; s++)
+            roster[s * PresetGroups.RosterSize + PresetGroups.RosterId] = 0xFF;
+        void Unit(int slot, byte sprites, ushort name)
+        {
+            var u = roster + slot * PresetGroups.RosterSize;
+            u[PresetGroups.RosterId] = (byte)slot;
+            u[PresetGroups.RosterSprites] = sprites;
+            *(ushort*)(u + PresetGroups.RosterName) = name;
+        }
+        Unit(0, 3, 1);       // Ramza
+        Unit(2, 0x80, 0x0F); // Reis, found by her name id
+        Unit(5, 0x1F, 0x1F); // Beowulf
+        string Slots(int group, int formationGroup = 0)
+        {
+            var into = new List<(int Slot, int Group)>();
+            PresetGroups.Resolve(groups, group, formationGroup, roster, into);
+            return string.Join(" ", into.Select(w => w.Slot));
+        }
+        var all = Slots(1);
+        roster[2 * PresetGroups.RosterSize + PresetGroups.RosterErrand] = 1;  // answer 1: Reis taken
+        var answer1 = Slots(1);
+        roster[2 * PresetGroups.RosterSize + PresetGroups.RosterErrand] = 0;
+        roster[PresetGroups.RosterErrand] = 2;                                // answer 3: Ramza taken
+        var answer3 = Slots(1);
+        roster[PresetGroups.RosterErrand] = 0;
+        var bryn = Slots(2);
+        var none = Slots(9);
+        Check($"group 1 asks for slots {all}; Reis away {answer1}; Ramza away {answer3}; Bryn and Lorne absent [{bryn}]; "
+              + $"group 9 [{none}]", all == "0 5 2" && answer1 == "0 5" && answer3 == "5 2" && bryn == "" && none == "");
+        Check("a formation of the remaster's names no group", PresetGroups.GroupOf(1) == 0);
         return failures;
     }
 

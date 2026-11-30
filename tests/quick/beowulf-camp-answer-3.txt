@@ -37,23 +37,29 @@ wait seconds 20
 shot after
 show roster
 # The world map's Units screen between the battles: leaving it starts the gate's battle (var 0x55, 0x1D6). Ramza is
-# away, so the formation doesn't ask for him (flag 0x1FF cleared at its setup, Patches/FormationStart.cs): before, it
-# put another unit in his place by itself (Reis, the list's last, so the tester missed her in it) and never commenced
-# (the laptop, 2026-11-29). On the PS1 the screen opens on Beowulf and Reis placed; here they're placed by keys (the
-# formation helper places the list's first unit each time): F a tile, F the list's first (Beowulf); the next tile's
-# list opens by itself, where Left goes round to its last (Reis), F places her; Escape back to the tiles, Space.
+# away; the gate's formation (ReMixed's 0x1FF, its preset group 1: Ramza, Beowulf and Reis) opens with Beowulf and Reis
+# placed by itself and required, as on the PS1 (Patches/PresetGroups.cs). Before, the player placed them, or didn't.
 key ESCAPE
-wait log "formation: screen open" timeout=120
-wait log "formation: roster slot 0's unit is away \(errand 0x02\)" timeout=5
+wait log "formation: preset groups 1, required: roster slot 5, roster slot 6" timeout=120
+wait log "formation: required roster slot 5 placed in group 1 at" timeout=150
+wait log "formation: required roster slot 6 placed in group 1 at" timeout=10
+wait log "formation: screen open" timeout=60
 wait seconds 5
 shot formation
-key F wait=5
-key F wait=5
-key LEFT wait=2
-shot formation-pick
-key F wait=5
-key ESCAPE wait=3
-shot formation-placed
+# Remove Unit on Beowulf (the first required unit, placed on the group's first place, 4,2 level 0: the cursor's tile is
+# poked there): refused, "This unit is required for this battle." (ReMixed's "Justin is required for this battle.").
+send poke +0xC6AFB8 04
+send poke +0xC6ADAC 02
+send poke +0xC6AFBC 00
+wait seconds 2
+# The first Backspace can still be the screen's Previous Unit (its bar hadn't taken the cursor's new tile; either way
+# the cursor ends on a required unit); the second is Remove Unit there.
+key BACK wait=2
+key BACK wait=1
+wait log "formation: roster slot [56] is required, not taken off" timeout=10
+wait seconds 1
+shot required
+wait seconds 5
 key SPACE wait=1
 wait log "formation: Commence battle\? asked" timeout=15
 wait seconds 4

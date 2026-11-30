@@ -547,6 +547,23 @@ Everything else ReMixed's gameplay changes is ported or settled (Done), or waits
 or the story port (below). The formulas ReMixed rewrote in place were ported on 2026-11-12 (Done; to see in a
 battle, Testing).
 
+- [x] Agrias stuck as a guest for good after side chapter 1-A, and the levelled one gone (a player, 2026-11-29: "at
+  Lionel, instead of losing guest Agrias, I lost unit Agrias. And now after running the mission where you unlock her,
+  she is now stuck as a guest character"). A save from before 0.9.44 had two Agrias in chapter 2 (the item on the
+  doubled three, below). Lionel's scene sends the guest away by her look, and the remaster takes the first unit
+  with that look from the top of the roster. In the remaster only the guest has it, but the port gave the guest the
+  party Agrias's look (ReMixed's Ashley has the guest's), so Lionel took the levelled party Agrias and left the
+  guest. Agrias's rejoin at Bariaus Valley is refused while anyone in the roster has her look, so the guest was never
+  replaced. Riovanes Castle Gate sends Rafa away the same way. Now both scenes send away a guest only, never a party
+  member, and nobody when there's no guest. That also keeps a New Game+ party's own Agrias and Rafa, who keep the
+  guests out of their joins and were lost there. A save past either point with the guest still there is put right
+  as it loads: she joins the party, with her levels and gear, as her rejoin would have had her, or goes if the
+  party has her already. The Agrias Lionel took can't be brought back (her gear went to the inventory then).
+  Self-tested offline (the dismissal's search and the save repair), and seen in the game (the laptop, 2026-11-29):
+  a stuck guest Agrias at level 12 joined the party as Agrias on loading (`tests/quick/guest-agrias-left-past-lionel.txt`);
+  Lionel's scene with two Agrias sent the guest away and kept the level-20 party one
+  (`tests/quick/lionel-dismisses-the-guest.txt`), and with only a party Agrias sent nobody away
+  (`tests/quick/lionel-keeps-a-party-agrias.txt`). Riovanes's Rafa goes the same way, not run in the game. *small*
 - [x] Boxes in Beowulf and Reis's camp by Lionel ran into the window's top edge, four rows high (a tester,
   2026-11-28). The port's doing: ReMixed on the PS1 shows a list of answers with a sentence before it in two boxes,
   the sentence and then the answers (Beowulf's "Time certainly flies, doesn't it?" and his three answers), but the
@@ -562,13 +579,34 @@ battle, Testing).
   formation still asked for Ramza though he was away: it put another unit in his place by itself (Reis, so she
   wasn't in the list) and refused to start until Ramza was placed, which he can't be. Now no battle's formation
   asks for the party leader while he's away or his place is empty, wherever that happens (here, at Bremondt's
-  castle after it, and any battle fought in between). Still different from the PS1: the formation doesn't place
-  Beowulf and Reis by itself, so a player who leaves Reis out gets her lines at the gate with no face. Seen on the
+  castle after it, and any battle fought in between). Since then the formation also places Beowulf and Reis by itself
+  and keeps them, as ReMixed's does (the preset groups, below). Seen on the
   laptop (`tests/quick/beowulf-camp-answer-3.txt`): the formation with Ramza away, Beowulf and Reis placed, the
   gate's scene and the battle's first turn. *small*
-- [ ] ReMixed's formations place a battle's story characters by themselves and won't let them be taken off
-  (Beowulf and Reis at Lionel's gate and Bremondt's castle, and every battle whose formation has such a group):
-  the port leaves them to the player. *medium*, needs its own look at which battles have such groups.
+- [x] ReMixed's formations place a battle's story characters by themselves and won't let them be taken off
+  (dashboard bugs 62 and 63a: Beowulf left out at Lionel's gate after the camp's answer 1, "force him as a guest").
+  ReMixed's formations name a group of up to five characters, and while the battle asks for its leader the screen
+  opens with the group's characters on hand already placed, and won't take them off ("Justin is required for this
+  battle.") or start without them. Seven groups: Ramza, Beowulf and Reis at Lionel's gate and Bremondt's castle,
+  and in side chapter 1-A Agrias, Bryn and Lorne, Elias and Valmafra, and two more. Now the port's formation does the
+  same for every battle whose formation names a group, each group's characters in its own squad's places; a
+  character taken on an errand isn't asked for (answer 1: Ramza and Beowulf placed, answer 3: Beowulf and Reis).
+  Taking one off says "This unit is required for this battle." (Ramza's own message reworded for any unit). Reis was
+  also missing from every unit list after the camp (the tester's "Reis is missing"): ReMixed's camp sets a flag the
+  remaster reads as "hide Reis"; the PS1 doesn't hide her, and now neither does the port. The list's lock mark still
+  shows on Ramza only. *medium*
+- [ ] Bremondt's Dark Dragon drew as slices of Bremondt's own sprite at his castle, his human face on its card (a
+  tester, bug 63 b, 2026-11-29: the change, the dragon on the field, and its fall on the stairs). Not seen on 0.9.55:
+  on the laptop (`tests/quick/bremondt-dark-dragon.txt`, the tester's way after answer 1) he changes into ReMixed's
+  grey dragon, whole, at x5 and at the game's own speed, which takes its turn (moves, Ice Breath, the dragon's face on
+  its card) and falls whole, as on the PS1 (the castle's warm light tints it pink where the PS1's is grey). Which
+  build the tester saw it on, and what else was different, is still to find out. *small*
+- [x] In the scene after Bremondt's castle Reis vanished for a moment, only her shadow left (the same tester). She
+  kneels at the window in a pose from one of ReMixed's redrawn scene pictures, which the scene picks as it runs (by
+  who was taken at the camp); the port loads ReMixed's redraws from slots of their own, but only where the number is
+  written in the scene, so here the remaster's own picture came in, with nothing in that pose. The picked numbers are
+  moved too now (any scene of ReMixed's that picks one so; this is the only one). Seen on the laptop
+  (`tests/quick/reis-after-bremondt.txt`), beside ReMixed on the PS1. *small*
 - [x] Beowulf joins at the Gollund colliery at a much lower level than the party (a tester, 2026-11-28). ReMixed's
   own: its battle data makes him at the tavern at a fixed level 20 (vanilla, and the remaster, scale him with the
   party). ReMixed's Fixed or Minimum Levels option, off by default, would raise him on the PS1; the port applies that
@@ -1011,8 +1049,8 @@ the Lionel scene's event art and Two Shots have sessions of their own):
   None of the remaster's or ReMixed's own joins is kept out by that: read in their battle data, each such character
   joins once, or is sent away first. A save already in chapter 2 with both Agrias, up to Lionel (story progress
   0xF-0x15), is put right as it loads: 1-A's Agrias takes the guest's slot and the other goes. The extra Alicia and
-  Lavian stay, as they're ordinary party members by then: a player can dismiss the ones they don't want. Not
-  handled: a save past Lionel with both Agrias. Seen in the hidden PC game (2026-11-28,
+  Lavian stay, as they're ordinary party members by then: a player can dismiss the ones they don't want. A save
+  past Lionel: the item after the next. Seen in the hidden PC game (2026-11-28,
   `tests/quick/side-chapter-end-roster.txt`: the test save given 1-A's Agrias, Alicia and Lavian, then 0x11A at x5
   into the chapter-2 opening): 1-A's Agrias in guest slot 52, the opening's Alicia, Lavian and guest Agrias kept out
   of its join, Rad alone on the join screen, then the world map with chapter 2's objective; one of each of the three in

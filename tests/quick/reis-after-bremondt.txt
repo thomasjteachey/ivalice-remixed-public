@@ -1,0 +1,18 @@
+# The scene after Bremondt's castle (ReMixed's 0x0A0, the port's 435 = 0x1B3, map 11): Reis stands at the window in a
+# pose from an event graphic that the scene picks at run time (var 1 patched into its LoadEVTCHR: 0x19, or 0x67 or 0x87
+# by who was taken). 0x19 and 0x67 are ReMixed's redraws, which the port loads from its own slots (0x89, 0x8E). Before,
+# only the code's number was moved, the patch put 0x19 back, and the remaster's own 0x19 has nothing in that pose's
+# frames: Reis showed only her shadow, then came back (a tester, 2026-11-29, bug 63 c). Var 0x15 is 0 here (Reis was
+# the one taken, answer 1), so var 1 is 0x19; the shots are checked beside ReMixed's on the PS1 (work/psx/run/shots
+# bmA-*, var 0x15 2 there: 0x67).
+#   python -I tools/laptop.py run --as SESSION --restart tests/quick/reis-after-bremondt.txt
+name Reis at the window after Bremondt's castle
+wait world depth=1 state=0 timeout=20
+copy roster 0 5 sprites=0x1F job=0x1F name_id=31 right_hand=0x13
+copy roster 0 6 sprites=0x0F job=0x0F name_id=15 right_hand=0x13
+setvar 0x15 0
+send trace on
+scenario 0x1B3
+film window 100 every=1 press=RETURN
+show state
+send trace off

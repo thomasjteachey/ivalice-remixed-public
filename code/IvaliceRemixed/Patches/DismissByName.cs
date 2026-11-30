@@ -7,6 +7,15 @@ namespace IvaliceRemixed.Patches;
 /// 0xB4; 0x118 dismisses Elias as 0x6B (his 0x9C); 1-A's end (0x0FC) dismisses 0x78, 0x79 and 0x6C; the Argath campaign
 /// (0x102, 0x106) the units it renames 0x6C. Seen on the PS1 (2026-11-18): 0x0F2 empties Bryn's and Lorne's roster
 /// slots. The remaster's DismissUnit compares the sprite set alone, so in the port they stayed (a tester on 0.9.17).
+/// <para>An id with <see cref="GuestOnly"/> set takes out a guest only: the first of the roster's guest slots (50-53)
+/// whose sprite set is its low byte, or nobody. The build writes it into the remaster's two guest departures, Lionel's
+/// (event 158, Agrias) and Riovanes Castle Gate's (event 281, Rafa) (tools/build_mod.py DISMISS_GUEST_ONLY). The stock
+/// scripts name the guests' second sprite sets (0x34, 0x19), which only the guests have, but the port moved the guests
+/// onto the party's sprite sets (0x1E, 0x29), and the remaster's search from slot 1 then found a party Agrias before the
+/// guest: with an earlier build's two Agrias after side chapter 1-A, Lionel took the levelled one out of the party and
+/// left the guest, and her rejoin at Bariaus Valley (refused while any slot has her sprite set) left that guest in
+/// place for good (a player, 2026-11-29); a New Game+ party, whose Agrias and Rafa keep the guests out of their joins
+/// (<see cref="RosterGuard"/>), lost them.</para>
 /// Installed with ReMixed's events (<see cref="RemixedEvents"/>).
 /// </summary>
 /// <remarks>
@@ -14,7 +23,8 @@ namespace IvaliceRemixed.Patches;
 /// and r9 the same as an index; r11 the roster, rdx a record, r10b 0xFF, r12w the id) a record in use (+1 not 0xFF)
 /// whose sprite set (+0) is the id; then (0x23D56F) none found goes on (je 0x23B60D), or the record's equipment goes
 /// back to the inventory and +1 becomes 0xFF. The 10 bytes of that test become a jump to <see cref="StubCode"/>, which
-/// looks again by the name id (+0x230) when the sprite set found none, from slot 1 as the remaster does, and goes on to
+/// looks again by the name id (+0x230) when the sprite set found none, from slot 1 as the remaster does (a
+/// <see cref="GuestOnly"/> id, which no sprite set matches, in the guest slots by its low byte instead), and goes on to
 /// the game's own dismissal with r8d, r9 and rdx set as its loop leaves them. It touches rax and the flags, which the
 /// code after sets before reading.
 /// </remarks>
@@ -25,6 +35,9 @@ internal static unsafe class DismissByName
         "74 09 0F B6 0A 66 41 3B CC 74 0C 45 03 C6 4D 03 CE 41 83 F8 36 7C C6 41 83 F8 36 0F 84 ?? ?? ?? ?? " +
         "BE 02 00 00 00";
     internal const int TestAt = 0x3A, TestBytes = 10, RosterName = 0x230, Slots = UnitTables.RosterSlots;
+    /// <summary>DismissUnit's id with this bit: a guest of the sprite set in its low byte (no sprite set or story name id
+    /// is that high).</summary>
+    internal const int GuestOnly = 0x8000;
 
     // For the offline check.
     internal static nint SiteAt { get; private set; }
@@ -73,6 +86,25 @@ internal static unsafe class DismissByName
     {
         a.Emit(0x41, 0x83, 0xF8, 0x36);                       // cmp r8d, 0x36: the sprite set found none?
         a.Jump(0x75, "found");                                // jne
+        a.Emit(0x66, 0x41, 0x81, 0xFC);                       // cmp r12w, GuestOnly
+        a.Emit(BitConverter.GetBytes((ushort)GuestOnly));
+        a.Jump(0x72, "byName");                               // jb: an ordinary id
+        a.Emit(0x41, 0xB8);                                   // mov r8d, the first guest slot
+        a.Emit(BitConverter.GetBytes(OldGuests.FirstGuestSlot));
+        a.Label("guests");
+        a.Emit(0x49, 0x63, 0xC0);                             // movsxd rax, r8d
+        a.Emit(0x48, 0x69, 0xD0, 0x58, 0x02, 0, 0);           // imul rdx, rax, 0x258
+        a.Emit(0x49, 0x03, 0xD3);                             // add rdx, r11: the record
+        a.Emit(0x44, 0x38, 0x52, 0x01);                       // cmp [rdx+1], r10b: empty?
+        a.Jump(0x74, "nextGuest");                            // je
+        a.Emit(0x44, 0x38, 0x22);                             // cmp [rdx], r12b: the sprite set
+        a.Jump(0x74, "named");                                // je
+        a.Label("nextGuest");
+        a.Emit(0x41, 0xFF, 0xC0);                             // inc r8d
+        a.Emit(0x41, 0x83, 0xF8, 0x36);                       // cmp r8d, 0x36
+        a.Jump(0x7C, "guests");                               // jl
+        a.Jump(0xEB, "none");                                 // jmp: no such guest, nobody dismissed
+        a.Label("byName");
         a.Emit(0x41, 0xB8, 0x01, 0, 0, 0);                    // mov r8d, 1: slot 1 on, as the remaster's loop
         a.Label("loop");
         a.Emit(0x49, 0x63, 0xC0);                             // movsxd rax, r8d

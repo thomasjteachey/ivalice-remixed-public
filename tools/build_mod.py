@@ -1666,7 +1666,7 @@ OPTIONS_PAGE = [
         # The mod's own, not ReMixed's (asked 2026-11-27, a player's request): kept in the mod's settings.
         ("BrokenEquipment", "Broken Equipment",
          "Equipment broken on your units in battle (Rend, or a katana in Draw Out):\nNot in ReMixed. For every "
-         "save: kept in the mod's settings.",
+         "save: kept in the mod's settings.\nStolen equipment always returns after battle, as in ReMixed.",
          [("Lost", "Is lost"), ("BackAfterBattle", "Returns after battle")]),
     ]),
     ("Permadeath", [
@@ -1836,8 +1836,11 @@ def write_options_page(cfg: dict) -> str:
     like.pop("Key")
     like["TextUIId"] = reveal_text
     listing["reveal"] = {"dialog": dialog}
+    def required_text(db: sqlite3.Connection) -> str:
+        db.execute('update "UI-en" set Text = ? where Key = ?', (REQUIRED_UNIT_WORDS, REQUIRED_UNIT_TEXT))
+        return f"; text {REQUIRED_UNIT_TEXT} reworded for any required unit"
     said = [add_nxd_rows(cfg, "ui.en", "UI-en", {k: {"Unknown0": 0, "Text": v} for k, v in texts.items()},
-                         "0004.en.pac"),
+                         "0004.en.pac", edit=required_text),
             replace_nxd_rows(cfg, "configcategory", "ConfigCategory", {OPTIONS_PAGE_CATEGORY: [category]}),
             add_nxd_rows(cfg, "uidialog", "UIDialog", {dialog: like}), menu]
     (MOD_DIR / OPTIONS_PAGE_FILE).write_text(json.dumps(listing, indent=1), encoding="utf-8")
@@ -2623,22 +2626,55 @@ def route_event_graphics(code: bytes, lengths: bytes) -> tuple[bytes, int]:
     its scenes too.  EVENT_GRAPHIC_ALIASES are slots no stock event loads; only ReMixed's marked scripts are rewritten
     to name them.  The instruction is LoadEVTCHR (0x58): slot, graphic, unknown.  A ReMixed event that loads one of
     those slots itself would get another redraw's art there, so that stops the build.
+
+    A LoadEVTCHR can also take its graphic from a variable: PATCH_NEXT (0xE6: the parameter byte, the variable) just
+    before it writes the variable over its graphic byte as the event runs, so the number in the code is never the one
+    loaded. The scene after Bremondt's castle (0x0A0) loads Reis's poses so, the graphic chosen by who was taken (SET
+    var 1 to 0x19, 0x87 or 0x67), and with only the code's number moved the remaster's own 0x19 loaded in place of
+    ReMixed's redraw: Reis drew nothing but her shadow while she held its frames (a tester, 2026-11-29, bug 63 c). So a
+    variable patched into a LoadEVTCHR's graphic has its SETs (0xAE var, value) of a redrawn graphic renumbered too:
+    those since the variable's last such patch (or the code's start), as such a variable is often a scratch one (var 0
+    and var 1 are, there) that other code sets to numbers that aren't graphics. (0x0A0 sets both variables in one
+    SWITCH before its two LoadEVTCHRs, so the window can't end at the load before.)
     """
     out, at, changed = bytearray(code), 0, 0
     taken = {alias: graphic for graphic, alias in EVENT_GRAPHIC_ALIASES.items()}
+    previous, since = None, {}
     while at < len(out):
         op = out[at]
         size = 1 + lengths[op]
         if at + size > len(out):
             raise ValueError(f"event instruction 0x{op:02X} at 0x{at:X} runs past its code")
-        if op == 0x58 and size >= 4 and out[at + 2] in taken:
+        if op == 0x58 and previous is not None and out[previous] == 0xE6 and out[previous + 1] == 1:
+            var = out[previous + 2]
+            changed += route_graphic_sets(out, since.get(var, 0), previous, var, lengths, taken)
+            since[var] = at + size
+        elif op == 0x58 and size >= 4 and out[at + 2] in taken:
             sys.exit(f"a ReMixed event loads event graphic 0x{out[at + 2]:X} at 0x{at:X}, the slot ReMixed's "
                      f"0x{taken[out[at + 2]]:X} redraw takes (EVENT_GRAPHIC_ALIASES): give that redraw another slot")
         if op == 0x58 and size >= 4 and out[at + 2] in EVENT_GRAPHIC_ALIASES:
             out[at + 2] = EVENT_GRAPHIC_ALIASES[out[at + 2]]
             changed += 1
-        at += size
+        previous, at = at, at + size
     return bytes(out), changed
+
+
+def route_graphic_sets(out: bytearray, start: int, end: int, var: int, lengths: bytes, taken: dict[int, int]) -> int:
+    """route_event_graphics for a LoadEVTCHR whose graphic is var: its SETs of a redrawn graphic in out[start:end]
+    renumbered to the redraw's slot; the number of SETs changed."""
+    at, changed = start, 0
+    while at < end:
+        op = out[at]
+        if op == 0xAE and out[at + 1] == var and out[at + 2] == 0:
+            value = out[at + 3] | out[at + 4] << 8
+            if value in taken:
+                sys.exit(f"a ReMixed event sets var 0x{var:X}, a LoadEVTCHR's graphic, to 0x{value:X} at 0x{at:X}, "
+                         f"the slot ReMixed's 0x{taken[value]:X} redraw takes (EVENT_GRAPHIC_ALIASES)")
+            if value in EVENT_GRAPHIC_ALIASES:
+                out[at + 3:at + 5] = EVENT_GRAPHIC_ALIASES[value].to_bytes(2, "little")
+                changed += 1
+        at += 1 + lengths[op]
+    return changed
 
 
 def remixed_presets(disc) -> bytes:
@@ -4329,6 +4365,15 @@ GENERIC_SPRITE_SETS = (0x80, 0x81)  # a generic's graphic comes from its job (0x
 #   guest Rafa loaded from the formation as 0x19.
 # - Its PS1 portrait table, which RemixedFaces separates (SeparatePortraits).
 REMASTER_SPRITE_SET_OPS = {0x47: "AddGhostUnit", 0x7A: "DismissUnit"}
+# A DismissUnit of a guest's old sprite set (REMASTER_OLD_GUESTS: 0x34 at Lionel, event 158; 0x19 at Riovanes Castle
+# Gate, event 281) names a sprite set only the remaster's guest had, so it took out the guest and never a party member.
+# Moved onto the party's sprite set (0x1E, 0x29) it took the first unit of it from roster slot 1, a party member before
+# the guest in slots 50-53: an earlier build's save with two Agrias after side chapter 1-A lost the levelled one at
+# Lionel and kept the guest for good, her rejoin at Bariaus Valley refused while any slot has her sprite set (a player,
+# 2026-11-29); a New Game+ party, whose own Agrias and Rafa keep the guests out of their joins (Patches/RosterGuard.cs),
+# lost them there. Its id's high byte gets this mark (the id is a halfword; the remaster's is 0), which no sprite set
+# matches, and the code mod's DismissUnit (Patches/DismissByName.cs GuestOnly) looks for it in the guest slots alone.
+DISMISS_GUEST_ONLY = 0x80
 # 0.9.32 to 0.9.38 shipped Riovanes Castle Gate's closing (event 281) with a "guard" around its six battle-end screens
 # (DisplayConditions 2-7), written in the upgrade's instructions (If, SETVar, LoadAddress, Else, SaveAddress, EndIf).
 # Event 281 is the remaster's own script, which the remaster's interpreter runs, and to it an opcode below 0x10 ends
@@ -4399,6 +4444,13 @@ def remixed_levels_job(index: int, flags: int) -> int:
 
 ADDED_ENTRIES_FILE = "event_btlevt_bin_entrydata_add_ent.bin"  # entries from 0x200; shipped by earlier builds
 REMIXED_SCENARIOS_FILE = "remixed-scenarios.bin"
+# ReMixed's preset formation groups (BATTLE 0x8016068C, read by 0x801606DC as the formation screen opens): 16 groups of
+# five unit ids (0 Ramza, 0xFF none), named by a formation's +9 while var 0x1FF is set; placed by the screen itself and
+# required ("Justin is required for this battle."). Patches/PresetGroups.cs reads the file.
+PRESET_GROUPS, PRESET_GROUPS_BYTES, PRESET_GROUPS_FILE = 0x8016068C, 80, "remixed-preset-groups.bin"
+# The remaster's message for taking off a required unit (popup 0x74, UI text 3117, "Ramza cannot be removed from this
+# battle."): PresetGroups gives it to every required unit, so it's worded for any, as ReMixed's is.
+REQUIRED_UNIT_TEXT, REQUIRED_UNIT_WORDS = 3117, "This unit is required for this battle."
 # ReMixed's missions (its WORLD.BIN, 24 halfwords): entry i's battle (0xFFFF none). Not world-map locations: ReMixed
 # lists entry i once flag 0x1A4 + i is set (its story events set them), titled by world message 0x5A8 + i, and Start
 # in its text accepts it (docs/analysis/story-flow-plan.md, "ReMixed's missions", has the list and what unlocks each).
@@ -7762,6 +7814,13 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
                 f"{nemesis_sets[1]} more (NEMESIS_SCENE)" + (f", no room in {', '.join(f'0x{e:X}' for e in nemesis_sets[2])}'s"
                                                              if nemesis_sets[2] else ""))
     (MOD_DIR / REMIXED_SCENARIOS_FILE).write_bytes(data)
+    # ReMixed's preset formation groups (PRESET_GROUPS), for the code mod's Patches/PresetGroups.cs.
+    groups = battle_new[PRESET_GROUPS - BATTLE_BASE:PRESET_GROUPS - BATTLE_BASE + PRESET_GROUPS_BYTES]
+    if groups[5:10] != bytes([0x00, 0x1F, 0x0F, 0xFF, 0xFF]):
+        sys.exit("ReMixed's preset groups aren't where the build expects them (group 1: Ramza, Beowulf, Reis)")
+    (MOD_DIR / PRESET_GROUPS_FILE).write_bytes(groups)
+    done.append(f"{sum(1 for g in range(16) if any(b != 0xFF for b in groups[5 * g:5 * g + 5]))} preset formation "
+                f"group(s) (PRESET_GROUPS_FILE)")
     # The remaster's own scenarios whose battle entry took ReMixed's units' builds (merge_entd) take their presets too,
     # but not at a number the mod's scenarios now hold (REUSED_SCENARIO_NUMBERS): Marach on the Rooftop of Riovanes is
     # ReMixed's corpse (preset 1, as its Malak there; job row 0x12 is Luso's, LUSO_SLOT), Gafgarion at Golgorand and
@@ -8605,6 +8664,20 @@ def strip_world_unit_screen_guard(code: bytearray, name: str) -> bool:
     return True
 
 
+def moved_sprite_set_bytes(uses: list[tuple[int, int]]) -> set[int]:
+    """The bytes write_remaster_sprite_sets changes for these uses: each sprite set, and a DismissUnit's high byte."""
+    return {at + 1 for at, _ in uses} | {at + 2 for at, op in uses if op == 0x7A}
+
+
+def own_sprite_set_moves(table: bytes, code: bytes, stock: bytes, name: str) -> bool:
+    """Whether a shipped remaster script is the stock one but for bytes write_remaster_sprite_sets changes (an earlier
+    build's output of it, which a change to what it writes must not keep)."""
+    if len(code) != len(stock) or code == stock:
+        return False
+    own = moved_sprite_set_bytes(remaster_sprite_set_uses(table, stock, name))
+    return all(a == b or k in own for k, (a, b) in enumerate(zip(code, stock)))
+
+
 def write_remaster_sprite_sets(cfg: dict) -> str:
     """Every remaster event script, as the mod ships it (unmarked: ReMixed's own carry REMIXED_EVENT_MARK and its
     numbers) or stock, with each sprite set REMASTER_SPRITE_SET_OPS names moved as its units are
@@ -8620,6 +8693,9 @@ def write_remaster_sprite_sets(cfg: dict) -> str:
             continue
         if strip_world_unit_screen_guard(code, stock.name):
             stripped.append(stock.stem)
+        original = stock.read_bytes()
+        if shipped.exists() and own_sprite_set_moves(table, bytes(code), original, stock.name):
+            code = bytearray(original)  # this step's own output from an earlier build: made again from the stock
         uses = remaster_sprite_set_uses(table, bytes(code), stock.name)
         for at, op in uses:
             old = code[at + 1]
@@ -8628,11 +8704,14 @@ def write_remaster_sprite_sets(cfg: dict) -> str:
                 sys.exit(f"{stock.name}: {REMASTER_SPRITE_SET_OPS[op]} names 0x{old:02X}, whose units became generics "
                          f"(0x{new:02X}), which have no sheet of their own to name")
             code[at + 1] = new
-            done.append(f"{stock.stem} {REMASTER_SPRITE_SET_OPS[op]} 0x{old:02X} to 0x{new:02X}")
+            guest = op == 0x7A and old in REMASTER_OLD_GUESTS
+            if guest:
+                code[at + 2] = DISMISS_GUEST_ONLY
+            done.append(f"{stock.stem} {REMASTER_SPRITE_SET_OPS[op]} 0x{old:02X} to "
+                        + (f"the guest 0x{new:02X}" if guest else f"0x{new:02X}"))
         if uses or stock.stem in stripped:
             # Proof: what's shipped is the stock script but for the sprite sets moved (same length, those bytes only).
-            original = stock.read_bytes()
-            moved = {at + 1 for at, _ in uses}
+            moved = moved_sprite_set_bytes(uses)
             if len(code) != len(original) or any(a != b and k not in moved for k, (a, b) in enumerate(zip(code, original))):
                 sys.exit(f"{stock.name} as shipped differs from the stock script in more than its moved sprite sets")
             out.mkdir(parents=True, exist_ok=True)
@@ -10318,7 +10397,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.55"
+RELEASE_VERSION = "0.9.56"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:

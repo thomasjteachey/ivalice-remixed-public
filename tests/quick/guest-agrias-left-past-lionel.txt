@@ -1,0 +1,19 @@
+# A save an earlier build left with chapter 2's guest Agrias past Lionel (a player, 2026-11-29: "at Lionel, instead of
+# losing guest Agrias, I lost unit Agrias. And now after running the mission where you unlock her, she is now stuck as
+# a guest character"). Before 0.9.44 a save after side chapter 1-A had two Agrias; Lionel's dismissal (event 158) took
+# the levelled party one, and her rejoin at Bariaus Valley was refused while the guest had her sprite set, so the
+# guest (the remaster's, name id 0x34) stayed in a guest slot for good. The world map's repair
+# (OldGuests.RepairLeftoverGuests, once a second) moves her into the party's first free slot under Agrias's own name id
+# (0x1E), her level with her. The test save is made into that state: the story past Bariaus Valley (var 0x6E 0x19),
+# guest slot 50 the guest Agrias at level 12, no Agrias in the party. Run with
+#   python -I tools/quick_test.py --restart --stop tests/quick/guest-agrias-left-past-lionel.txt
+name A guest Agrias left past Lionel joins the party
+wait world depth=1 state=0 timeout=30
+setvar 0x6E 0x19
+copy roster 0 50 sprites=0x1E job=0x1E name_id=0x34 level=12
+show roster
+wait log "moved into party slot" timeout=30
+show roster
+expect roster name_id=0x34 count=0
+expect roster name_id=0x1E count=1
+expect roster name_id=0x1E slot=50 count=0

@@ -8,9 +8,15 @@
 # key while it types only shows the rest), and waits for the scene's world-map word (0xE05), with no press after it. Ramza's errand
 # byte (roster +0x11E) is 0 unless he's the one taken (2). The offsets move with event469's code: dump it after a build
 # that changes it. The shots: the 4-line answer box once its text is out, and what follows the scene.
+# With the tester's party (as in beowulf-camp-answer-3.txt: chapter-4 Ramza, Beowulf and Reis in slots 5 and 6) it
+# goes on to the gate's formation: ReMixed's preset group 1 (Ramza, Beowulf, Reis) less Reis, who is taken, opens
+# placed and required (Patches/PresetGroups.cs; on the PS1, work/psx/run/shots/a1-form.png), then commences.
 #   python -I tools/quick_test.py --restart-each tests/quick/beowulf-camp-answer-1.txt
 name Beowulf's camp, answer 1
 wait world depth=1 state=0 timeout=20
+copy roster 0 5 sprites=0x1F job=0x1F name_id=31 right_hand=0x13
+copy roster 0 6 sprites=0x0F job=0x0F name_id=15 right_hand=0x13
+send poke +0x11A7D10 03
 send trace on
 scenario 0x1D5
 wait log "step 0x21A op 0x10" press=RETURN every=1.5 timeout=180
@@ -24,3 +30,20 @@ send trace off
 expect peek +0x11A7E2E 00
 wait seconds 20
 shot after
+show roster
+key ESCAPE
+wait log "formation: preset groups 1, required: roster slot 0, roster slot 5" timeout=120
+wait log "formation: required roster slot 0 placed in group 1 at" timeout=150
+wait log "formation: required roster slot 5 placed in group 1 at" timeout=10
+wait log "formation: screen open" timeout=60
+wait seconds 5
+shot formation
+key SPACE wait=1
+wait log "formation: Commence battle\? asked" timeout=15
+wait seconds 4
+key F wait=2
+wait log "scenario 0x1D6's first walk" timeout=60
+advance opening every=2 timeout=400 shots=1
+wait unit present=1 turn=1 timeout=240
+show units
+shot battle

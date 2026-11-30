@@ -44,6 +44,39 @@ class StockEventRepairsTests(unittest.TestCase):
         self.assertEqual(before + after + bytes([0xDB]), bytes(code))
 
 
+class GuestDepartureTests(unittest.TestCase):
+    """Lionel's and Riovanes's DismissUnit of a guest moved onto the party's sprite set takes the guest alone
+    (DISMISS_GUEST_ONLY), and an earlier build's output of the step is made again from the stock script."""
+
+    def table(self) -> bytes:
+        table = bytearray(256)
+        for op in (0xC3, 0x78, 0xE5, 0x7A):
+            table[op] = 2
+        return bytes(table)
+
+    def stock(self) -> bytes:
+        return bytes([0xC3, 0x19, 0, 0x78, 2, 60, 0x7A, 0x19, 0, 0xDB])  # event 281: the lookup, a screen, DismissUnit
+
+    def test_a_guests_dismissal_is_found_and_its_moved_bytes_are_the_id(self) -> None:
+        uses = build_mod.remaster_sprite_set_uses(self.table(), self.stock(), "event281.e")
+        self.assertEqual([(6, 0x7A)], uses)
+        self.assertEqual({7, 8}, build_mod.moved_sprite_set_bytes(uses))
+        self.assertIn(0x19, build_mod.REMASTER_OLD_GUESTS)
+
+    def test_an_earlier_builds_output_is_made_again(self) -> None:
+        stock = self.stock()
+        unmarked = bytearray(stock)
+        unmarked[7] = 0x29  # 0.9.55's: moved, not marked
+        marked = bytearray(unmarked)
+        marked[8] = build_mod.DISMISS_GUEST_ONLY
+        other = bytearray(unmarked)
+        other[5] = 61
+        for code, own in ((unmarked, True), (marked, True), (other, False), (bytearray(stock), False)):
+            self.assertEqual(own, build_mod.own_sprite_set_moves(self.table(), bytes(code), stock, "event281.e"))
+        # A marked DismissUnit no longer counts as naming a moved sprite set (the build's last proof).
+        self.assertEqual([], build_mod.remaster_sprite_set_uses(self.table(), bytes(marked), "event281.e"))
+
+
 class SceneEndTests(unittest.TestCase):
     """Beowulf's camp by Lionel (0x09C): the passes that took its walk freezes and its black screen out."""
     LENGTHS = bytes(256)
@@ -214,6 +247,37 @@ class ScenePortraitTests(unittest.TestCase):
             build_mod.SCENE_PORTRAIT_FIXES.update(saved)
         self.assertEqual(bytes.fromhex("50 00 e6 42 71"), out[:5])
         self.assertEqual(7, out[5 + 7])
+
+
+class EventGraphicRoutingTests(unittest.TestCase):
+    """route_event_graphics: ReMixed's redrawn event graphics loaded from their private slots."""
+
+    @staticmethod
+    def lengths() -> bytes:
+        lengths = bytearray(256)
+        lengths[0x58], lengths[0xE6], lengths[0xAE], lengths[0xB0] = 3, 2, 4, 4
+        return bytes(lengths)
+
+    def test_a_graphic_patched_in_from_a_variable_is_routed(self) -> None:
+        # 0x0A0's way (Reis's poses after Bremondt's castle): one SWITCH sets var 0 and var 1, then PATCH_NEXT byte 1
+        # from var 0 and LoadEVTCHR(0, ...), then the same from var 1 and LoadEVTCHR(1, 0x19). Var 1's SET is routed
+        # though another load comes between; var 0 is no redraw; an ADD isn't followed; and a SET of var 1 before its
+        # earlier patch belongs to that load, not this one (it isn't a redraw there either: 0x87).
+        redraw = 0x19
+        alias = build_mod.EVENT_GRAPHIC_ALIASES[redraw]
+        first = bytes([0xAE, 1, 0, 0x87, 0, 0xE6, 1, 1, 0x58, 1, 0x87, 0])
+        code = first + bytes([0xAE, 0, 0, 0x88, 0, 0xAE, 1, 0, redraw, 0, 0xB0, 1, 0, 0, 0, 0xE6, 1, 0, 0x58, 0, 0x88, 0,
+                              0xE6, 1, 1, 0x58, 1, redraw, 0, 0xDB])
+        out, made = build_mod.route_event_graphics(code, self.lengths())
+        self.assertEqual(2, made)  # the SET of var 1 and the LoadEVTCHR's own byte, nothing else
+        self.assertEqual(first + bytes([0xAE, 0, 0, 0x88, 0, 0xAE, 1, 0, alias, 0, 0xB0, 1, 0, 0, 0, 0xE6, 1, 0, 0x58, 0,
+                                        0x88, 0, 0xE6, 1, 1, 0x58, 1, alias, 0, 0xDB]), out)
+
+    def test_a_variable_set_to_a_redraws_slot_stops_the_build(self) -> None:
+        alias = build_mod.EVENT_GRAPHIC_ALIASES[0x19]
+        code = bytes([0xAE, 1, 0, alias, 0, 0xE6, 1, 1, 0x58, 1, 0, 0, 0xDB])
+        with self.assertRaises(SystemExit):
+            build_mod.route_event_graphics(code, self.lengths())
 
 
 if __name__ == "__main__":

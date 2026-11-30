@@ -372,6 +372,8 @@ internal static unsafe class RemixedScenarios
         "F6 05 ?? ?? ?? ?? 04 41 F7 D0 44 89 05 ?? ?? ?? ?? 74 0A 33 D2 89 15 ?? ?? ?? ?? EB 0C F7 D2 44 89 05 ?? ?? ?? ?? 41 23 D0 89 15";
 
     internal static byte* Scenarios, Formations;
+    /// <summary>The formations ReMixed's file put in the table: theirs carry a preset group at +9 (<see cref="PresetGroups"/>).</summary>
+    internal static readonly HashSet<int> AddedFormations = [];
     /// <summary>For the offline check: the hooked setup, the world's flags and pressed buttons.</summary>
     internal static nint SetupAt, ButtonsAt, LoadEventAt;
     internal static nint WorldFlags => (nint)_flags;
@@ -1956,6 +1958,7 @@ internal static unsafe class RemixedScenarios
             if (id >= FormationCount)
                 throw new InvalidDataException($"formation 0x{id:X} is past the table");
             data.AsSpan(at, FormationSize).CopyTo(new Span<byte>(Formations + id * FormationSize, FormationSize));
+            AddedFormations.Add(id);
         }
         if (at < data.Length)
         {

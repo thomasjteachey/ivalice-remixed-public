@@ -1,0 +1,37 @@
+# Stolen equipment comes back after the battle (ReMixed's rule "taken-equipment", always on; asked 2026-11-29 whether
+# stolen gear could return like broken gear can). Until now only checked offline. Run with
+#   python -I tools/quick_test.py --restart --location 24 --stop tests/quick/stolen-equipment-back.txt
+# A random battle on Mandalia Plains, two units placed, each given Steal (0x0E) as its secondary with Steal Helmet
+# (0x06E: bit 0x20 of +0xBD, the Thief's learned bits, its third ability) and a Grand Helmet (0x9C) on its head
+# (+0x1A), none in the inventory; the first (unit 16, Ramza, whose turn opens the battle) Speed 99 (+0x40, so the roll,
+# Speed + X, can't miss). ReMixed's steals only reach another team (a first try at a teammate logged "misses a target
+# on the wrong team", 2026-11-29), so for the steal the thief is moved to the enemies' team, as an enemy Thief would be
+# (bit 0x10 set in +5 and in +0x1EE, the copy the team check reads; it keeps the player's command, +5 & 8), and back
+# after (`and=` clears the bit). With the target moved instead, the thief was the player's and its own take went into
+# the inventory as well: two helmets (2026-11-29). Unit 16 steals unit 17's helmet; the steal is noted, nothing is in
+# the inventory yet, the enemies are downed, and after the battle the inventory holds one Grand Helmet.
+name Stolen equipment comes back after the battle
+send testmode record
+wait world depth=1 state=0 timeout=20
+key RETURN
+wait log "reveal treasures: map" press=RETURN every=3 timeout=180
+formation units=2
+poke unit player=1 present=1 offset=0x13 hex=0E
+poke unit player=1 present=1 offset=0xBD or=20
+poke unit player=1 present=1 offset=0x1A hex=9C00
+poke unit index=16 offset=0x40 hex=63
+show units
+poke unit index=16 offset=0x05 or=10
+poke unit index=16 offset=0x1EE or=10
+wait unit index=16 team=0x1B timeout=5
+send poke +0x11A7C9C 00
+send act 0E 06E 17
+wait log "harness: unit 16 uses 0x06E" timeout=240
+wait log "taken equipment: item 0x09C stolen from unit 17 comes back after the battle" timeout=60
+shot stolen
+expect peek +0x11A7C9C 00
+poke unit index=16 offset=0x05 and=EF
+poke unit index=16 offset=0x1EE and=EF
+defeat
+wait log "taken equipment: 1 of item 0x09C back in the inventory" press=RETURN every=3 timeout=240
+expect peek +0x11A7C9C 01

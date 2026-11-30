@@ -1,0 +1,24 @@
+# Lionel's dismissal of the guest Agrias (event 158, scenario 0x9E: DismissUnit with the guest-only mark,
+# tools/build_mod.py DISMISS_GUEST_ONLY, Patches/DismissByName.cs) on a save with two Agrias, as builds before 0.9.44
+# left one after side chapter 1-A: the levelled party Agrias (name id 0x1E, level 20) in party slot 18 and the
+# chapter-2 opening's guest (name id 0x34, level 10) in guest slot 50. The remaster's search from slot 1 took the party
+# one (a player, 2026-11-29); now the guest goes and the party Agrias stays. The story is left at the test save's
+# progress (4), under the window where the world map's repair of two Agrias would merge them first (0xF-0x15). A
+# requested scenario loads event 2 unless told its event (event=0x9E).
+# The scene runs about 8 minutes at x5: its talk with the Cardinal, then a "Guest Departure" card (drawn from the
+# scene's battle unit, which a requested scenario doesn't give it: "?" on the card, before and apart from the
+# dismissal), DismissUnit, and the story's next event, 4 by the harness's numbering (the requested scenario goes
+# on from there, not to the world map), where the roster is checked. A frame before each Enter.
+# Run with
+#   python -I tools/quick_test.py --restart --stop tests/quick/lionel-dismisses-the-guest.txt
+name Lionel sends away the guest Agrias, not the party's
+wait world depth=1 state=0 timeout=30
+copy roster 0 18 sprites=0x1E job=0x1E name_id=0x1E level=20
+copy roster 0 50 sprites=0x1E job=0x1E name_id=0x34 level=10
+show roster
+scenario 0x9E event=0x9E
+wait log "loads event 158 in place of event" timeout=60
+advance event 4 every=1.5 shots=1 timeout=700
+show roster
+expect roster name_id=0x34 count=0
+expect roster name_id=0x1E slot=18 count=1

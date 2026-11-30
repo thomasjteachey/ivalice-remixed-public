@@ -291,7 +291,7 @@ formation screen waits for its own line first (`wait log "formation: screen open
 gives Reveal Treasures only a second.
 A battle unit also matches on its live fields (turn, moved, acted, ability, charge, statuses, hp, right_hand, and
 player and present, 1 or 0), so `wait unit player=1 present=1 turn=1` waits for a party unit's turn, and `poke unit
-player=1 present=1 offset=0x13 hex=08` sets a field on each (`or=` ORs bits in): a quick way to give units a skillset,
+player=1 present=1 offset=0x13 hex=08` sets a field on each (`or=` ORs bits in, `and=` keeps only the given bits): a quick way to give units a skillset,
 a learned ability or a weapon for a test, in any battle. The PC's settings have the test mode's RecordAndAutoBattle, where the AI plays the party; `send testmode
 record` keeps the party the player's for the rest of the run (before the battle), for a case that drives the battle
 menus, and `send testmode auto` hands it back. `send option NAME VALUE` (for example `send option BrokenEquipment

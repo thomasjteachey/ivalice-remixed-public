@@ -41,6 +41,7 @@ internal static unsafe class FormationStart
     private static delegate* unmanaged<nint, long> _setup;
     private static byte* _roster;
     private static Log? _log;
+    private static int _kept;
     internal static nint SetupAt { get; private set; }
 
     /// <summary>Whether a formation can't place roster slot 0's unit: the slot empty, or its unit away on an
@@ -50,21 +51,44 @@ internal static unsafe class FormationStart
     [UnmanagedCallersOnly]
     private static long Setup(nint formation)
     {
+        var restore = 0;
         try
         {
-            if (_roster != null && Nemesis.GetVariable != null && Nemesis.SetVariable != null
-                && LeaderUnavailable(_roster) && Nemesis.GetVariable(LeaderRequired) != 0)
+            var group = PresetGroups.Prepare(formation);
+            var required = Nemesis.GetVariable != null ? Nemesis.GetVariable(LeaderRequired) : 0;
+            if (_roster != null && Nemesis.SetVariable != null && LeaderUnavailable(_roster) && required != 0)
             {
                 Nemesis.SetVariable(LeaderRequired, 0, 0);
+                // A formation of ReMixed's naming a preset group asks for that group instead (PresetGroups): the flag
+                // is cleared for the setup only (with it set and the leader unlisted, the setup's list lost its last
+                // unit: Reis at Lionel's gate after the camp's answer 3, seen on the laptop 2026-11-29), and put back.
+                if (group)
+                    restore = required;
                 _log?.Info($"formation: roster slot 0's unit is {(_roster[RosterId] == 0xFF ? "missing" : $"away (errand 0x{_roster[RosterErrand]:X2})")}, "
-                           + "so it isn't asked for (flag 0x1FF cleared)");
+                           + (group ? "so the setup doesn't ask for it (flag 0x1FF cleared for the setup)"
+                                    : "so it isn't asked for (flag 0x1FF cleared)"));
             }
         }
         catch (Exception e)
         {
             _log?.Error($"formation: the leader check: {e.Message}");
         }
-        return _setup(formation);
+        var result = _setup(formation);
+        if (restore != 0)
+        {
+            try
+            {
+                // Live, and in the formation's copy of the variables (+0x68, which "Commence battle?" puts back), so a
+                // retry's formation names the group again.
+                Nemesis.SetVariable(LeaderRequired, restore, 0);
+                SaveOptions.WriteIn(formation + _kept, LeaderRequired, restore);
+            }
+            catch (Exception e)
+            {
+                _log?.Error($"formation: putting flag 0x1FF back: {e.Message}");
+            }
+        }
+        return result;
     }
 
     /// <summary>For the offline check: the site, the group index and the stub.</summary>
@@ -109,6 +133,8 @@ internal static unsafe class FormationStart
         SetupAt = game.Image.FindUnique(SetupPattern);
         _setup = (delegate* unmanaged<nint, long>)game.Hooks.Hook(
             SetupAt, (nint)(delegate* unmanaged<nint, long>)&Setup, "the formation's setup");
+        _kept = RevealTreasures.FindKept(game.Image);
+        PresetGroups.Install(game, _roster);
     }
 
     /// <summary>The stub: eax = the group's index | r12d (the deployed count); non-zero to <paramref name="start"/>.</summary>
