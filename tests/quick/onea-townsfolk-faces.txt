@@ -1,0 +1,17 @@
+# 1-A's last scene (ReMixed's 0x0FB, the mod's event 751, scenario 0x2EF). As it starts it makes its boy (0x98) a man
+# (graphic 0x4E) and its girl (0x99) a woman (0x4D). The remaster has no face for the townsfolk graphics, so their
+# boxes kept the portrait's room with nothing in it (the user on the Deck, 0.9.55: "Tch. 'Tis clear now what you
+# are..."). On the PS1 each shows its sheet's portrait: the man brown-haired with a moustache, the woman in a
+# headscarf. Framed: the man's first line (message 2, or 23 with flag 0xB2's text) and the woman's (3, or 24). Run with
+#   python -I tools/quick_test.py --start --stop tests/quick/onea-townsfolk-faces.txt
+name 1-A's townsfolk faces
+wait world depth=1 state=0 timeout=30
+scenario 0x2EF
+wait log "event 751's message (1|22) shown" timeout=180
+wait log "event 751's message (2|23) shown" press=RETURN every=4 timeout=60
+wait seconds 2
+shot man-line
+# Her box is up only briefly before Agrias's answer: shot as soon as it's logged.
+wait log "event 751's message (3|24) shown" press=RETURN every=4 timeout=60
+wait seconds 0.4
+shot woman-line

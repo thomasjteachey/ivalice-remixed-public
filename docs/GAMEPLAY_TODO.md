@@ -1143,6 +1143,12 @@ the Lionel scene's event art and Two Shots have sessions of their own):
   like its other art, with faces from those sheets, wherever a boy or a girl of those two looks appears. Seen in the
   hidden PC game (`tests/quick/dorter-child-falls.txt`): both children on the field, their faces on the timeline, and
   the boy's face in his speech box. *medium*
+- [x] The man's and the woman's lines in 1-A's last scene with an empty face (the user on the Deck, 0.9.55: "Tch.
+  'Tis clear now what you are. Only dregs plead for dregs."). The scene turns its boy and girl into a man and a woman
+  as it starts, and the remaster has no face for any of its six grown townsfolk (young, middle-aged and old, men and
+  women), so their boxes kept the room for a face with nothing in it. Each now has a face made from ReMixed's portrait
+  for it, as on the PS1, wherever one speaks; their sprites stay the remaster's. Seen in the game
+  (`tests/quick/onea-townsfolk-faces.txt`): the man's and the woman's first lines with their faces. *small*
 - [x] ReMixed's Tonberries drew as green dragons, with a Tonberry's abilities (a tester in 1-A, 2026-11-22). The
   remaster draws a monster by the look its job names, and the port had written ReMixed's look in the wrong place of the
   job, so the Tonberry kept the look of the job it replaced. The same mistake left two more of ReMixed's monster jobs
@@ -2206,6 +2212,14 @@ In order:
   question not coming up while a unit's list or "Commence battle?" is open. The first of the two still turns the map
   a step, and the hint shows on every map, also where nothing is hidden. The test harness asks with `--reveal yes`
   (or `decline`). *small*
+- [ ] Reveal Treasures' buttons on the Deck were wrong (seen on the Deck on 0.9.55, 2026-11-29): the bar showed the
+  game's "dummy" glyph and a B for the two buttons, and L1 + R1 asked nothing (the log had no button held). The two
+  actions it used, the map's turns, are Q and E on the keyboard but have no pad button in the remaster's layout. Now
+  L1 and R1 are also read as the actions that are L1 and R1 on the pad (and Q and E on the keyboard), and the bar
+  shows those, so it should read LB RB on the Deck and Q E on the PC. The build's check passes for the keyboard's,
+  the pad's and mixed. Seen on the laptop (2026-11-30, `tests/quick/reveal-treasures-buttons.txt`): the bar "Q E
+  Reveal Treasures", Q held as 42 and 226, Q + E as all four and asking, declined, asked again, paid, four arrows.
+  Still to see: the Deck's bar (LB RB) and L1 + R1 asking there; its log now says which actions were held. *small*
 - [ ] Paying for Reveal Treasures at Lionel Castle's gate, Gaffgarion's last fight, crashed the game (a player on
   0.9.53). Seen on the laptop (2026-11-29): the game faulted the frame after the arrows began, also on a map shown
   for free. The formation screen looks up the sprite under its cursor every frame and reads that sprite's unit

@@ -1204,14 +1204,16 @@ JOB_MENU_GUIDE = {"Key": 1023, "Key2": 4, "Unknown8": 33, "UnknownC": 3206, "Unk
 PICKER_GUIDE = {"Key": 5023, "Key2": 0, "Unknown8": 26, "UnknownC": 1969}
 # Reveal Treasures' hint on the formation screen (asked 2026-11-29): the code mod asks its price when L1 and R1 are held
 # together there (RevealTreasures.cs), so the screen's button bar shows them with "Reveal Treasures" (REVEAL_HINT, a UI
-# text the build adds), on the left beside "Commence Battle". The icons are the map's turn actions, 226 map_lturn and
-# 227 map_rturn (uikeyassign.nxd: L1 and R1 on the pad, Q and E on the keyboard), which turn the map on that screen.
+# text the build adds), on the left beside "Commence Battle". The icons are actions 42 menu_change_chara_reverse and 41
+# menu_change_chara_forward (uikeyassign.nxd: L1 and R1 on the pad, Q and E on the keyboard). Not the map's turns, 226
+# map_lturn and 227 map_rturn, which the code mod reads for the keyboard too: their pad code in the remaster's layout
+# is 60, which has no icon, so the Deck's bar showed the game's "dummy" glyph and a B (2026-11-29).
 # The formation's bars are screens 2110-2198, a row per state; the hint goes on the map view's (Select Tile, Return to
 # Valid Tile) and the cursor-on-a-unit ones (Reposition, Status), not the unit lists, Select Position or Switch. It
 # takes a screen's first empty slot, or the next slot after its last where it has none (8 at most, slots 0-7, as the
 # Tavern's Change Display bar has).
 REVEAL_HINT = "Reveal Treasures"
-REVEAL_HINT_ICONS = (226, 227)
+REVEAL_HINT_ICONS = (42, 41)
 REVEAL_HINT_SCREENS = (2110, 2120, 2175, 2176, 2177, 2178, 2179, 2181, 2182, 2183, 2185, 2187, 2188, 2189, 2190, 2191,
                        2195, 2196)
 REVEAL_HINT_SLOTS = 8
@@ -9201,6 +9203,15 @@ def write_dark_knight_shapes(cfg: dict) -> str:
 # (Patches/RemixedFaces.cs). The mod loader serves the files as the game names them.
 FACE_FOLDER = "ui/ffto/common/face"
 FACE_TEMPLATE = "wldface_096_08_uitx"  # the male Squire's face, whose parts (cells, names) every face shares
+# The townsfolk (vanilla's scene sheets 20M, 20W, 40M, 40W, 60M and 60W: graphics 0x4C-0x51) have no face in the
+# remaster: pack 0008's 351 faces (listed 2026-11-29) have none under 076-081, nor under the children's 074 and 075
+# (REMIXED_SPRITES makes those), and the fold gives these graphics back as themselves. Their speech boxes kept the
+# portrait's room with nothing in it: 1-A's last scene (0x0FB, the mod's 0x2EF and 0x34B) makes its boy and girl a
+# man (0x4E) and a woman (0x4D) as it starts (+0x15F), and their lines ("Fiends! We are beset by fiends!", "Tch. 'Tis
+# clear now what you are...") showed an empty face (the user on the Deck, 0.9.55). ReMixed's sheets for them are
+# battle sheets with the PS1's portraits, so each gets a face from its portrait under its own number, as ReMixed's own
+# characters do; their sprites stay the remaster's.
+TOWNSFOLK_FACES = range(0x4C, 0x52)
 FACE_STAGING = BUILD_WORK / "faces"  # the faces as PNGs for FF16Tools (cleared each build)
 FACE_CACHE = WORK / "cache" / "faces"  # the .tex FF16Tools made of each picture, by its hash
 # The remaster's fold (0x0F8338) by graphic, where it isn't the graphic itself (read 2026-11-12). It files the story
@@ -9283,6 +9294,15 @@ def write_remixed_faces(cfg: dict, sprite_data: list[list[int]]) -> tuple[str, l
             for palette, rgba in faces.items():
                 put_face(face, palette, rgba)
             data.append([graphic, face])
+        townsfolk = []
+        for graphic in TOWNSFOLK_FACES:
+            faces = sprites.face_atlas(patched.read(patched.find(f"BATTLE/{graphic:02X}.SPR")), parts)
+            if faces is None or graphic in given or REMASTER_FACE_FOLDS.get(graphic, graphic) != graphic:
+                sys.exit(f"townsfolk graphic 0x{graphic:02X}: no portrait on ReMixed's sheet, or already given a face "
+                         "(TOWNSFOLK_FACES)")
+            for palette, rgba in faces.items():
+                put_face(graphic, palette, rgba)
+            townsfolk.append(f"0x{graphic:02X}")
         # A sheet with palettes ReMixed added (REMIXED_PALETTE_SHEETS): a face for each added portrait palette, under
         # the remaster's own face number for the graphic, whose other palettes' faces stay the remaster's.
         for graphic, palettes in sorted(REMIXED_PALETTE_SHEETS.items()):
@@ -9311,6 +9331,7 @@ def write_remixed_faces(cfg: dict, sprite_data: list[list[int]]) -> tuple[str, l
     shutil.rmtree(FACE_STAGING, ignore_errors=True)
     names = ", ".join(f"0x{g:02X} as {face}" for g, face in data)
     return (f"{len(data)} faces from ReMixed's portraits ({names}), palettes 8-15, {made} textures made"
+            + f"; townsfolk faces from ReMixed's portraits ({', '.join(townsfolk)})"
             + f"; {len(EVENT_FACE_ART)} EVTFACE portraits from ReMixed"
             + f"; faces for ReMixed's added palettes: {', '.join(recoloured)}"
             + (f"; no portrait: {', '.join(none)}" if none else "")), data
@@ -10397,7 +10418,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.56"
+RELEASE_VERSION = "0.9.57"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:

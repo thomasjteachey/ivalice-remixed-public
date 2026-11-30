@@ -11107,9 +11107,10 @@ internal static unsafe class SelfTest
               RevealTreasures.Cost([(0x04, 0xF1)], 10000, i => prices[i]) == 250);
         Check("nothing with no gil", RevealTreasures.Cost(panels, 0, i => prices[i]) == 0);
         {
-            // The asking actions (226 and 227, the map's turns: L1 and R1, Q and E), frame by frame in a made-up input
-            // state: L1 down and pressed; R1 down too (asks; both pressed bytes cleared); both still held (no second
-            // ask; L1 held by its second binding now); R1 let go; both again (asks again).
+            // The asking actions, frame by frame in a made-up input state, for the keyboard's (226 and 227, the map's
+            // turns: Q and E), the pad's (42 and 41: L1 and R1) and one of each: left down and pressed; right down too
+            // (asks; both pressed bytes cleared); both still held (no second ask; left held by its second binding now);
+            // right let go; both again (asks again). Then the two left ones held together don't ask.
             var size = FastForwardToggle.Actions + (RevealTreasures.TurnRight + 1) * FastForwardToggle.ActionBytes;
             var state = (nint)System.Runtime.InteropServices.NativeMemory.AllocZeroed((nuint)size);
             byte* Byte(int action, int binding, int at) => (byte*)(state + FastForwardToggle.Actions
@@ -11119,25 +11120,36 @@ internal static unsafe class SelfTest
                 *Byte(action, binding, FastForwardToggle.Held) = (byte)(held ? 1 : 0);
                 *Byte(action, binding, FastForwardToggle.Pressed) = (byte)(pressed ? 1 : 0);
             }
-            var (l, r) = (RevealTreasures.TurnLeft, RevealTreasures.TurnRight);
-            var down = false;
-            var asks = new List<bool>();
-            var pressedLeft = new List<int>();
-            Set(l, 0, true, true);
-            asks.Add(RevealTreasures.Buttons(state, ref down)); pressedLeft.Add(*Byte(l, 0, FastForwardToggle.Pressed));
-            Set(r, 0, true, true);
-            asks.Add(RevealTreasures.Buttons(state, ref down)); pressedLeft.Add(*Byte(r, 0, FastForwardToggle.Pressed));
-            Set(l, 0, false, false); Set(l, 1, true, false); Set(r, 0, true, false);
-            asks.Add(RevealTreasures.Buttons(state, ref down)); pressedLeft.Add(0);
-            Set(r, 0, false, false);
-            asks.Add(RevealTreasures.Buttons(state, ref down)); pressedLeft.Add(0);
-            Set(r, 0, true, true);
-            asks.Add(RevealTreasures.Buttons(state, ref down)); pressedLeft.Add(*Byte(r, 0, FastForwardToggle.Pressed));
+            string Run(int l, int r)
+            {
+                var down = false;
+                var asks = new List<bool>();
+                var pressedLeft = new List<int>();
+                Set(l, 0, true, true);
+                asks.Add(RevealTreasures.Buttons(state, ref down)); pressedLeft.Add(*Byte(l, 0, FastForwardToggle.Pressed));
+                Set(r, 0, true, true);
+                asks.Add(RevealTreasures.Buttons(state, ref down)); pressedLeft.Add(*Byte(r, 0, FastForwardToggle.Pressed));
+                Set(l, 0, false, false); Set(l, 1, true, false); Set(r, 0, true, false);
+                asks.Add(RevealTreasures.Buttons(state, ref down)); pressedLeft.Add(0);
+                Set(r, 0, false, false);
+                asks.Add(RevealTreasures.Buttons(state, ref down)); pressedLeft.Add(0);
+                Set(r, 0, true, true);
+                asks.Add(RevealTreasures.Buttons(state, ref down)); pressedLeft.Add(*Byte(r, 0, FastForwardToggle.Pressed));
+                Set(l, 1, false, false); Set(r, 0, false, false);
+                return $"{string.Join(" ", asks.Select(a => a ? 1 : 0))}/{string.Join(" ", pressedLeft)}";
+            }
+            var (kl, kr, pl, pr) = (RevealTreasures.TurnLeft, RevealTreasures.TurnRight, RevealTreasures.PadLeft,
+                                    RevealTreasures.PadRight);
+            var runs = new[] { Run(kl, kr), Run(pl, pr), Run(pl, kr) };
+            var sides = false;
+            Set(kl, 0, true, true); Set(pl, 0, true, true);
+            var leftOnly = RevealTreasures.Buttons(state, ref sides);
             System.Runtime.InteropServices.NativeMemory.Free((void*)state);
-            Check($"{RevealTreasures.AskButtonsName} (actions {l} and {r}) ask once held together, by any binding, " +
-                  $"whichever went down first, and again after one is let go; the first press kept, the second " +
-                  $"cleared (asks {string.Join(" ", asks.Select(a => a ? 1 : 0))}, pressed {string.Join(" ", pressedLeft)})",
-                  asks.SequenceEqual([false, true, false, false, true]) && pressedLeft.SequenceEqual([1, 0, 0, 0, 0]));
+            Check($"{RevealTreasures.AskButtonsName} (actions {kl} and {kr}, the keyboard's; {pl} and {pr}, the pad's; " +
+                  $"{pl} and {kr}) ask once held together, by any binding, whichever went down first, and again after " +
+                  $"one is let go; the first press kept, the second cleared (asks/pressed {string.Join(", ", runs)}); " +
+                  $"{kl} and {pl}, both L1, don't ask ({(leftOnly ? 1 : 0)})",
+                  runs.All(r => r == "0 1 0 0 1/1 0 0 0 0") && !leftOnly);
         }
         var vector = (nint)System.Runtime.InteropServices.NativeMemory.AllocZeroed(0x20 + 2 * RevealTreasures.NumberBytes);
         RevealTreasures.Numbers(vector, 1025, 19180);

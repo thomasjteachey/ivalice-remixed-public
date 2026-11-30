@@ -28,16 +28,21 @@ namespace IvaliceRemixed.Patches;
 /// green and blue tiles over any other, so a hidden item on a deployment tile has those taken off it: it shows yellow
 /// and stays a tile to deploy on (the game's logic reads only kinds 0, 1 and 13; seen on the PC: Ramza placed on one).
 /// The game clears every kind as the battle begins.
-/// <para>The buttons are the remaster's two map-turn actions, 226 map_lturn and 227 map_rturn (uikeyassign.nxd: L1
-/// and R1 on the pad, Q and E on the keyboard, or whatever the player bound them to), read from the input state the
-/// input's frame fills each frame (the input manager [0x3CD9EE8] +8; an action's three bindings at +0x548 + action ×
+/// <para>The buttons are L1 and R1, each read as two of the remaster's actions (uikeyassign.nxd): 42
+/// menu_change_chara_reverse and 41 menu_change_chara_forward, L1 and R1 on the pad (its column at +8, the one the
+/// game reads: fast-forward's 0x59 there is 0x12, R1, as read in the game) and Q and E on the keyboard; and 226
+/// map_lturn and 227 map_rturn, Q and E on the keyboard too but not L1 and R1 on the pad (code 60 there, which has no
+/// button or icon: the Deck's bar showed the game's "dummy" glyph for it, and its log had no turn held, 2026-11-29).
+/// A side is held when either of its actions is, whatever the player bound them to. They're read from the input state
+/// the input's frame fills each frame (the input manager [0x3CD9EE8] +8; an action's three bindings at +0x548 + action ×
 /// 0x30, 0x10 bytes each, pressed at +0xA and held at +0xC, as <see cref="FastForwardToggle"/> reads them). The PS1
 /// pad words the box's poll takes didn't do: L1 + R1 held through them (the harness's `pad 0xC`) never reached the
 /// formation (seen on the laptop, 2026-11-29). They ask once both are held, whichever went down first, on the screen's
 /// tiles (mode 0, no box up, no arrows being made). While both are held their pressed bytes are cleared before the
 /// formation's frame runs, so the second of the two isn't also taken as a turn (the game works the bytes out afresh
 /// each frame, so nothing carries over); the first one pressed still turns the map a step. The screen's button bar
-/// shows them with "Reveal Treasures" (the build's REVEAL_HINT, tools/build_mod.py).</para>
+/// shows them with "Reveal Treasures" (the build's REVEAL_HINT, tools/build_mod.py), by 42 and 41, whose icons are
+/// the pad's LB and RB and the keyboard's Q and E.</para>
 /// <para>The payment is written twice. The formation's setup (0x1EE9B4) puts the event variables aside in the
 /// formation (the whole 0x400-byte block, vars, flags and nibbles, at its +0x68), and the battle's start after
 /// "Commence battle?" Yes (0x1F014C, battle state 0x54) copies them back, so a variable written while the formation
@@ -87,8 +92,10 @@ internal static unsafe class RevealTreasures
     internal const int Places = 0x40; // both groups' places in all, as the formation's setup counts them (SixPlaces)
     internal const int GilVar = 0x2C, PaidFlags = 0x100, NumberBytes = 0x108, NumberType = 0x100, Price = 8;
     private const int WaitFrames = 20; // the box's own wait before the formation polls it is longer (0x1F)
-    /// <summary>The actions that ask, held together: the map's turns, L1 and R1 (Q and E).</summary>
-    internal const int TurnLeft = 226, TurnRight = 227;
+    /// <summary>The actions that ask, a side held when either of its two is: L1 (42 the pad's, 226 the keyboard's Q)
+    /// and R1 (41 the pad's, 227 the keyboard's E).</summary>
+    internal const int PadLeft = 42, PadRight = 41, TurnLeft = 226, TurnRight = 227;
+    private static readonly int[] Asking = [PadLeft, PadRight, TurnLeft, TurnRight];
     internal const string AskButtonsName = "L1 + R1";
 
     private static Game _game = null!;
@@ -168,16 +175,28 @@ internal static unsafe class RevealTreasures
         return false;
     }
 
-    /// <summary>Whether the map's two turns have just come to be held together in the input <paramref name="state"/>
-    /// (<paramref name="down"/>: they were last frame); while both are held their pressed bytes are cleared, so the
-    /// formation doesn't take the second as a turn.</summary>
+    /// <summary>The asking actions held in the input <paramref name="state"/>, a bit each in <see cref="Asking"/>'s
+    /// order.</summary>
+    internal static int HeldMask(nint state)
+    {
+        var mask = 0;
+        for (var i = 0; i < Asking.Length; i++)
+            if (IsHeld(state, Asking[i]))
+                mask |= 1 << i;
+        return mask;
+    }
+
+    /// <summary>Whether L1 and R1 have just come to be held together in the input <paramref name="state"/>
+    /// (<paramref name="down"/>: they were last frame); while both are held their actions' pressed bytes are cleared,
+    /// so the formation doesn't take the second as a turn.</summary>
     internal static bool Buttons(nint state, ref bool down)
     {
-        var both = IsHeld(state, TurnLeft) && IsHeld(state, TurnRight);
+        var held = HeldMask(state);
+        var both = (held & 0b0101) != 0 && (held & 0b1010) != 0;
         var fresh = both && !down;
         down = both;
         if (both)
-            foreach (var action in (ReadOnlySpan<int>)[TurnLeft, TurnRight])
+            foreach (var action in Asking)
                 for (var k = 0; k < FastForwardToggle.Bindings; k++)
                     *(byte*)(state + FastForwardToggle.Actions + action * FastForwardToggle.ActionBytes
                              + k * FastForwardToggle.BindingBytes + FastForwardToggle.Pressed) = 0;
@@ -194,10 +213,12 @@ internal static unsafe class RevealTreasures
             if (input != 0)
             {
                 var state = input + FastForwardToggle.State;
-                // Each change of the two turns' held state is logged, a few a battle, so a run shows what the game saw.
-                var turns = (IsHeld(state, TurnLeft) ? 1 : 0) | (IsHeld(state, TurnRight) ? 2 : 0);
+                // Each change of the asking actions' held state is logged, a few a battle, so a run shows what the game
+                // saw (the pad's L1 and R1 as 42 and 41, the keyboard's Q and E as those and 226 and 227).
+                var turns = HeldMask(state);
                 if (turns != _turns && _open && _turnLogs++ < 12)
-                    _log.Info($"reveal treasures: the map's turns held: {(turns & 1) != 0} {(turns & 2) != 0}");
+                    _log.Info("reveal treasures: held: " + (turns == 0 ? "nothing" : string.Join(" ",
+                        Asking.Where((_, i) => (turns & 1 << i) != 0))));
                 _turns = turns;
                 asked = Buttons(state, ref _buttonsDown);
             }
