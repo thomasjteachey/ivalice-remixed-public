@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace IvaliceRemixed.Patches;
 
 /// <summary>
@@ -15,10 +17,55 @@ namespace IvaliceRemixed.Patches;
 /// placed is in the first, so a mission wouldn't start with its second group empty (the harness placed one there,
 /// TESTING.md). Its jne past that refusal (0x1EE928) becomes a jmp: the first group still has to have a unit
 /// (message 0x78), as ReMixed's sum does on the first group.</para>
+/// <para>Flag 0x1FF is "Ramza is required" to both (the battle events of both set it): the remaster's formation, as it
+/// opens (0x1EF0D8), places the list's entry for roster slot 0 by itself, Start refuses until slot 0's unit is placed
+/// (0x1EE890: 2, message 0x68) and that unit can't be taken off. ReMixed's formation asks instead for the units of
+/// its preset group (BATTLE 0x801606DC, by the formation's +9) that aren't away (roster +0xD0 &amp; 0x0F): in Beowulf's
+/// arc, after the camp by Lionel's answer 3, Ramza is away (+0xD0 2) and the gate's formation (0x09D) opens on
+/// Beowulf and Reis alone (seen on the PS1, 2026-11-29). The remaster lists no unit on an errand (+0x11E), so with
+/// Ramza away its search for slot 0 found none, it placed another unit in his place (Reis, whom the player then
+/// didn't find in the list) and Start never commenced (a tester on 0.9.54; the laptop the same day). So the
+/// formation's setup (0x1EE9B4, hooked) clears flag 0x1FF while roster slot 0's unit is away or the slot is empty:
+/// nobody is asked for whom the player can't place.</para>
 /// </remarks>
 internal static unsafe class FormationStart
 {
     public const int StubSize = 48;
+    /// <summary>The remaster's "Ramza is required" flag, and roster slot 0's id (0xFF empty) and errand byte.</summary>
+    internal const int LeaderRequired = 0x1FF, RosterId = 1, RosterErrand = 0x11E;
+    /// <summary>0x1EE9B4, the formation's setup (rcx the formation): its prologue, then the event variables put aside
+    /// at its +0x68.</summary>
+    internal const string SetupPattern =
+        "48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 55 41 54 41 55 41 56 41 57 48 8B EC 48 83 EC 50 " +
+        "BA 08 00 00 00 48 8D 41 68 4C 8B F1";
+    private static delegate* unmanaged<nint, long> _setup;
+    private static byte* _roster;
+    private static Log? _log;
+    internal static nint SetupAt { get; private set; }
+
+    /// <summary>Whether a formation can't place roster slot 0's unit: the slot empty, or its unit away on an
+    /// errand.</summary>
+    internal static bool LeaderUnavailable(byte* roster) => roster[RosterId] == 0xFF || roster[RosterErrand] != 0;
+
+    [UnmanagedCallersOnly]
+    private static long Setup(nint formation)
+    {
+        try
+        {
+            if (_roster != null && Nemesis.GetVariable != null && Nemesis.SetVariable != null
+                && LeaderUnavailable(_roster) && Nemesis.GetVariable(LeaderRequired) != 0)
+            {
+                Nemesis.SetVariable(LeaderRequired, 0, 0);
+                _log?.Info($"formation: roster slot 0's unit is {(_roster[RosterId] == 0xFF ? "missing" : $"away (errand 0x{_roster[RosterErrand]:X2})")}, "
+                           + "so it isn't asked for (flag 0x1FF cleared)");
+            }
+        }
+        catch (Exception e)
+        {
+            _log?.Error($"formation: the leader check: {e.Message}");
+        }
+        return _setup(formation);
+    }
 
     /// <summary>For the offline check: the site, the group index and the stub.</summary>
     internal static nint At { get; private set; }
@@ -57,6 +104,11 @@ internal static unsafe class FormationStart
         At = site;
         Group = group;
         Stub = (nint)stub;
+        _log = game.Log;
+        _roster = OldGuests.FindRoster(game.Image);
+        SetupAt = game.Image.FindUnique(SetupPattern);
+        _setup = (delegate* unmanaged<nint, long>)game.Hooks.Hook(
+            SetupAt, (nint)(delegate* unmanaged<nint, long>)&Setup, "the formation's setup");
     }
 
     /// <summary>The stub: eax = the group's index | r12d (the deployed count); non-zero to <paramref name="start"/>.</summary>

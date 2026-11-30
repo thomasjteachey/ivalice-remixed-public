@@ -593,6 +593,7 @@ COMMENCE_ASKED = r"formation: Commence battle\? asked"
 COMMENCE_CLOSED = r"formation: Commence battle\? closed"  # the state it watches set while a unit is placed, too
 # The formation screen's first frame that takes input (RevealTreasures.OnFrame), with its places and groups; Reveal
 # Treasures asks (or shows for free) in that frame, so a map with nothing hidden needn't wait out the question.
+FIRST_WALK = r"remixed scenarios: scenario 0x[0-9A-F]+'s first walk"
 FORMATION_OPEN = r"formation: screen open, (\d+) place\(s\) in (\d+|\?) group\(s\)"
 REVEAL_OFFERED = r"reveal treasures: map \d+, \d+ panel\(s\) with their rare item: L1 \+ R1 offers it"
 REVEAL_ASKED = r"reveal treasures: map \d+, \d+ panel\(s\) with their rare item: asked"
@@ -718,7 +719,9 @@ def formation(units: int, second: int = 0, reveal: str = "no", ask_wait: float =
             print("  \"Commence battle?\" came up with the last unit placed")
         else:
             send("key SPACE")
-            if not wait_log(COMMENCE_ASKED, 6, before=asked):
+            # 10 s: on the laptop the box once took 7 s to come up (Lionel's gate with its hidden items shown, 2026-11-29),
+            # and the Escape below, sent as it opened, closed it as No.
+            if not wait_log(COMMENCE_ASKED, 10, before=asked):
                 # After a placing that leaves places open the screen waits on the next tile's unit list, which takes
                 # no Space (nor Tab): Escape (its Back) returns to the tiles, where Space commences with places left
                 # over (a two-group formation not filled, 2026-11-27).
@@ -729,11 +732,13 @@ def formation(units: int, second: int = 0, reveal: str = "no", ask_wait: float =
         nap(4)  # the box takes no keys while it opens (an F 1.5 s after it was lost, 2026-11-18)
         snap(f"formation-{attempt + 1}-commence")
         send("key F")
-        # A ReMixed battle loads its event; a random battle has none and goes straight to its first turn.
-        before = count_log(r"loading event \d+")
+        # A ReMixed battle loads its event; a random battle has none and goes straight to its first turn. A ReMixed
+        # scenario whose event is already loaded (Lionel's gate after Beowulf's camp, 2026-11-29) logs only its first
+        # walk, and its opening scene runs longer than the wait for a turn.
+        before, walked = count_log(r"loading event \d+"), count_log(FIRST_WALK)
 
         def started() -> bool:
-            return count_log(r"loading event \d+") > before or turn_started()
+            return count_log(r"loading event \d+") > before or count_log(FIRST_WALK) > walked or turn_started()
 
         commenced = wait_until(started, 12, every=1)
         if not commenced:

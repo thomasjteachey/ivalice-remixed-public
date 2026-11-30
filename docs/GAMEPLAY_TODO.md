@@ -5,7 +5,7 @@ is, and what it waits on. The technical details (what ReMixed's code does, where
 [MECHANICS.md](MECHANICS.md) and [REMASTER.md](REMASTER.md); data held back is in
 [the build report](generated/mod-build.md).
 
-**Progress: 93% of gameplay** (106 done, 11 open: 8 small, 3 medium, 0 large). Worked out from this list by
+**Progress: 90% of gameplay** (106 done, 13 open: 8 small, 5 medium, 0 large). Worked out from this list by
 `python -I tools/todo_progress.py`, open items weighted by size (small 1, medium 3, large 15) and done ones at 2 each,
 and updated with every change to the list. Everything outside the story and display ports is ported or settled
 (the formulas ReMixed rewrote in place were the last, 2026-11-12; ReMixed's own battles writing their units back,
@@ -556,6 +556,19 @@ battle, Testing).
   Agrias's two at 1-A's river camp (six and seven rows). Seen in the game (the laptop, 2026-11-28,
   `tests/quick/beowulf-camp-boxes.txt`): his sentence in its box, then the three answers in a box of three rows,
   side by side with the PS1's in work/laptop/compare. *small*
+- [x] After the third answer at Beowulf and Reis's camp by Lionel (Ramza is taken) the battle at Lionel's gate
+  couldn't start, and Reis seemed to be missing (a tester on 0.9.54, 2026-11-29). On the PS1 the gate's formation
+  opens with Beowulf and Reis already placed and Ramza shown as missing, and the battle starts. The port's
+  formation still asked for Ramza though he was away: it put another unit in his place by itself (Reis, so she
+  wasn't in the list) and refused to start until Ramza was placed, which he can't be. Now no battle's formation
+  asks for the party leader while he's away or his place is empty, wherever that happens (here, at Bremondt's
+  castle after it, and any battle fought in between). Still different from the PS1: the formation doesn't place
+  Beowulf and Reis by itself, so a player who leaves Reis out gets her lines at the gate with no face. Seen on the
+  laptop (`tests/quick/beowulf-camp-answer-3.txt`): the formation with Ramza away, Beowulf and Reis placed, the
+  gate's scene and the battle's first turn. *small*
+- [ ] ReMixed's formations place a battle's story characters by themselves and won't let them be taken off
+  (Beowulf and Reis at Lionel's gate and Bremondt's castle, and every battle whose formation has such a group):
+  the port leaves them to the player. *medium*, needs its own look at which battles have such groups.
 - [x] Beowulf joins at the Gollund colliery at a much lower level than the party (a tester, 2026-11-28). ReMixed's
   own: its battle data makes him at the tavern at a fixed level 20 (vanilla, and the remaster, scale him with the
   party). ReMixed's Fixed or Minimum Levels option, off by default, would raise him on the PS1; the port applies that

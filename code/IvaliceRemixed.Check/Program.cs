@@ -8552,6 +8552,21 @@ internal static unsafe class SelfTest
         Check($"the remaster's own Start check (0x{FormationStart.SecondGroupAt - game.Image.ImageStart:X}) goes past "
               + "its refusal of an empty second group",
               FormationStart.SecondGroupAt != 0 && *(byte*)FormationStart.SecondGroupAt == 0xEB);
+        Check($"the formation's setup (0x{FormationStart.SetupAt - game.Image.ImageStart:X}) is hooked",
+              FormationStart.SetupAt != 0 && *(byte*)FormationStart.SetupAt is 0xE9 or 0xFF);
+        // Roster slot 0 as the setup reads it: here (Ramza on hand) he's asked for; away (Beowulf's camp, answer 3:
+        // errand 2) or the slot empty, he isn't.
+        var slot0 = stackalloc byte[0x258];
+        new Span<byte>(slot0, 0x258).Clear();
+        slot0[0] = 3;
+        var here = FormationStart.LeaderUnavailable(slot0);
+        slot0[FormationStart.RosterErrand] = 2;
+        var away = FormationStart.LeaderUnavailable(slot0);
+        slot0[FormationStart.RosterErrand] = 0;
+        slot0[FormationStart.RosterId] = 0xFF;
+        var empty = FormationStart.LeaderUnavailable(slot0);
+        Check($"roster slot 0's unit asked for: on hand {!here}, away {!away}, the slot empty {!empty}",
+              !here && away && empty);
         return failures;
     }
 
