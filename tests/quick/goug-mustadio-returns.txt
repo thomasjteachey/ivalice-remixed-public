@@ -1,0 +1,24 @@
+# Goug's battle takes the guest Mustadio himself. The remaster sends him away in Goug (event 165, DismissUnit 0x22) and
+# its battle there (entry 0x19B) makes a new guest Mustadio at level 12 on his party sprite set 0x16, who joins for good
+# after it (0x19C); ReMixed keeps its guest Mustadio throughout. Event 165 keeps the guest now (tools/build_mod.py
+# DISMISS_GUEST_STAYS), and the battle's making moves him onto 0x16 (his job and name id too) and loads him from his
+# guest slot, a guest still (Patches/OldGuests.cs LoadReturningGuests). The test save is made into that state: a guest
+# Mustadio (sprite set, job and name id 0x22, level 13) in guest slot 50, the story after event 165 (var 0x6E 0x18).
+# The battle starts from its opening (event 167) as final-battle-altima.txt does.
+#   python -I tools/quick_test.py --restart --stop tests/quick/goug-mustadio-returns.txt
+name Goug's battle takes the guest Mustadio, not a new one
+wait world depth=1 state=0 timeout=30
+setvar 0x6E 0x18
+copy roster 0 50 sprites=0x22 job=0x22 name_id=0x22 level=13
+show roster
+send speed 5
+scenario 0xA7 event=0xA7
+wait log "formation: screen open" press=RETURN every=1 timeout=300
+formation units=1
+wait log "loaded event 167" timeout=120
+setvar 0x27 0xA7
+wait log "loaded from guest slot 50, level 13" press=RETURN every=1.5 timeout=300
+show units
+show roster
+expect roster name_id=0x16 slot=50 count=1
+expect roster name_id=0x22 count=0

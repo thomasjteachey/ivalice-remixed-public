@@ -5605,17 +5605,18 @@ internal static unsafe class SelfTest
         ok &= before == -1 && after == -1 && moved == 18 && twice == -1 && roster[18 * size + 1] == 0xFF
               && guest[1] == OldGuests.FirstGuestSlot && guest[0] == OldGuests.Agrias
               && *(int*)(guest + OldGuests.RosterName) == OldGuests.Agrias && guest[OldGuests.RosterLevel] == 15;
-        // The same save past Lionel (OldGuests.RepairLeftoverGuests): Lionel took 1-A's Agrias and left the opening's
-        // guest (name 0x34, level 12), whom Bariaus Valley's rejoin then kept a guest. She joins the party's first free
-        // slot under Agrias's own name; before Lionel, and a party member lent to a guest slot (her party name), stay.
+        // The same save past Bariaus Valley (OldGuests.RepairLeftoverGuests): Lionel took 1-A's Agrias and left the
+        // opening's guest (name 0x34, level 12), whom Bariaus Valley's rejoin then kept a guest. She joins the party's
+        // first free slot under Agrias's own name; before her rejoin (a guest kept from Lionel until Bariaus Valley), and
+        // a party member lent to a guest slot (her party name), stay.
         Record(OldGuests.FirstGuestSlot, OldGuests.Agrias, OldGuests.OldAgrias, 12);
         Record(OldGuests.FirstGuestSlot + 1, beowulf, beowulf, 20);  // a guest who isn't one of them
         var guests = new[] { new OldGuests.Guest(OldGuests.OldAgrias, OldGuests.Agrias, OldGuests.Agrias, OldGuests.OldAgrias,
-                                                 OldGuests.GuestAgriasUntil),
+                                                 OldGuests.AgriasRejoined),
                              new OldGuests.Guest(OldGuests.OldRafa, OldGuests.Rafa, OldGuests.Rafa, OldGuests.OldRafa, 0x29) };
-        var early = OldGuests.RepairLeftoverGuests(roster, null, OldGuests.GuestAgriasUntil - 1, guests);
-        var joined = OldGuests.RepairLeftoverGuests(roster, null, 0x19, guests);
-        var joinedAgain = OldGuests.RepairLeftoverGuests(roster, null, 0x19, guests);
+        var early = OldGuests.RepairLeftoverGuests(roster, null, OldGuests.AgriasRejoined - 1, guests);
+        var joined = OldGuests.RepairLeftoverGuests(roster, null, OldGuests.AgriasRejoined, guests);
+        var joinedAgain = OldGuests.RepairLeftoverGuests(roster, null, OldGuests.AgriasRejoined, guests);
         var party = joined.Count == 1 ? roster + joined[0].To * size : null;
         ok &= early.Count == 0 && joined.Count == 1 && joined[0].From == OldGuests.FirstGuestSlot && joined[0].To == 1
               && joinedAgain.Count == 0 && guest[1] == 0xFF && party != null && party[1] == 1
@@ -5623,12 +5624,14 @@ internal static unsafe class SelfTest
               && party[OldGuests.RosterLevel] == 12 && roster[(OldGuests.FirstGuestSlot + 1) * size + 1] != 0xFF;
         // A guest left beside a party Agrias goes; a party Agrias lent to a guest slot under her own name stays.
         Record(OldGuests.FirstGuestSlot + 2, OldGuests.Agrias, OldGuests.OldAgrias, 10);
-        var extra = OldGuests.RepairLeftoverGuests(roster, null, 0x19, guests);
+        var extra = OldGuests.RepairLeftoverGuests(roster, null, OldGuests.AgriasRejoined, guests);
         roster[1 * size + 1] = 0xFF;
         Record(OldGuests.FirstGuestSlot + 3, OldGuests.Agrias, OldGuests.Agrias, 30);
         var lent = OldGuests.RepairLeftoverGuests(roster, null, 0x40, guests);
         ok &= extra.Count == 1 && extra[0].To == -1 && roster[(OldGuests.FirstGuestSlot + 2) * size + 1] == 0xFF
               && lent.Count == 0 && roster[(OldGuests.FirstGuestSlot + 3) * size + 1] != 0xFF;
+        var returning = ReturningGuests(out var returningText);
+        ok &= returning;
         System.Runtime.InteropServices.NativeMemory.Free(units);
         System.Runtime.InteropServices.NativeMemory.Free(roster);
         log.Info($"self-test: no story character joins twice, {kept} kept out then {again} (Alicia, Lavian and the guest "
@@ -5636,8 +5639,144 @@ internal static unsafe class SelfTest
                  + $"earlier build's two Agrias "
                  + $"(slot {moved} to the guest slot, then {twice}); its guest left past Lionel joins the party "
                  + $"({string.Join(", ", joined.Select(j => $"{j.From} to {j.To}"))}), or goes beside a party Agrias "
-                 + $"({extra.Count}){(ok ? "" : ": WRONG")}");
+                 + $"({extra.Count}); {returningText}{(ok ? "" : ": WRONG")}");
         return ok ? 0 : 1;
+    }
+
+    /// <summary>
+    /// The guests ReMixed keeps come back as themselves (OldGuests.LoadReturningGuests): Bariaus Valley's Agrias (entry
+    /// 0x19D: sprite set and name 0x1E, flags 0x50, joining for good) loads 1-A's level-18 guest Agrias from her guest
+    /// slot, the load flag added for the making and the flags put back after; the remaster's guest Agrias (name 0x34)
+    /// takes Agrias's own name as she does. Goug's Mustadio (0x19B: 0x16, flags 0x91, a guest again) loads the guest on
+    /// sprite set 0x22, who moves to 0x16 (his job with it) and keeps his guest place (the join flag off). Nothing before
+    /// the departure (chapter 2's opening, progress 0xF) or after the return, nothing when the party has her (New Game+),
+    /// nothing without a guest (a save whose Lionel sent her away), and an enemy's or a loaded unit's record is left.
+    /// </summary>
+    private static bool ReturningGuests(out string text)
+    {
+        const int size = UnitTables.RosterSize;
+        var roster = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(UnitTables.RosterSlots * size);
+        var records = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(
+            OldGuests.EntryUnits * OldGuests.EntryUnitSize);
+        Span<byte> saved = stackalloc byte[OldGuests.EntryUnits];
+        void Clear()
+        {
+            new Span<byte>(roster, UnitTables.RosterSlots * size).Clear();
+            for (var k = 0; k < UnitTables.RosterSlots; k++)
+                roster[k * size + 1] = 0xFF;
+            new Span<byte>(records, OldGuests.EntryUnits * OldGuests.EntryUnitSize).Clear();
+        }
+        byte* Record(int slot, byte sprites, byte job, int name, byte level)
+        {
+            var r = roster + slot * size;
+            r[0] = sprites;
+            r[1] = (byte)slot;
+            r[OldGuests.RosterJob] = job;
+            r[OldGuests.RosterLevel] = level;
+            *(int*)(r + OldGuests.RosterName) = name;
+            return r;
+        }
+        byte* Entry(int k, byte sprites, byte flags, byte name, byte job, byte team = 0)
+        {
+            var e = records + k * OldGuests.EntryUnitSize;
+            e[0] = sprites;
+            e[OldGuests.EntryFlags] = flags;
+            e[OldGuests.EntryName] = name;
+            e[OldGuests.EntryJob] = job;
+            e[OldGuests.EntryTeam] = team;
+            return e;
+        }
+        const byte agrias = OldGuests.Agrias, mustadio = OldGuests.Mustadio;
+        var guestSlot = OldGuests.FirstGuestSlot + 2;
+        var ok = true;
+        var notes = new List<string>();
+
+        // Bariaus Valley, a 1-A game: 1-A's Agrias (name 0x1E, level 18) the guest, at progress 0x1B.
+        Clear();
+        var her = Record(guestSlot, agrias, agrias, agrias, 18);
+        var bariaus = Entry(0, agrias, 0x50, agrias, agrias, 0xC4);
+        Entry(1, 0x80, 0x00, 0xFF, 0x4C, 0x10);                             // an enemy Knight
+        Entry(2, mustadio, 0x98, mustadio, mustadio);                       // a unit loaded already
+        var loaded = OldGuests.LoadReturningGuests(records, roster, 0x1B, saved);
+        ok &= loaded.Count == 1 && loaded[0] == (0, guestSlot, false) && bariaus[OldGuests.EntryFlags] == 0x58
+              && records[OldGuests.EntryUnitSize + OldGuests.EntryFlags] == 0
+              && records[2 * OldGuests.EntryUnitSize + OldGuests.EntryFlags] == 0x98 && her[OldGuests.RosterLevel] == 18;
+        OldGuests.RestoreFlags(records, saved);
+        ok &= bariaus[OldGuests.EntryFlags] == 0x50 && records[2 * OldGuests.EntryUnitSize + OldGuests.EntryFlags] == 0x98;
+        notes.Add($"1-A's Agrias from guest slot {(loaded.Count == 1 ? loaded[0].Slot : -1)}");
+
+        // A first game: the remaster's guest Agrias (name 0x34, level 14) takes Agrias's own name.
+        Clear();
+        her = Record(guestSlot, agrias, agrias, OldGuests.OldAgrias, 14);
+        Entry(0, agrias, 0x50, agrias, agrias, 0xC4);
+        loaded = OldGuests.LoadReturningGuests(records, roster, 0x1B, saved);
+        ok &= loaded.Count == 1 && *(int*)(her + OldGuests.RosterName) == agrias && her[0] == agrias;
+        OldGuests.RestoreFlags(records, saved);
+
+        // Not before Lionel (the opening, 0xF), nor from her return on (0x1B), nor beside a party Agrias (New Game+).
+        var early = OldGuests.LoadReturningGuests(records, roster, 0xF, saved).Count;
+        var late = OldGuests.LoadReturningGuests(records, roster, OldGuests.AgriasRejoined, saved).Count;
+        Record(18, agrias, agrias, agrias, 40);
+        var beside = OldGuests.LoadReturningGuests(records, roster, 0x1B, saved).Count;
+        // A save whose Lionel sent her away, with nothing of her left: made from data as before.
+        Clear();
+        Entry(0, agrias, 0x50, agrias, agrias, 0xC4);
+        var none = OldGuests.LoadReturningGuests(records, roster, 0x1B, saved).Count;
+        ok &= early == 0 && late == 0 && beside == 0 && none == 0 && records[OldGuests.EntryFlags] == 0x50;
+        notes.Add($"none before Lionel, after her return, beside a party Agrias or without a guest ({early}, {late}, {beside}, {none})");
+
+        // An earlier build's save past Lionel: her level-20 record freed in guest place 52 (a player's, 2026-11-30), a
+        // lower one freed in 53, another unit's leftovers in 50. The level-20 one is taken up: in use again, her sword
+        // (owned once) back out of the inventory, her armour (sold since) off her.
+        Clear();
+        var inventory = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(OldGuests.Items);
+        const ushort sword = 0x16, armour = 0xB2;
+        inventory[sword] = 1;
+        her = Record(guestSlot, agrias, agrias, agrias, 20);
+        *(ushort*)(her + OldGuests.Equipment) = sword;
+        *(ushort*)(her + OldGuests.Equipment + 2) = armour;
+        her[1] = 0xFF;
+        Record(guestSlot + 1, agrias, agrias, OldGuests.OldAgrias, 14)[1] = 0xFF;
+        Record(OldGuests.FirstGuestSlot, 0x17, 0x17, 0x17, 30)[1] = 0xFF;   // Gaffgarion's
+        bariaus = Entry(0, agrias, 0x50, agrias, agrias, 0xC4);
+        loaded = OldGuests.LoadReturningGuests(records, roster, 0x1B, saved, inventory);
+        ok &= loaded.Count == 1 && loaded[0] == (0, guestSlot, true) && her[1] == guestSlot
+              && bariaus[OldGuests.EntryFlags] == 0x58 && inventory[sword] == 0
+              && *(ushort*)(her + OldGuests.Equipment) == sword && *(ushort*)(her + OldGuests.Equipment + 2) == 0xFF
+              && roster[(guestSlot + 1) * size + 1] == 0xFF && roster[OldGuests.FirstGuestSlot * size + 1] == 0xFF;
+        OldGuests.RestoreFlags(records, saved);
+        // Not one that isn't hers (a level of 0, another job), nor beside a party Agrias.
+        Clear();
+        Record(guestSlot, agrias, 0x4C, agrias, 20)[1] = 0xFF;
+        Record(guestSlot + 1, agrias, agrias, agrias, 0)[1] = 0xFF;
+        Entry(0, agrias, 0x50, agrias, agrias, 0xC4);
+        var notHers = OldGuests.LoadReturningGuests(records, roster, 0x1B, saved, inventory).Count;
+        Clear();
+        Record(guestSlot, agrias, agrias, agrias, 20)[1] = 0xFF;
+        Record(18, agrias, agrias, agrias, 40);
+        Entry(0, agrias, 0x50, agrias, agrias, 0xC4);
+        var besideParty = OldGuests.LoadReturningGuests(records, roster, 0x1B, saved, inventory).Count;
+        ok &= notHers == 0 && besideParty == 0 && roster[guestSlot * size + 1] == 0xFF;
+        System.Runtime.InteropServices.NativeMemory.Free(inventory);
+        notes.Add($"an earlier build's freed level-20 record taken up ({(loaded.Count == 1 && loaded[0].Revived ? "yes" : "no")}), "
+                  + $"not another's or beside a party Agrias ({notHers}, {besideParty})");
+
+        // Goug's battle: the guest Mustadio on 0x22 (job 0x22, level 13) becomes 0x16 and stays a guest.
+        Clear();
+        her = Record(OldGuests.FirstGuestSlot, OldGuests.OldMustadio, OldGuests.OldMustadio, OldGuests.OldMustadio, 13);
+        var goug = Entry(0, mustadio, 0x91, mustadio, mustadio, 0x04);
+        loaded = OldGuests.LoadReturningGuests(records, roster, 0x18, saved);
+        ok &= loaded.Count == 1 && goug[OldGuests.EntryFlags] == 0x89 && her[0] == mustadio
+              && her[OldGuests.RosterJob] == mustadio && *(int*)(her + OldGuests.RosterName) == mustadio
+              && her[OldGuests.RosterLevel] == 13;
+        OldGuests.RestoreFlags(records, saved);
+        ok &= goug[OldGuests.EntryFlags] == 0x91;
+        notes.Add($"Goug's Mustadio from guest slot {(loaded.Count == 1 ? loaded[0].Slot : -1)} on 0x{her[0]:X2}, a guest still");
+
+        System.Runtime.InteropServices.NativeMemory.Free(records);
+        System.Runtime.InteropServices.NativeMemory.Free(roster);
+        text = "returning guests: " + string.Join("; ", notes);
+        return ok;
     }
 
     /// <summary>
@@ -5682,10 +5821,16 @@ internal static unsafe class SelfTest
         Record(22, OldGuests.Rafa, OldGuests.Rafa);
         var (agrias, rafa) = (Find(DismissByName.GuestOnly | OldGuests.Agrias), Find(DismissByName.GuestOnly | OldGuests.Rafa));
         ok &= agrias == OldGuests.FirstGuestSlot + 1 && rafa == -1;
+        // Lionel's and Goug's departures now (DismissByName.GuestStays): the guest Agrias in 51 and a guest Mustadio stay.
+        Record(OldGuests.FirstGuestSlot + 2, OldGuests.OldMustadio, OldGuests.OldMustadio);
+        var (staysAgrias, staysMustadio) = (Find(DismissByName.GuestStays | OldGuests.Agrias),
+                                            Find(DismissByName.GuestStays | OldGuests.OldMustadio));
+        ok &= staysAgrias == -1 && staysMustadio == -1;
         System.Runtime.InteropServices.NativeMemory.Free(roster);
         log.Info($"self-test: DismissUnit by name, Bryn 0x69 → slot {bryn}, Lorne → {lorne}, Elias → {elias} "
                  + $"(not Ramza's slot 0), none for an empty slot's name; a sprite set's find stands; a guest's departure "
-                 + $"takes guest slot {agrias}, not the party's Agrias, and no party Rafa ({rafa}); its test jumps "
+                 + $"takes guest slot {agrias}, not the party's Agrias, and no party Rafa ({rafa}); Lionel's and Goug's "
+                 + $"keep their guests ({staysAgrias}, {staysMustadio}); its test jumps "
                  + $"away ({site[0]:X2}){(ok ? "" : ": WRONG")}");
         return ok ? 0 : 1;
     }

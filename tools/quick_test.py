@@ -521,7 +521,7 @@ def run_case(path: Path) -> None:
             elif command == "orphan" and args and args[0] == "sprite":
                 orphan_sprite(args[1:], case)
             elif command == "copy" and args and args[0] == "roster":
-                # copy roster FROM TO [sprites=S] [job=J] [name_id=N] [level=N] [right_hand=I]: a party member more, or with those fields
+                # copy roster FROM TO [sprites=S] [job=J] [name_id=N] [level=N] [right_hand=I] [free=1]: a party member more, or with those fields
                 # someone else (a guest in slots 50-53: sprites=0x29 job=0x29 name_id=25 is the guest Rafa)
                 source, target = number(args[1]), number(args[2])
                 base = harness.image_base() + harness.ROSTER
@@ -537,6 +537,11 @@ def run_case(path: Path) -> None:
                         record[harness.ROSTER_NAME_ID:harness.ROSTER_NAME_ID + 4] = number(value).to_bytes(4, "little")
                     elif field == "level":
                         record[0x1D] = number(value)
+                    elif field == "free":
+                        # free=1: the record left as DismissUnit leaves one, its place marked empty (+1 0xFF) and the
+                        # rest as it was (an earlier build's guest sent away: bariaus-valley-freed-agrias.txt)
+                        if number(value):
+                            record[1] = 0xFF
                     elif field == "right_hand":
                         # its weapon (+0x14; 0x13 a Broadsword): the formation stops on a warning box for a unit
                         # whose job command its weapon can't use (a copy of Ramza made a Holy Knight)

@@ -30,6 +30,10 @@ namespace IvaliceRemixed.Patches;
 /// or anyone not in the roster is made from its record's own data, with the flag cleared for the making, which is how
 /// the remaster makes a unit that doesn't load (ReMixed's records for these are complete). The remaster's own battles
 /// are left as they are.</para>
+/// <para>And it brings back the guests ReMixed keeps (<see cref="LoadReturningGuests"/>): the remaster sends chapter 2's
+/// guest Agrias away at Lionel and Mustadio at Goug and makes each afresh from battle data where they return (Agrias at
+/// level 12), where ReMixed's battles there load its guests from the roster. The departures send nobody away now
+/// (<see cref="DismissByName.GuestStays"/>), and the return's battle loads the guest instead of making one.</para>
 /// Data: [[old sprite set, new sprite set, new job, name id, progress from which it's left], ...].
 /// </summary>
 internal static unsafe class OldGuests
@@ -54,7 +58,8 @@ internal static unsafe class OldGuests
     internal const int RosterLevel = 0x1D;
     /// <summary>Araguay's chocobo: a monster (sprite set 0x82) named Boco, whose record asks for him from the roster.</summary>
     internal const byte Monster = 0x82, BocoName = 0x76;
-    internal const int EntryName = 2;
+    internal const int EntryName = 2, EntryJob = 0x0A, EntryTeamBits = 0x30;
+    internal const byte Mustadio = 0x16, OldMustadio = 0x22;
     internal const int Lorne = 0x6A, Elias = 0x6B, Whitney = 0x6C, Lavian = 0x78, Alicia = 0x79;
     /// <summary>The roster-state bit 1-A's 0x0F3 gives Elias as he joins (PS1 +0xD0 0x80), which nothing of ReMixed's
     /// reads back and the remaster displays as an errand (Days Remaining: -1); the build leaves the write out.</summary>
@@ -115,7 +120,9 @@ internal static unsafe class OldGuests
         Span<byte> savedGuest = stackalloc byte[UnitTables.RosterSize];
         Span<byte> madeFromData = stackalloc byte[EntryUnits];
         Span<byte> savedGuests = stackalloc byte[GuestSlots * UnitTables.RosterSize];
+        Span<byte> returned = stackalloc byte[EntryUnits];
         madeFromData.Clear();
+        returned.Clear();
         var borrowed = new List<Borrowed>(GuestSlots);
         var guestCopied = false;
         var leader = LeaderRecord((byte*)records) >= 0 && _roster[0] == Algus && _roster[1] != 0xFF;
@@ -148,6 +155,18 @@ internal static unsafe class OldGuests
                               + (borrowed.Count != 0 && fromData != 0 ? "; " : "")
                               + (fromData != 0 ? $"{fromData} unit(s) made from their battle data" : ""));
             }
+            else
+            {
+                foreach (var (k, slot, revived) in LoadReturningGuests((byte*)records, _roster, progress, returned,
+                                                                      _inventory))
+                {
+                    var guest = _roster + slot * UnitTables.RosterSize;
+                    _log.Info($"old guests: battle unit record {k} (name id 0x{*(int*)(guest + RosterName):X}) loaded from "
+                              + $"guest slot {slot}, level {guest[RosterLevel]}, where the remaster would make her afresh, "
+                              + "as ReMixed brings its guest back"
+                              + (revived ? " (her record, which an earlier build's departure had freed, taken up again)" : ""));
+                }
+            }
         }
         catch (Exception e)
         {
@@ -162,6 +181,7 @@ internal static unsafe class OldGuests
         finally
         {
             RestoreLoads((byte*)records, madeFromData);
+            RestoreFlags((byte*)records, returned);
             ReturnBorrowed(_roster, _units, borrowed, savedGuests);
             if (guestCopied)
                 savedGuest.CopyTo(new Span<byte>(_roster + FirstGuestSlot * UnitTables.RosterSize, UnitTables.RosterSize));
@@ -208,6 +228,153 @@ internal static unsafe class OldGuests
             fromData++;
         }
         return fromData;
+    }
+
+    /// <summary>A guest ReMixed keeps where the remaster sends her away and makes her afresh on her return: her party
+    /// sprite set and name id (the return's battle data has both), the name id the remaster gives her as a guest, and
+    /// the story progress from her departure until her return is past.</summary>
+    internal readonly record struct Returning(byte Sprites, int Name, int GuestName, int From, int Until);
+
+    /// <summary>The story progress from which Agrias has rejoined at Bariaus Valley (its end, event 179, has her join
+    /// and then sets it; its battle is at 0x1B, from event 174).</summary>
+    internal const int AgriasRejoined = 0x1C;
+
+    /// <summary>Agrias leaves at Lionel (event 158 sets 0x16) and returns at Bariaus Valley (entry 0x19D, level 12, at
+    /// 0x1B; event 179 sets 0x1C after her join); Mustadio leaves at Goug (event 165 sets 0x18) and is made a guest again in its battle (entry
+    /// 0x19B, on his party sprite set 0x16), who joins for good at 0x19C (event 170 sets 0x19). Rafa isn't one: Riovanes
+    /// Castle Gate still sends her away (<see cref="DismissByName.GuestOnly"/>).</summary>
+    internal static readonly Returning[] ReturningGuests =
+    [
+        new(Agrias, Agrias, OldAgrias, GuestAgriasUntil, AgriasRejoined),
+        new(Mustadio, Mustadio, OldMustadio, 0x18, 0x19),
+    ];
+
+    /// <summary>
+    /// The entry <paramref name="records"/> of a returning guest's battle (<see cref="ReturningGuests"/>, in her window of
+    /// story progress), made to load her from her guest slot instead of afresh from data: a unit of the player's team
+    /// made from data that joins after the event (+1 &amp; 0x10, not 0x08) on her party sprite set and name id, while a
+    /// guest slot holds her (under either name id) and the party hasn't her. Her record takes the data's sprite set (and
+    /// its job, where hers is her old sprite set's own) and her party name id; the record gets the load flag, and a
+    /// joiner that saves its formation (she'll be a guest again: Mustadio at 0x19B) loses its join flag, as she's in a
+    /// guest slot already. The remaster's own guest load (0x2766C8) then makes the unit from her record, and its battle
+    /// end writes her back to her guest slot or, joining, moves her into the party and drops the guest record (as
+    /// Beowulf at the Gollund colliery's end, entry 0x1D3). <paramref name="saved"/> keeps each changed record's flags
+    /// for <see cref="RestoreFlags"/>.
+    /// <para>A save an earlier build made past the departure has no guest: its DismissUnit freed her place (+1 0xFF), which
+    /// leaves the rest of her record as it was until another unit takes the place (a player's save between Goug and
+    /// Bariaus Valley, 2026-11-30: her level-20 record intact in guest place 52). With no guest and no party copy of her,
+    /// a freed guest place still holding her (<see cref="Leftover"/>) is taken up again, the highest level first; the
+    /// gear DismissUnit put in the inventory goes back on her (one each, where the inventory still has it), and any the
+    /// inventory hasn't any more comes off. Otherwise she's made from data as before.</para>
+    /// Returns each: the record, the guest slot, whether a freed record was taken up.
+    /// </summary>
+    internal static List<(int Record, int Slot, bool Revived)> LoadReturningGuests(byte* records, byte* roster,
+                                                                                  int progress, Span<byte> saved,
+                                                                                  byte* inventory = null)
+    {
+        var loaded = new List<(int, int, bool)>();
+        saved.Clear();
+        if (records == null || roster == null || saved.Length < EntryUnits)
+            return loaded;
+        for (var k = 0; k < EntryUnits; k++)
+        {
+            var record = records + k * EntryUnitSize;
+            var flags = record[EntryFlags];
+            if (record[0] == 0 || (flags & LoadsRoster) != 0 || (flags & RosterGuard.JoinsFlag) == 0
+                || (record[EntryTeam] & EntryTeamBits) != 0)
+                continue;
+            int sprites = record[0], name = record[EntryName];
+            var match = Array.FindIndex(ReturningGuests, g => g.Name == name && g.Sprites == sprites
+                                                              && progress >= g.From && progress < g.Until);
+            if (match < 0)
+                continue;
+            var returning = ReturningGuests[match];
+            int guest = -1, party = -1;
+            for (var slot = 0; slot < FirstGuestSlot + GuestSlots; slot++)
+            {
+                var unit = roster + slot * UnitTables.RosterSize;
+                var its = *(int*)(unit + RosterName);
+                if (unit[1] == 0xFF || (its != returning.Name && its != returning.GuestName))
+                    continue;
+                if (slot < FirstGuestSlot)
+                    party = party < 0 ? slot : party;
+                else
+                    guest = guest < 0 ? slot : guest;
+            }
+            var revived = false;
+            if (guest < 0 && party < 0)
+            {
+                for (var slot = FirstGuestSlot; slot < FirstGuestSlot + GuestSlots; slot++)
+                {
+                    var unit = roster + slot * UnitTables.RosterSize;
+                    if (Leftover(unit, returning)
+                        && (guest < 0 || unit[RosterLevel] > roster[guest * UnitTables.RosterSize + RosterLevel]))
+                        guest = slot;
+                }
+                if (guest >= 0)
+                {
+                    Revive(roster + guest * UnitTables.RosterSize, guest, inventory);
+                    revived = true;
+                }
+            }
+            if (guest < 0 || party >= 0)
+                continue;
+            var her = roster + guest * UnitTables.RosterSize;
+            if (her[0] != record[0])
+            {
+                if (her[RosterJob] == her[0])
+                    her[RosterJob] = record[EntryJob];
+                her[0] = record[0];
+            }
+            *(int*)(her + RosterName) = returning.Name;
+            saved[k] = flags;
+            record[EntryFlags] = (byte)(flags | LoadsRoster);
+            if ((flags & RosterGuard.SavesFormation) != 0)
+                record[EntryFlags] &= unchecked((byte)~RosterGuard.JoinsFlag);
+            loaded.Add((k, guest, revived));
+        }
+        return loaded;
+    }
+
+    /// <summary>Whether a freed roster place still holds the returning guest's record as her departure left it: her name
+    /// id (party or guest), her sprite set or her old one, a job of hers, and a level a unit can have.</summary>
+    internal static bool Leftover(byte* unit, Returning returning)
+    {
+        if (unit[1] != 0xFF)
+            return false;
+        var name = *(int*)(unit + RosterName);
+        var mine = (int sprites) => sprites == returning.Sprites || sprites == returning.GuestName;
+        return (name == returning.Name || name == returning.GuestName) && mine(unit[0]) && mine(unit[RosterJob])
+               && unit[RosterLevel] is >= 1 and <= 99;
+    }
+
+    /// <summary>A freed record taken up again in roster place <paramref name="slot"/>: in use, and each piece of its gear
+    /// taken back out of the inventory, where its dismissal put it, or off her where the inventory has none.</summary>
+    internal static void Revive(byte* unit, int slot, byte* inventory)
+    {
+        unit[1] = (byte)slot;
+        for (var k = 0; k < EquipmentSlots; k++)
+        {
+            var at = (ushort*)(unit + Equipment + 2 * k);
+            var item = *at;
+            if (item is 0 or 0xFF)
+                continue;
+            if (inventory != null && item < Items && inventory[item] > 0)
+                inventory[item]--;
+            else
+                *at = 0xFF;
+        }
+    }
+
+    /// <summary>Put back the entry flags <see cref="LoadReturningGuests"/> changed (0 in <paramref name="saved"/>: not
+    /// changed; a joiner's flags never are).</summary>
+    internal static void RestoreFlags(byte* records, ReadOnlySpan<byte> saved)
+    {
+        if (records == null)
+            return;
+        for (var k = 0; k < Math.Min(EntryUnits, saved.Length); k++)
+            if (saved[k] != 0)
+                records[k * EntryUnitSize + EntryFlags] = saved[k];
     }
 
     /// <summary>Whether a guest slot holds a unit of sprite set <paramref name="sprites"/> (what the lookup finds).</summary>
@@ -437,8 +604,9 @@ internal static unsafe class OldGuests
         return (whitney, ramza);
     }
 
-    /// <summary>Chapter 2's guest Agrias, from its opening (progress 0xF, event 117) until event 158 takes her out
-    /// (<see cref="GuestAgriasUntil"/>).</summary>
+    /// <summary>Chapter 2's guest Agrias, from its opening (progress 0xF, event 117) until Lionel's event 158 (progress
+    /// 0x16), which in the builds that left two Agrias took one of them out (it sends nobody away now: she stays a guest
+    /// until <see cref="AgriasRejoined"/>).</summary>
     internal const int GuestAgriasFrom = 0xF, GuestAgriasUntil = 0x16;
 
     /// <summary>

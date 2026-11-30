@@ -76,6 +76,23 @@ class GuestDepartureTests(unittest.TestCase):
         # A marked DismissUnit no longer counts as naming a moved sprite set (the build's last proof).
         self.assertEqual([], build_mod.remaster_sprite_set_uses(self.table(), bytes(marked), "event281.e"))
 
+    def test_lionel_and_goug_keep_their_guests(self) -> None:
+        # Lionel's Agrias (0x34, moved) and Goug's Mustadio (0x22, not moved) stay; Riovanes's Rafa goes, a guest only.
+        self.assertEqual(build_mod.DISMISS_GUEST_STAYS, build_mod.GUEST_DEPARTURES[0x34])
+        self.assertEqual(build_mod.DISMISS_GUEST_STAYS, build_mod.GUEST_DEPARTURES[0x22])
+        self.assertEqual(build_mod.DISMISS_GUEST_ONLY, build_mod.GUEST_DEPARTURES[0x19])
+        self.assertNotIn(0x22, build_mod.REMASTER_MOVED_SPRITE_SETS)
+        self.assertNotEqual(build_mod.DISMISS_GUEST_STAYS & build_mod.DISMISS_GUEST_ONLY, build_mod.DISMISS_GUEST_STAYS)
+        goug = bytes([0x7A, 0x22, 0, 0x78, 2, 60, 0xDB])  # event 165: DismissUnit 0x22, then a screen
+        self.assertEqual([0], build_mod.unmoved_guest_departures(self.table(), goug, "event165.e"))
+        self.assertEqual({2}, build_mod.own_script_bytes(self.table(), goug, "event165.e"))
+        marked = bytearray(goug)
+        marked[2] = build_mod.DISMISS_GUEST_STAYS
+        self.assertEqual([], build_mod.unmoved_guest_departures(self.table(), bytes(marked), "event165.e"))
+        self.assertTrue(build_mod.own_sprite_set_moves(self.table(), bytes(marked), goug, "event165.e"))
+        # Agrias's guest is left until her return at Bariaus Valley (event 179 sets 0x1C), not Lionel's 0x16.
+        self.assertEqual((0x34, 0x1C), build_mod.REMASTER_OLD_GUESTS[0x34])
+
 
 class SceneEndTests(unittest.TestCase):
     """Beowulf's camp by Lionel (0x09C): the passes that took its walk freezes and its black screen out."""

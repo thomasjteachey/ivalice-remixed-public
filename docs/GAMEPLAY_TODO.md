@@ -5,7 +5,7 @@ is, and what it waits on. The technical details (what ReMixed's code does, where
 [MECHANICS.md](MECHANICS.md) and [REMASTER.md](REMASTER.md); data held back is in
 [the build report](generated/mod-build.md).
 
-**Progress: 90% of gameplay** (106 done, 13 open: 8 small, 5 medium, 0 large). Worked out from this list by
+**Progress: 91% of gameplay** (106 done, 14 open: 10 small, 4 medium, 0 large). Worked out from this list by
 `python -I tools/todo_progress.py`, open items weighted by size (small 1, medium 3, large 15) and done ones at 2 each,
 and updated with every change to the list. Everything outside the story and display ports is ported or settled
 (the formulas ReMixed rewrote in place were the last, 2026-11-12; ReMixed's own battles writing their units back,
@@ -564,6 +564,23 @@ battle, Testing).
   Lionel's scene with two Agrias sent the guest away and kept the level-20 party one
   (`tests/quick/lionel-dismisses-the-guest.txt`), and with only a party Agrias sent nobody away
   (`tests/quick/lionel-keeps-a-party-agrias.txt`). Riovanes's Rafa goes the same way, not run in the game. *small*
+- [ ] Agrias came back at level 12 at Bariaus Valley instead of as the level-18 Agrias of the player's side chapter
+  1-A (a player, 2026-11-30: "I still got a level 12 Agrias when I re-recruited her"). ReMixed never sends her away:
+  its Bariaus Valley takes its guest Agrias from the roster, so 1-A's Agrias (or, without 1-A, the guest who fought
+  through chapter 2) joins for good with her levels, abilities and gear. The port runs the remaster's scenes, which
+  send the guest away at Lionel and make a new Agrias at Bariaus Valley, always at level 12. Mustadio went the same
+  way: sent away at Goug and made again at level 12, where ReMixed keeps him too. Now Lionel and Goug send nobody
+  away; Agrias stays a guest until Bariaus Valley (in the Units list as a guest meanwhile, as in ReMixed, after the
+  remaster's "Guest Departure" card at Lionel), and Bariaus Valley's battle and Goug's take the guest herself. A New
+  Game+ party's own Agrias and Mustadio are left as they were. A save already past Lionel (or Goug) with this build
+  can't have her back: the old build sent her away there, so she comes back at level 12 as before. Riovanes Castle
+  Gate's Rafa still goes the remaster's way (her rejoin is made from data at the party's level); keeping her is its
+  own item, as her scene shows the battle-end screens first. Self-tested offline. Seen on the laptop (2026-11-30):
+  Bariaus Valley's battle with a level-18 guest Agrias had her on the field at Lv 18, none at 12
+  (`tests/quick/bariaus-valley-agrias-returns.txt`), and Goug's battle took the guest Mustadio onto his party sprite
+  set, a guest still (`tests/quick/goug-mustadio-returns.txt`, passes). Still to see: her join at Bariaus Valley's end.
+  The battle started on its own didn't end once its enemies were down, so the case never reached it; it's the
+  remaster's own join from a guest slot, as Beowulf's at Gollund. *small*
 - [x] Boxes in Beowulf and Reis's camp by Lionel ran into the window's top edge, four rows high (a tester,
   2026-11-28). The port's doing: ReMixed on the PS1 shows a list of answers with a sentence before it in two boxes,
   the sentence and then the answers (Beowulf's "Time certainly flies, doesn't it?" and his three answers), but the

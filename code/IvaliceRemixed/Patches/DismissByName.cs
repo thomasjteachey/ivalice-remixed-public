@@ -16,6 +16,10 @@ namespace IvaliceRemixed.Patches;
 /// left the guest, and her rejoin at Bariaus Valley (refused while any slot has her sprite set) left that guest in
 /// place for good (a player, 2026-11-29); a New Game+ party, whose Agrias and Rafa keep the guests out of their joins
 /// (<see cref="RosterGuard"/>), lost them.</para>
+/// <para>An id with <see cref="GuestStays"/> set sends nobody away: the build writes it into the departures of guests
+/// ReMixed keeps, Lionel's Agrias (event 158) and Goug's Mustadio (event 165) (tools/build_mod.py DISMISS_GUEST_STAYS).
+/// The guest stays in her guest slot, and the battle of her return loads her from there
+/// (<see cref="OldGuests.LoadReturningGuests"/>), her levels with her, as ReMixed has her.</para>
 /// Installed with ReMixed's events (<see cref="RemixedEvents"/>).
 /// </summary>
 /// <remarks>
@@ -24,7 +28,8 @@ namespace IvaliceRemixed.Patches;
 /// whose sprite set (+0) is the id; then (0x23D56F) none found goes on (je 0x23B60D), or the record's equipment goes
 /// back to the inventory and +1 becomes 0xFF. The 10 bytes of that test become a jump to <see cref="StubCode"/>, which
 /// looks again by the name id (+0x230) when the sprite set found none, from slot 1 as the remaster does (a
-/// <see cref="GuestOnly"/> id, which no sprite set matches, in the guest slots by its low byte instead), and goes on to
+/// <see cref="GuestOnly"/> id, which no sprite set matches, in the guest slots by its low byte instead; a
+/// <see cref="GuestStays"/> id finds nobody), and goes on to
 /// the game's own dismissal with r8d, r9 and rdx set as its loop leaves them. It touches rax and the flags, which the
 /// code after sets before reading.
 /// </remarks>
@@ -38,6 +43,9 @@ internal static unsafe class DismissByName
     /// <summary>DismissUnit's id with this bit: a guest of the sprite set in its low byte (no sprite set or story name id
     /// is that high).</summary>
     internal const int GuestOnly = 0x8000;
+    /// <summary>DismissUnit's id with this bit (and not <see cref="GuestOnly"/>'s): nobody goes, the guest of the sprite set
+    /// in its low byte stays.</summary>
+    internal const int GuestStays = 0x4000;
 
     // For the offline check.
     internal static nint SiteAt { get; private set; }
@@ -88,7 +96,12 @@ internal static unsafe class DismissByName
         a.Jump(0x75, "found");                                // jne
         a.Emit(0x66, 0x41, 0x81, 0xFC);                       // cmp r12w, GuestOnly
         a.Emit(BitConverter.GetBytes((ushort)GuestOnly));
-        a.Jump(0x72, "byName");                               // jb: an ordinary id
+        a.Jump(0x73, "guestOnly");                            // jae
+        a.Emit(0x66, 0x41, 0x81, 0xFC);                       // cmp r12w, GuestStays
+        a.Emit(BitConverter.GetBytes((ushort)GuestStays));
+        a.Jump(0x73, "none");                                 // jae: the guest stays, nobody dismissed
+        a.Jump(0xEB, "byName");                               // jmp: an ordinary id
+        a.Label("guestOnly");
         a.Emit(0x41, 0xB8);                                   // mov r8d, the first guest slot
         a.Emit(BitConverter.GetBytes(OldGuests.FirstGuestSlot));
         a.Label("guests");

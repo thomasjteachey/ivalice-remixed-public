@@ -1,0 +1,26 @@
+# Bariaus Valley on a save an earlier build made past Lionel: its DismissUnit freed the guest Agrias's place (+1 0xFF)
+# and left the rest of her record (a player's save, 2026-11-30: 1-A's Agrias at level 20 in freed guest place 52). With
+# no guest and no party Agrias, the battle's making takes that record up again (Patches/OldGuests.cs Leftover, Revive)
+# and loads her from it, where the remaster would make a level-12 Agrias. The test save: her record copied into guest
+# place 52 and freed (copy roster ... free=1), the story at the battle (var 0x6E 0x1B). The battle is started as
+# bariaus-valley-agrias-returns.txt starts it; the case ends with her on the field (that battle, started on its own,
+# doesn't end once its enemies are down).
+#   python -I tools/quick_test.py --restart --stop tests/quick/bariaus-valley-freed-agrias.txt
+name Bariaus Valley takes up a freed level-20 Agrias
+wait world depth=1 state=0 timeout=30
+setvar 0x6E 0x1B
+copy roster 0 52 sprites=0x1E job=0x1E name_id=0x1E level=20 free=1
+show roster
+send speed 5
+scenario 0xB0 event=0xB0
+wait log "formation: screen open" press=RETURN every=1 timeout=300
+formation units=1
+wait log "loaded event 176" timeout=120
+setvar 0x27 0xB0
+wait log "loaded from guest slot 52, level 20" press=RETURN every=1.5 timeout=300
+wait log "taken up again" timeout=10
+wait unit sprites=0x1E present=1 press=RETURN every=1.5 timeout=300
+show units
+expect unit sprites=0x1E level=20
+expect unit sprites=0x1E level=12 count=0
+shot agrias-on-the-field

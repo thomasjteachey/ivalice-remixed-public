@@ -4377,6 +4377,20 @@ REMASTER_SPRITE_SET_OPS = {0x47: "AddGhostUnit", 0x7A: "DismissUnit"}
 # lost them there. Its id's high byte gets this mark (the id is a halfword; the remaster's is 0), which no sprite set
 # matches, and the code mod's DismissUnit (Patches/DismissByName.cs GuestOnly) looks for it in the guest slots alone.
 DISMISS_GUEST_ONLY = 0x80
+# ReMixed sends neither Agrias nor Mustadio away as chapter 2's guests: its Bariaus Valley loads its guest Agrias from
+# the roster (its entry 0x12F, "Load Formation"), as its Goug does Mustadio (0x12B, "Join After Event, Load
+# Formation"), so they join for good at the levels they had as guests (after side chapter 1-A, 1-A's Agrias at hers).
+# The remaster sends each away (Lionel's event 158, DismissUnit 0x34; Goug's event 165, DismissUnit 0x22) and makes him
+# or her afresh from battle data: Agrias at level 12 (entry 0x19D), Mustadio as a new guest at level 12 (0x19B), who
+# joins for good at 0x19C (a player who had 1-A's Agrias at level 18, 2026-11-30: "I still got a level 12 Agrias when I
+# re-recruited her"). These DismissUnits get this mark instead (no sprite set or name id is that high), and the code
+# mod's DismissUnit sends nobody away for it (Patches/DismissByName.cs GuestStays); the guest stays in her guest slot,
+# and the rejoin's battle loads her from there (Patches/OldGuests.cs LoadReturningGuests). Not Riovanes Castle Gate's
+# Rafa (event 281), whose scene shows its battle-end screens before her departure: still DISMISS_GUEST_ONLY.
+DISMISS_GUEST_STAYS = 0x40
+# The stock DismissUnit's id (its sprite set) -> the mark its departure gets: the guest-only ones (REMASTER_OLD_GUESTS'
+# Lionel and Riovanes) and the departures whose guest stays. 0x22 is no moved sprite set: its DismissUnit keeps its id.
+GUEST_DEPARTURES = {0x34: DISMISS_GUEST_STAYS, 0x19: DISMISS_GUEST_ONLY, 0x22: DISMISS_GUEST_STAYS}
 # 0.9.32 to 0.9.38 shipped Riovanes Castle Gate's closing (event 281) with a "guard" around its six battle-end screens
 # (DisplayConditions 2-7), written in the upgrade's instructions (If, SETVar, LoadAddress, Else, SaveAddress, EndIf).
 # Event 281 is the remaster's own script, which the remaster's interpreter runs, and to it an opcode below 0x10 ends
@@ -4393,9 +4407,12 @@ STRIPPED_SCREEN_GUARDS = {"event281.e": (bytes.fromhex("01 AF 02 00 00 00 C1 00 
 # taken the guest out). The code mod moves such a roster record to the new sprite set (and job) as a battle's units
 # are made, while the story is before that point; ReMixed's Ashley (0x34) has a name id of her own (ASHLEY_NAME) and
 # comes later, at progress 0x25, so a record of hers is never moved (before her name, a test save from chapter 1 would
-# have had her guest record moved to Agrias's). Agrias is a guest from progress 0xF (event 117) until event 158 sets
-# 0x16; Rafa from 0x26 (event 261) until event 281 (progress 0x28; event 298 sets 0x29).
-REMASTER_OLD_GUESTS = {0x34: (0x34, 0x16), 0x19: (0x19, 0x29)}
+# have had her guest record moved to Agrias's). Agrias is a guest from progress 0xF (event 117) until she rejoins at
+# Bariaus Valley (entry 0x19D, at progress 0x1B: its opening, event 176, comes after event 174 sets it, and its end,
+# event 179, has her join, then sets 0x1C; Lionel's event 158 no longer sends her away, DISMISS_GUEST_STAYS); Rafa from
+# 0x26 (event 261) until event 281 (progress 0x28; event 298, her rejoin, sets 0x29). The same progress is where the
+# code mod's repair of a guest an earlier build left behind starts.
+REMASTER_OLD_GUESTS = {0x34: (0x34, 0x1C), 0x19: (0x19, 0x29)}
 # The remaster's code names one sprite set itself: event instruction 0xC3 (0x214284) takes a character's battle unit for
 # the unit cards that follow, and when the unit can't be found by its id (a crystal, a chest: 0x226A18 answers 2000) it
 # looks, in event 0x119 for character 0x19 only (Riovanes Castle Gate's closing, event 281), for the battle unit
@@ -8672,12 +8689,34 @@ def moved_sprite_set_bytes(uses: list[tuple[int, int]]) -> set[int]:
     return {at + 1 for at, _ in uses} | {at + 2 for at, op in uses if op == 0x7A}
 
 
+def unmoved_guest_departures(table: bytes, code: bytes, name: str) -> list[int]:
+    """The offsets of a remaster script's unmarked DismissUnits of a guest departure (GUEST_DEPARTURES) whose sprite set
+    isn't a moved one (Goug's 0x22), read as the game reads it to its END: write_remaster_sprite_sets marks their high
+    byte alone."""
+    found, at = [], 0
+    while at < len(code) and code[at] != 0xDB:
+        if (code[at] == 0x7A and at + 2 < len(code) and code[at + 1] in GUEST_DEPARTURES
+                and code[at + 1] not in REMASTER_MOVED_SPRITE_SETS and code[at + 2] == 0):
+            found.append(at)
+        at += remaster_instruction_size(table, code, at)
+    if at >= len(code):
+        raise ValueError(f"{name} can't be read to its END, so its guest departures can't be checked")
+    return found
+
+
+def own_script_bytes(table: bytes, stock: bytes, name: str) -> set[int]:
+    """The bytes of a stock remaster script write_remaster_sprite_sets may change: its moved sprite sets' and its guest
+    departures' marks."""
+    return (moved_sprite_set_bytes(remaster_sprite_set_uses(table, stock, name))
+            | {at + 2 for at in unmoved_guest_departures(table, stock, name)})
+
+
 def own_sprite_set_moves(table: bytes, code: bytes, stock: bytes, name: str) -> bool:
     """Whether a shipped remaster script is the stock one but for bytes write_remaster_sprite_sets changes (an earlier
     build's output of it, which a change to what it writes must not keep)."""
     if len(code) != len(stock) or code == stock:
         return False
-    own = moved_sprite_set_bytes(remaster_sprite_set_uses(table, stock, name))
+    own = own_script_bytes(table, stock, name)
     return all(a == b or k in own for k, (a, b) in enumerate(zip(code, stock)))
 
 
@@ -8707,14 +8746,20 @@ def write_remaster_sprite_sets(cfg: dict) -> str:
                 sys.exit(f"{stock.name}: {REMASTER_SPRITE_SET_OPS[op]} names 0x{old:02X}, whose units became generics "
                          f"(0x{new:02X}), which have no sheet of their own to name")
             code[at + 1] = new
-            guest = op == 0x7A and old in REMASTER_OLD_GUESTS
-            if guest:
-                code[at + 2] = DISMISS_GUEST_ONLY
+            mark = GUEST_DEPARTURES.get(old) if op == 0x7A else None
+            if mark is not None:
+                code[at + 2] = mark
             done.append(f"{stock.stem} {REMASTER_SPRITE_SET_OPS[op]} 0x{old:02X} to "
-                        + (f"the guest 0x{new:02X}" if guest else f"0x{new:02X}"))
-        if uses or stock.stem in stripped:
-            # Proof: what's shipped is the stock script but for the sprite sets moved (same length, those bytes only).
-            moved = moved_sprite_set_bytes(uses)
+                        + (f"0x{new:02X}" if mark is None else
+                           f"the guest 0x{new:02X}" + (", who stays" if mark == DISMISS_GUEST_STAYS else "")))
+        kept = unmoved_guest_departures(table, bytes(code), stock.name)
+        for at in kept:
+            code[at + 2] = GUEST_DEPARTURES[code[at + 1]]
+            done.append(f"{stock.stem} DismissUnit 0x{code[at + 1]:02X}: the guest stays")
+        if uses or kept or stock.stem in stripped:
+            # Proof: what's shipped is the stock script but for the sprite sets moved and the departures marked (same
+            # length, those bytes only).
+            moved = moved_sprite_set_bytes(uses) | {at + 2 for at in kept}
             if len(code) != len(original) or any(a != b and k not in moved for k, (a, b) in enumerate(zip(code, original))):
                 sys.exit(f"{stock.name} as shipped differs from the stock script in more than its moved sprite sets")
             out.mkdir(parents=True, exist_ok=True)
@@ -10419,7 +10464,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.58"
+RELEASE_VERSION = "0.9.59"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:
