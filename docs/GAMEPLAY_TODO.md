@@ -1456,6 +1456,15 @@ Reported by a player:
   separate saves and fast-forward still wait for a restart). Checked offline; whether this was the player's case
   isn't known yet (their log would say: "scenario 0x2 ... hands on to"). To see: tick it with the game open, start
   a new game, the tunnel after the chapel. *small*
+- [x] In Chapter 3 New Game+, the frog scene said "? joined the party as a guest" at level 0, and Yuguo Woods showed
+  that empty unit before the game crashed (a tester's 2026-11-30 report). The party already had Rapha, so the repeat
+  join guard kept out her guest copy; both later scenes still tried to load that missing guest from a guest slot.
+  Where a party Rafa exists and no guest does, the battle-unit maker now lends her party record to the guest load,
+  links the made unit back to her party slot, and skips the redundant guest join. The frog scene completed with one
+  party Rafa and no guest (`tests/quick/rafa-frog-new-game-plus.txt`); Yuguo Woods started with her at level 42 and no
+  empty on-field unit, then reached victory, its next story events and the world map with one Rafa in the roster
+  (`tests/quick/rafa-yuguo-new-game-plus.txt`). Both passed in the hidden PC game. The tester's own
+  save was unavailable, so that save's outcome still needs confirmation. *medium*
 - [x] The game closed at the end of the battle at Riovanes Castle's gate, a few seconds after "Pray let them be safe.
   Alma...and Rapha, too." (a tester on 0.9.22), and in the frog scene before it Rafa was another character's sprite
   and face, with "? joined the party as a guest" at level 0. The port moved the remaster's Rafa off sprite set 0x19

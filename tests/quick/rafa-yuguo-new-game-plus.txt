@@ -1,0 +1,19 @@
+# Yuguo Woods (event 271, entry 0x1AE) loads the guest Rafa that a New Game+ party may never have acquired. With
+# party Rafa in slot 2 and no guest, the story unit must load from that party record, not become a level-0 "?".
+#   python -I tools/quick_test.py --restart --stop tests/quick/rafa-yuguo-new-game-plus.txt
+name Yuguo Woods with a New Game+ party Rafa
+wait world depth=1 state=0 timeout=30
+copy roster 0 2 sprites=0x29 job=0x29 name_id=0x29 level=42
+expect roster name_id=0x29 count=1
+expect roster name_id=0x19 count=0
+scenario 0x10F event=0x10F
+wait log "formation: screen open" press=RETURN every=1 timeout=120
+formation units=1
+wait unit battle_id=0x19 sprites=0x29 present=1 press=RETURN every=1 timeout=120
+expect unit battle_id=0x19 sprites=0x29 job=0x29 level=42 present=1
+expect unit sprites=0 job=0 present=1 count=0
+expect roster name_id=0x29 count=1
+wait unit player=1 present=1 press=RETURN every=2 timeout=180
+defeat
+advance world every=1 shots=0 timeout=600
+expect roster name_id=0x29 count=1

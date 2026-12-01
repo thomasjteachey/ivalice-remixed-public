@@ -1,0 +1,16 @@
+# In New Game+, Rafa can already be in the party when Yardow would add her as a guest. The duplicate guest is
+# correctly skipped, but the frog scene (event 270, entry 0x1AD) still loads her from a guest slot. It must use the
+# existing party record, with no empty level-0 unit and no second Rafa joined after the scene.
+#   python -I tools/quick_test.py --restart --stop tests/quick/rafa-frog-new-game-plus.txt
+name Rafa's frog scene with a New Game+ party Rafa
+wait world depth=1 state=0 timeout=30
+copy roster 0 1 sprites=0x29 job=0x29 name_id=0x29 level=42
+expect roster name_id=0x29 count=1
+expect roster name_id=0x19 count=0
+scenario 0x10E event=0x10E
+wait log "loads event 270 in place of event" timeout=50
+expect unit battle_id=0x80 graphic=0x29 job=0x29 level=42
+show slots
+advance event 4 every=0.6 shots=0 timeout=480
+expect roster name_id=0x29 count=1
+expect roster name_id=0x19 count=0
