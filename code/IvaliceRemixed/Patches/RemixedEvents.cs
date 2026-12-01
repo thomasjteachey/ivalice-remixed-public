@@ -274,6 +274,14 @@ internal static unsafe class RemixedEvents
     /// <summary>The upgrade's words (its variables 0xB00–0xB7F and the text values), or null without it.</summary>
     internal static int* Words => Api == null ? null : (int*)Api.Words;
 
+    // Private event word 0xB7D, read by Chocobo Defense's victory in the generated script.
+    internal static void SkipChocoboResults(bool skip)
+    {
+        var words = Words;
+        if (words != null)
+            words[0x7D] = skip ? 1 : 0;
+    }
+
     /// <summary>An event variable's word (an id below 0x80), or 0 without the upgrade.</summary>
     internal static int Word(int id) => Api != null && id is >= 0 and < 0x80 ? Api.GetVariable(id) : 0;
 

@@ -1,0 +1,15 @@
+# Reproduces the victory stall from a Chocobo Defense midbattle autosave with the player turn available.
+# Start the harness at the title with --start --title --keep-saves --no-fast-forward.
+name Resumed Chocobo Defense reaches the Treasure Wheel after victory
+wait log "a battle resumed from a save is scenario 0x1ED again" press=RETURN every=2 timeout=180
+send var 0x6E
+send testmode record
+wait unit player=1 present=1 turn=1 timeout=120
+defeat
+key DOWN times=3 wait=1
+key RETURN wait=2
+key RETURN wait=2
+wait log "condition set 4 fires" timeout=120
+advance event 872 timeout=90 every=1
+expect var 0x27 0x368
+expect var 0x15 0x19B

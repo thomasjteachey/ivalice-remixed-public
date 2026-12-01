@@ -5201,6 +5201,9 @@ TAVERN_HOME = bytes([0xAE, 0xD4, 0x00, 0x01, 0x00])
 AFTER_BATTLE_RESULTS = b"".join(bytes([0x78, state, 0x3C, 0xE5, 0x38, 0x00]) for state in range(2, 7))
 AFTER_BATTLE_WRITE_BACK = bytes([0x78, 0x07, 0x3C, 0xE5, 0x38, 0x00])
 AFTER_BATTLE_HOME = AFTER_BATTLE_RESULTS + AFTER_BATTLE_WRITE_BACK + TAVERN_HOME
+# On a resumed Chocobo Defense, the native victory already showed the spoils. Replaying states 2-6 can
+# leave the results task waiting indefinitely. Skip those states on resume and still run the roster writer.
+CHOCOBO_RESULTS_GUARD = bytes.fromhex("af 00 00 7d 0b 00 01")  # SET_VAR 0, 0xB7D; NOT; IF
 # A same-battlefield return must write the roster without entering the remaster's display state 7, which tears down
 # the live map before the returned preset's post-battle event begins. 0xC5 is a mod-owned EIU native routine address,
 # audited globally below and registered as RemixedEvents.LiveBattleWriteBack.
@@ -7600,6 +7603,11 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
             live_write_backs[ours] = live_made
         if not made and not live_made and saves_guest and scene is None and ours not in AFTER_SPLITS.values():
             sys.exit(f"ReMixed's 0x{theirs:X} saves a guest at its end, but hands on to no write-back (AFTER_BATTLE_HOME)")
+        if theirs == 0xA8:
+            if made != 1 or ps1.count(AFTER_BATTLE_HOME) != 1:
+                sys.exit("Chocobo Defense's results sequence isn't where the build expects it")
+            ps1 = ps1.replace(AFTER_BATTLE_HOME, CHOCOBO_RESULTS_GUARD + AFTER_BATTLE_RESULTS + bytes([0x04])
+                              + AFTER_BATTLE_WRITE_BACK + TAVERN_HOME)
         ps1 = drop_code(ps1, lengths, EVENT_CODE_DROPS.get(theirs))
         if theirs in MENU_BATTLES and scene is None:  # the scene's run hands on to the battle's (MENU_NOTE)
             back = REMIXED_SCENARIOS[MENU_BATTLES[theirs]]
@@ -10464,7 +10472,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.60"
+RELEASE_VERSION = "0.9.61"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:

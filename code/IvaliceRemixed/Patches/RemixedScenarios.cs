@@ -619,6 +619,7 @@ internal static unsafe class RemixedScenarios
         {
             ResetVictoryObservation();
             _battleMarkPending = true;
+            RemixedEvents.SkipChocoboResults(false);
         }
         _lookupsAliased = 0;
         _revealPending = false;
@@ -1260,6 +1261,7 @@ internal static unsafe class RemixedScenarios
             LoadPreset(preset, scenario);
             _markedPreset = preset;
             _revealPending = true;
+            RemixedEvents.SkipChocoboResults(scenario == 0x1ED);
             _log?.Info($"remixed scenarios: a battle resumed from a save is scenario 0x{scenario:X} again, with its "
                        + $"conditions 0x{preset:X} (var 0x{BattleMarkVariable:X})");
             return;
@@ -1292,6 +1294,7 @@ internal static unsafe class RemixedScenarios
                     _log?.Warn($"remixed scenarios: a battle continued with no mark (var 0x27 = 0x{now:X}) could be "
                                + $"any of {others} of ReMixed's: left as it is");
                 _revealPending = mark != 0;
+                RemixedEvents.SkipChocoboResults((mark & 0xFFFF) == 0x1ED);
             }
         }
         if ((mark & 0xFFFF) == 0)
