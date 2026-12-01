@@ -1,16 +1,24 @@
 # Side chapter 1-A's end under Orbonne (ReMixed's event 0x11A, the port's scenario 0x07F): Delita comes in through
 # the vault's door, fights Whitney (swords drawn on both sides), and takes Ovelia away. A tester (2026-11-29, bug
-# 39) saw the swords "detach in motion" and Delita placed wrong as he grabs Ovelia. Filmed from the door opening to
-# the next scene's load, a frame every third of a second, for a side-by-side with the PS1's (step.py wm
-# "scenario 11A; film orb 2800 4 - CIRCLE 40", the fight from about frame 2360).
+# 39) saw the swords "detach in motion" and Delita placed wrong as he grabs Ovelia. Capture the sword exchange
+# and grab at normal speed for visual review. Trace offsets below refer to the running event, 4 past the file offset.
+# PS1 reference: step.py wm "scenario 11A; film orb 2800 4 - CIRCLE 40", with the fight from about frame 2360.
 #   python -I tools/quick_test.py --restart --stop tests/quick/orbonne-vault-fight.txt
 name 1-A's end under Orbonne: the fight and Ovelia taken (0x11A)
 wait world depth=1 state=0 timeout=20
 scenario 0x7F
 wait log "loaded event 127" timeout=90
+expect var 0x27 0x7F
 send speed 5
 wait log "event 127's message (3|11) shown" press=RETURN every=1 timeout=300
 send speed off
-wait log "map movements: scenario 0x7F's field object 2 moves the redrawn map as the remaster's scene 233's" press=RETURN every=4 timeout=180
-wait log "remixed scenarios: loading event (?!127)" press=RETURN every=3 film=fight film_every=0.33 timeout=120
-shot after
+send trace on
+# Start at the parallel action's group marker. The trace skips its individual instructions.
+wait log "step 0x5C6 op 0x2A" press=RETURN every=2 timeout=90
+wait log "step 0x64C op 0x11" film=sword-exchange film_every=0.33 timeout=40
+film sword-thrust 4 every=0.33
+# Start at Delita's last line before he approaches Ovelia. Continue through both actors entering the grab pose.
+wait log "step 0x867 op 0x10" press=RETURN every=2 timeout=60
+wait log "step 0x922 op 0x2A" press=RETURN every=2 film=grab film_every=0.33 timeout=45
+wait log "step 0x8D2 op 0x2A" timeout=2
+film grab-pose 3 every=0.33
