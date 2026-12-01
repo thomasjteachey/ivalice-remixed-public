@@ -1792,6 +1792,15 @@ DISPATCH_UI_TEXT = {
     # The same for the Depths of Murond's postings (VISITS), which are no missions.
     "visit_accept": "Go there?   <keyicon=ok> Yes   <keyicon=cancel> No",
     "visit_accepted": "Traveling to the Depths of Murond.",
+    "buyback": "Buyback",
+    "buyback_button": "Buy back equipment broken in battle.",
+    "buyback_help": "Select equipment to buy back.",
+    "buyback_items": "Equipment",
+    "buyback_available": "Available",
+    "buyback_price": "Price",
+    "buyback_empty": "No broken equipment is available for buyback.",
+    "buyback_amount": "Choose the amount to buy back.",
+    "buyback_confirm": "Buy Back",
 }
 # The Tavern's left menu (UIMenuButtonLeft: labels, descriptions, actions): row 3 Rumors and Errands, row 7 the same
 # with Errands locked ("???"). Dispatch Missions replaces Errands, as ReMixed's replaces vanilla's errands: row 3's
@@ -1836,7 +1845,12 @@ def write_options_page(cfg: dict) -> str:
     listing["reveal"] = {"dialog": dialog}
     def required_text(db: sqlite3.Connection) -> str:
         db.execute('update "UI-en" set Text = ? where Key = ?', (REQUIRED_UNIT_WORDS, REQUIRED_UNIT_TEXT))
-        return f"; text {REQUIRED_UNIT_TEXT} reworded for any required unit"
+        # The Den's Sell add-on caches these headings before Buyback is selected. Neutral wording
+        # fits both carcass sales and gear purchases, including the confirmation panel.
+        for key in (1694, 1714, 2105, 2117, 2152, 2153):
+            db.execute('update "UI-en" set Text = ? where Key = ?', ("Price", key))
+        db.execute('update "UI-en" set Text = ? where Key = ?', ("Total", 2127))
+        return f"; text {REQUIRED_UNIT_TEXT} and Den price headings reworded"
     said = [add_nxd_rows(cfg, "ui.en", "UI-en", {k: {"Unknown0": 0, "Text": v} for k, v in texts.items()},
                          "0004.en.pac", edit=required_text),
             replace_nxd_rows(cfg, "configcategory", "ConfigCategory", {OPTIONS_PAGE_CATEGORY: [category]}),
@@ -3005,9 +3019,52 @@ def tavern_menu_rows(cfg: dict, texts: dict[str, int]) -> str:
         row["Unknown10"] = json.dumps(notes + [texts["missions_button"]], separators=(",", ":"))
         row["Unknown18"] = json.dumps(actions + [actions[0]], separators=(",", ":"))
         rows[key] = [row]
+    found = db.execute('select * from "UIMenuButtonLeft" where Key = 5').fetchone()
+    den = dict(zip(columns, found)) if found else {}
+    labels, notes, actions = (json.loads(den.get(c) or "null") for c in ("Unknown8", "Unknown10", "Unknown18"))
+    if actions != [11, 12] or len(labels) != 2 or len(notes) != 2:
+        db.close()
+        raise SystemExit(f"UIMenuButtonLeft row 5 isn't the Poachers' Den menu: {den}")
+    den.pop("Key")
+    den["Unknown8"] = json.dumps(labels + [texts["buyback"]], separators=(",", ":"))
+    den["Unknown10"] = json.dumps(notes + [texts["buyback_button"]], separators=(",", ":"))
+    # The Outfitter's Buy action supplies a purchase icon for the new button; TopFrame handles its selection.
+    den["Unknown18"] = json.dumps(actions + [1], separators=(",", ":"))
+    rows[5] = [den]
     db.close()
     return (replace_nxd_rows(cfg, "uimenubuttonleft", "UIMenuButtonLeft", rows)
-            + " (Dispatch Missions in place of the Tavern's Errands, and Missions)")
+            + " (Tavern Missions and Poachers' Den Buyback buttons)")
+
+
+def buyback_poach_items(cfg: dict) -> str:
+    """Give the Den's separate Buyback view native names and item output records for each gear key."""
+    db = sqlite3.connect(nxd_sqlite(cfg, "item.en", "0004.en.pac"))
+    db.row_factory = sqlite3.Row
+    items = db.execute('select * from "Item-en" where Key between 1 and 260').fetchall()
+    db.close()
+    poach = sqlite3.connect(nxd_sqlite(cfg, "poachitem.en", "0004.en.pac"))
+    poach.row_factory = sqlite3.Row
+    template = dict(poach.execute('select * from "PoachItem-en" where Key = 1').fetchone())
+    poach.close()
+    template.pop("Key")
+    # This NXD uses a dense keyed index in the game. Fill 97..256 and any unnamed item keys so its
+    # runtime maximum key reaches the Buyback rows; sparse SQLite keys alone stop at the row count.
+    rows = {}
+    for key in range(97, 0x205):
+        row = template.copy()
+        row.update(Unknown8="Buyback", UnknownC="buyback", Unknown10="buyback", Unknown14="Buyback",
+                   Unknown18="", Unknown2C=0, Cost=1, SellPrice=0, IconId=0, IsRare=0)
+        rows[key] = row
+    for item in items:
+        if not item["Name"]:
+            continue
+        row = template.copy()
+        row.update(Unknown8=item["Name"], UnknownC=item["NameSingular"] or item["Name"],
+                   Unknown10=item["NamePlural"] or item["Name"], Unknown14=item["Name2"] or item["Name"],
+                   Unknown18=item["Description"] or "", Unknown2C=item["Key"],
+                   Cost=1, SellPrice=0, IconId=0, IsRare=0)
+        rows[0x100 + item["Key"]] = row
+    return add_nxd_rows(cfg, "poachitem.en", "PoachItem-en", rows, "0004.en.pac").split(" (")[0]
 
 
 BATTLE_OPENING = (1, 0x1FD, 1)  # a battle's first set: "var 0x1FD = 1 -> its event", its opening
@@ -10563,7 +10620,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.66"
+RELEASE_VERSION = "0.9.67"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:
@@ -10967,6 +11024,7 @@ def main() -> None:
         line, brave_story_people = write_brave_story_pages(cfg)
         print(f"  {'Brave Story pages':24} " + line)
         print(f"  {'Options page, reveal':24} " + write_options_page(cfg))
+        print(f"  {'Den buyback items':24} " + buyback_poach_items(cfg))
         # After the options page, which numbers Reveal Treasures' hint among the UI texts it adds.
         print(f"  {'Button bar':24} " + build_job_menu_guide(cfg, reveal_hint_text))
         print(f"  {'Dispatch Missions':24} " + write_dispatch_text(cfg, test_evt))
