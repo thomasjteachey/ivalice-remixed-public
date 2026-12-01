@@ -1076,6 +1076,25 @@ def cmd_sprites(_: argparse.Namespace) -> None:
     print(f"  listed: {listed}")
 
 
+def cmd_sprite_positions(_: argparse.Namespace) -> None:
+    """One snapshot of each live sprite's base, local, and motion XYZ offsets."""
+    base = image_base()
+    pool = peek_bytes(base + SPRITE_OBJECTS, SPRITE_OBJECT_COUNT * SPRITE_OBJECT_SIZE)
+    for k in range(SPRITE_OBJECT_COUNT):
+        at = k * SPRITE_OBJECT_SIZE
+        if not int.from_bytes(pool[at:at + 4], "little"):
+            continue
+        obj = at + 8
+        unit = int.from_bytes(pool[obj + 0x148:obj + 0x150], "little")
+        start = base + BATTLE_UNITS
+        battle = (unit - start) // UNIT_SIZE if start <= unit < start + BATTLE_UNIT_COUNT * UNIT_SIZE else None
+        xyz = [tuple(int.from_bytes(pool[obj + off + axis:obj + off + axis + 2], "little", signed=True)
+                     for axis in (0, 2, 4)) for off in (0x4C, 0x5C, 0x6C)]
+        print(f"  sprite {k}: graphic 0x{pool[obj + 0xA]:02X} battle unit {battle} "
+              f"base {xyz[0]} local {xyz[1]} motion {xyz[2]} "
+              f"total {tuple(sum(p[i] for p in xyz) for i in range(3))}")
+
+
 def cmd_slots(_: argparse.Namespace) -> None:
     """The battle units in use (.data 0x1853CE0, 21 of 0x200 bytes) with the fields that tie them to the roster: +0
     sprite set, +1, +2 the roster slot it's written back to at the end (0xFF none), +3 job, +6 its battle-data flags

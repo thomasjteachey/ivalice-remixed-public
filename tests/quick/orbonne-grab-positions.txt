@@ -1,0 +1,23 @@
+# Snapshot Delita's walking/base and sprite offsets immediately after the
+# overlapping SpriteMove/WalkTo and at the grab group. Runtime steps are four
+# bytes beyond event127.e's file offsets.
+name Orbonne grab positions
+wait world depth=1 state=0 timeout=20
+scenario 0x7F
+wait log "loaded event 127" timeout=90
+send speed 5
+wait log "event 127's message (3|11) shown" press=RETURN every=1 timeout=300
+send speed off
+send trace on
+wait log "step 0x4D4 op 0xF1" press=RETURN every=2 timeout=90
+show sprite-positions
+shot after-walk
+# Keep the entire duel at normal speed so the review GIF includes Delita killing Whitney.
+wait log "step 0x867 op 0x10" press=RETURN every=2 timeout=300 film=knight-fight film_every=0.33
+wait log "step 0x922 op 0x2A" press=RETURN every=2 timeout=180 film=approach film_every=0.5
+wait log "step 0x8D2 op 0x2A" press=RETURN every=2 timeout=90
+show sprite-positions
+shot grab-group
+film grab-move 4 every=0.33
+send trace off
+wait log "loaded event 117" press=RETURN every=1.5 film=exit film_every=0.5 timeout=240

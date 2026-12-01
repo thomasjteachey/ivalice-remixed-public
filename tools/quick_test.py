@@ -557,7 +557,7 @@ def run_case(path: Path) -> None:
                     print(f"  state: {harness.send('state')}")
                 else:
                     {"slots": harness.cmd_slots, "roster": harness.cmd_roster, "units": show_units,
-                     "sprites": harness.cmd_sprites}[args[0].lower()](None)
+                     "sprites": harness.cmd_sprites, "sprite-positions": harness.cmd_sprite_positions}[args[0].lower()](None)
             elif command == "advance":
                 # advance world|opening|event N [timeout=S] [every=S] [shots=1]: with shots, a frame of the scene
                 # before each press, in the case's folder (advance-NNNN.png, tenths of a second in).

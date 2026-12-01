@@ -1,0 +1,21 @@
+# Option 2 at Beowulf and Reis's camp: frame Reis's route past Beowulf and down the stairs.
+# The first 18-second film reached only the platform edge on the laptop. Film for longer,
+# then require the scene's world-map handoff; the full battle is beowulf-camp-answer-2.txt.
+name Beowulf camp option two stair descent
+fast-forward off
+wait world depth=1 state=0 timeout=30
+copy roster 0 5 sprites=0x1F job=0x1F name_id=31 right_hand=0x13
+copy roster 0 6 sprites=0x0F job=0x0F name_id=15 right_hand=0x13
+send poke +0x11A7D10 03
+send trace on
+scenario 0x1D5
+wait log "step 0x21A op 0x10" press=RETURN every=1.5 timeout=180
+wait seconds 20
+key DOWN wait=1
+key RETURN wait=1
+wait log "step 0x616 op 0x51" timeout=20
+wait log "step 0x64A op 0x10" press=RETURN every=2 timeout=40
+film stairs 50 every=0.5 press=RETURN
+wait log "step 0xE05 op 0xCD" press=RETURN every=1.5 timeout=300
+shot after-descent
+send trace off

@@ -3679,6 +3679,9 @@ EVENT_CODE_INSERTS: dict[int, list[tuple[bytes, bytes]]] = {
             (bytes.fromhex("3e 02 ff ff ff 00 00 00 80 00"), bytes.fromhex("4d 1e f1 1e 00")),
             (bytes([0xAF, 0x00, 0x00, 0x81, 0x00, 0x01, 0xAE, 0x71, 0x00, 0x0B, 0x00]),
              bytes([0xAE, CHAPTER_3_BRANCH_OPEN & 0xFF, CHAPTER_3_BRANCH_OPEN >> 8, 0x01, 0x00]))],
+    # Grogh Heights' opening fades out before the knight's next beat. The remaster keeps the field covered
+    # through his dialogue and four choices; the PS1 fades back to the map, so do that before his lines.
+    0x113: [(bytes.fromhex("60 00 3c"), bytes.fromhex("3e 02 ff ff ff 00 00 00 3c 00 f1 3c 00 4d 1e f1 1e 00"))],
     # Grog Hill's battle entry reveals the map before formation, but its later 0x114 runs still open their dialogue
     # over black: Agrias's turn (labels 03/04) and Bryn's post-battle scene (label 02, its post-battle run).
     # Reveal in each run, after the scene's own colour fade starts for label 02, so its map is drawn behind the boxes.
@@ -3780,6 +3783,16 @@ SIDE_CHAPTER_A_GUEST = [
      + bytes([0xB0, 0x01, 0x00]) + (_GUEST_ADDRESS & 0xFFFF).to_bytes(2, "little")),
     (bytes.fromhex("ae 00 00 12 00"), bytes([0xAE, 0x00, 0x00, SIDE_CHAPTER_A_GUEST_SLOT, 0x00]))]  # its +1
 EVENT_CODE_PATCHES.setdefault(0x11A, []).extend(SIDE_CHAPTER_A_GUEST)
+# In 0x11A's grab, Delita's base stays two tiles left of Ovelia's. The two PS1 SpriteMoves take his X offset to 20,
+# leaving their enhanced sprites visibly apart (orbonne-grab-positions). Bring only those two moves 20 units nearer;
+# the fight, the walk to (7, 6), and the exit movements keep their original staging.
+ORBONNE_GRAB_MOVES = [
+    (bytes.fromhex("3b 05 00 14 00 00 00 1e 00 00 00 0f 00"),
+     bytes.fromhex("3b 05 00 28 00 00 00 1e 00 00 00 0f 00")),
+    (bytes.fromhex("3b 05 00 14 00 00 00 1e 00 00 00 04 00"),
+     bytes.fromhex("3b 05 00 28 00 00 00 1e 00 00 00 04 00")),
+]
+EVENT_CODE_PATCHES[0x11A].extend(ORBONNE_GRAB_MOVES)
 
 
 def question_box(code: bytes, lengths: bytes, question: tuple[int, int, int] | None) -> bytes:
@@ -7730,6 +7743,8 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
             sys.exit("ReMixed's Treasure Wheel doesn't take its cash-in on Select as the build expects (EVENT_CODE_PATCHES)")
         if theirs == 0x11A and any(ps1.count(new) != 1 or ps1.count(old) for old, new in SIDE_CHAPTER_A_GUEST):
             sys.exit("ReMixed's 0x11A doesn't move 1-A's Agrias as the build expects (SIDE_CHAPTER_A_GUEST)")
+        if theirs == 0x11A and any(ps1.count(new) != 1 or ps1.count(old) for old, new in ORBONNE_GRAB_MOVES):
+            sys.exit("ReMixed's 0x11A doesn't stage Delita's grab as expected (ORBONNE_GRAB_MOVES)")
         made = ps1.count(AFTER_BATTLE_HOME) - raw_code.count(AFTER_BATTLE_HOME)
         live_made = (ps1.count(AFTER_BATTLE_RETURN_HOME) - raw_code.count(AFTER_BATTLE_RETURN_HOME)
                      + ps1.count(AFTER_BATTLE_DEFERRED_HOME) - raw_code.count(AFTER_BATTLE_DEFERRED_HOME))
@@ -10620,7 +10635,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.67"
+RELEASE_VERSION = "0.9.68"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:

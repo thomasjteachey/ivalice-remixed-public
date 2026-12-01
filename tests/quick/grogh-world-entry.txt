@@ -1,0 +1,31 @@
+# Enter Grogh Heights from its world-map node at 1-A story progress 5.
+# Capture the opening reveal and the first field dialogue before testing the later choices.
+name Grogh Heights world entry keeps its field visible
+wait world depth=1 state=0 timeout=30
+setvar 0x2EC 1
+setvar 0x6E 5
+setvar 0xAD 0
+setvar 0xB2 0
+# The clean chapter-1 save does not have 1-A's road or Grogh's node revealed.
+setvar 0x221 1
+setvar 0x226 1
+setvar 0x246 1
+key ESCAPE wait=1
+wait world depth=2 state=1 timeout=10
+wait seconds 2
+key ESCAPE wait=1
+wait world depth=1 state=0 timeout=30
+shot grogh-node
+send trace on
+key F
+wait log "scenario 0x197 sets up" timeout=60
+wait log "step 0x24D op 0x4D" timeout=60
+shot opening-fade
+wait log "step 0x33B op 0x10" timeout=90
+wait seconds 3
+shot first-dialogue
+wait log "step 0x377 op 0x3E" press=RETURN every=1.5 timeout=100
+wait log "step 0x3C0 op 0x10" timeout=90
+wait seconds 3
+shot first-knight
+send trace off
