@@ -3,10 +3,8 @@ using System.Runtime.InteropServices;
 namespace IvaliceRemixed.Patches;
 
 /// <summary>
-/// ReMixed's "equipment taken from your own units isn't lost", the stolen half: an item stolen from one of your units
-/// comes back to the inventory after the battle. With the mod's Broken equipment setting at BackAfterBattle (not
-/// ReMixed's: its broken items go on sale at the Poachers' Den, which the remaster's den has no room for) a broken one
-/// comes back the same way, and so does a katana Draw Out breaks (<see cref="KatanaBreak"/>). Installed by
+/// ReMixed's "equipment taken from your own units isn't lost": stolen gear returns to inventory after battle, while
+/// broken gear and a katana broken by Draw Out go on sale at the Poachers' Den. Installed by
 /// <see cref="Rules"/> with "taken-equipment".
 /// </summary>
 /// <remarks>
@@ -19,9 +17,8 @@ namespace IvaliceRemixed.Patches;
 /// <para>Here: the taking step (0x30BF04; the owner at [0x186AF68], the result at [0x186AF70], the slots u16 at +0x1A)
 /// is hooked to note what a steal took; after the battle end's write-back of the units to the roster (0x2C60E4,
 /// <see cref="BattleEnd"/>) the pool is added to the inventory (0x11A7C00 + item), capped by the game's own count of
-/// owned and equipped (0x278FEC). The pool is cleared at every battle's start. Broken items aren't ported: the
-/// remaster's den only stocks what its own list (NXD table 0xEC) has a row for, which ordinary equipment hasn't (as
-/// with Draw Out's katana break).</para>
+/// owned and equipped (0x278FEC). A separate pool sends broken items to <see cref="BuybackStock"/> after battle, which
+/// adds gear to the Den's list without using its 96 saved carcass counts. Both pools clear at battle start.</para>
 /// </remarks>
 internal static unsafe class TakenEquipment
 {
@@ -33,7 +30,7 @@ internal static unsafe class TakenEquipment
     private static delegate* unmanaged<void*> _taking;      // the original: returns whether anything was taken
     private static byte** _owner, _result;
     private static int _failed;
-    private static readonly byte[] Pool = new byte[Items];
+    private static readonly byte[] Pool = new byte[Items], DenPool = new byte[Items];
 
     /// <summary>The inventory (an owned count per item) and the game's owned-and-equipped count. The offline check uses both.</summary>
     internal static byte* Inventory { get; private set; }
@@ -57,8 +54,8 @@ internal static unsafe class TakenEquipment
 
         _taking = (delegate* unmanaged<void*>)game.Hooks.Hook(
             taking, (nint)(delegate* unmanaged<void*>)&Taking, "the taking of equipment");
-        BattleEnd.OnAfter(game, "the stolen equipment's return", Flush);
-        BattleEvents.OnStart(game, "the stolen equipment's pool", Clear);
+        BattleEnd.OnAfter(game, "taken equipment after battle", Flush);
+        BattleEvents.OnStart(game, "taken equipment pools", Clear);
     }
 
     /// <summary>The inventory (0x11A7C00, an owned count per item) and the game's count of an item owned and equipped
@@ -95,41 +92,43 @@ internal static unsafe class TakenEquipment
     }
 
     /// <summary>
-    /// After the taking: each slot a steal emptied on one of the player's units goes in the pool, and each one a break
-    /// emptied with the Broken equipment setting at BackAfterBattle. Returns how many.
+    /// After the taking: each slot a steal emptied on one of the player's units goes in the return pool; each broken
+    /// slot goes to the Den pool. Returns how many.
     /// </summary>
     internal static int Note(byte* owner, byte* result, ushort* before)
     {
         if (result == null || !Players(owner))
             return 0;
         var stolen = (result[0x12] & Steal) != 0;
-        if (!stolen && ((result[0x12] & Break) == 0 || !BrokenComesBack))
+        if (!stolen && (result[0x12] & Break) == 0)
             return 0;
         var noted = 0;
         var slots = (ushort*)(owner + Slots);
         for (var k = 0; k < SlotCount; k++)
         {
             int item = before[k];
-            if (item is 0 or Empty || item >= Items || slots[k] != Empty || Pool[item] == 0xFF)
+            if (item is 0 or Empty || item >= Items || slots[k] != Empty)
                 continue;
-            Pool[item]++;
+            var pool = stolen ? Pool : DenPool;
+            if (pool[item] == byte.MaxValue)
+                continue;
+            pool[item]++;
             noted++;
-            _game.Log.Info($"taken equipment: item 0x{item:X3} {(stolen ? "stolen from" : "broken on")} unit {owner[Battle.UnitIndex]} comes back after the battle");
+            _game.Log.Info($"taken equipment: item 0x{item:X3} {(stolen ? "stolen from" : "broken on")} unit {owner[Battle.UnitIndex]} " +
+                           (stolen ? "comes back after the battle" : "goes to the Poachers' Den"));
         }
         return noted;
     }
 
-    /// <summary>Whether broken equipment comes back after the battle (the mod's Broken equipment setting).</summary>
-    internal static bool BrokenComesBack => Options.Current.BrokenEquipment == Options.BrokenEquipmentRule.BackAfterBattle;
-
-    /// <summary>A broken item of the player's (Draw Out's katana) back after the battle, with the setting on; whether
-    /// it was pooled.</summary>
+    /// <summary>Pool a player's katana broken by Draw Out for the Den.</summary>
     internal static bool Broken(int item)
     {
-        if (!BrokenComesBack || item is 0 or Empty || item >= Items || Pool[item] == 0xFF)
+        if (item is 0 or Empty || item >= Items)
             return false;
-        Pool[item]++;
-        _game?.Log.Info($"taken equipment: item 0x{item:X3} broken (Draw Out) comes back after the battle");
+        if (DenPool[item] == byte.MaxValue)
+            return false;
+        DenPool[item]++;
+        _game?.Log.Info($"taken equipment: item 0x{item:X3} broken (Draw Out) goes to the Poachers' Den");
         return true;
     }
 
@@ -153,11 +152,24 @@ internal static unsafe class TakenEquipment
             Inventory[item] = (byte)(have + back);
             _game.Log.Info($"taken equipment: {back} of item 0x{item:X3} back in the inventory ({pool} taken)");
         }
+        for (var item = 1; item < Items; item++)
+        {
+            var count = DenPool[item];
+            if (count == 0)
+                continue;
+            DenPool[item] = 0;
+            BuybackStock.Add(item, count);
+        }
     }
 
-    internal static void Clear() => Array.Clear(Pool);
+    internal static void Clear()
+    {
+        Array.Clear(Pool);
+        Array.Clear(DenPool);
+    }
 
     internal static int Pooled(int item) => Pool[item];
+    internal static int DenPooled(int item) => DenPool[item];
 
     private static void Failed(string what, Exception e)
     {

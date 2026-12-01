@@ -1,19 +1,20 @@
 # Bug 29: Agrias's rescue in side chapter 1-A (ReMixed's 0x0F0, the mod's 0x196), the Raise route. Hirame revived runs
 # 0x112's block 4 (the mod's event 753, phase 4): Hirame "O-ouch...", Agrias "You were cast down from the crag...",
 # Hirame "I... was?", Agrias "Pray, remain still..." (the PSP lines, 28-31). Agrias is off the field in this battle (the
-# one being rescued), as in ReMixed, whose PS1 shows her lines in boxes with her own face (set 0, portrait 7); the
-# remaster flashed them across the screen as caption text (a tester on 0.9.48-0.9.50). The block is run at once
-# through the battle walker (send event), not by reviving Hirame.
+# one being rescued). Her portrait should match the off-field Holy Knight Agrias used in this battle. The remaster
+# flashed the lines as captions in 0.9.48-0.9.50. The battle walker (send event) runs the revival block directly.
 #   python -I tools/quick_test.py --restart tests/quick/rescue-agrias-lines.txt
 name 1-A's rescue: Agrias's revival lines in boxes
 send testmode record
 wait world depth=1 state=0 timeout=20
+send speed 5
 setvar 0x6E 4
 setvar 0x2EC 1
 scenario 0x196 noted
 wait log "formation: screen open" press=RETURN every=2 timeout=150
 formation units=1
 wait unit player=1 present=1 turn=1 press=RETURN every=3 timeout=900
+send speed off
 send event 2F1 4
 wait log "event 753's message 28 shown" timeout=60
 wait seconds 10

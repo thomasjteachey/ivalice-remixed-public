@@ -1,0 +1,20 @@
+# A player's Grand Helmet broken by Rend is sold at the Poachers' Den after battle.
+# Run with python -I tools/quick_test.py --start --location 24 --stop tests/quick/broken-equipment-den.txt
+name Broken equipment goes to the Poachers' Den
+send testmode record
+wait world depth=1 state=0 timeout=20
+key RETURN
+wait log "reveal treasures: map" press=RETURN every=3 timeout=180
+formation units=2
+poke unit player=1 present=1 offset=0x13 hex=07
+poke unit player=1 present=1 offset=0xA8 or=40
+poke unit player=1 present=1 offset=0x3E hex=63
+poke unit player=1 present=1 offset=0x1A hex=9C00
+send poke +0x11A7C9C 00
+send act 07 08A ally
+wait log "harness: unit \d+ uses 0x08A" timeout=240
+wait log "taken equipment: item 0x09C broken on unit \d+ goes to the Poachers' Den" timeout=60
+expect peek +0x11A7C9C 00
+defeat
+wait log "buyback: item 0x09C, stock 0 -> 1" press=RETURN every=3 timeout=240
+expect peek +0x11A7C9C 00

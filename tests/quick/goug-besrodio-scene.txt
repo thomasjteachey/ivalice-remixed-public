@@ -1,0 +1,9 @@
+# Load Goug's native Besrodio scene (event 170) from the world map. The battle-only fixture finishes on
+# the map before this scene. The report shows Mustadio go dark or disappear as he moves by the wall.
+name Goug Lowtown after saving Besrodio
+fast-forward off
+wait world depth=1 state=0 timeout=30
+setvar 0x6E 0x19
+scenario 0xAA event=0xAA
+wait log "loaded event 170" timeout=100
+film besrodio 55 every=1.5 press=RETURN

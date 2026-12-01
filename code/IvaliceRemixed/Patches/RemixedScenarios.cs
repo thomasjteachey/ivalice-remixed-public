@@ -32,8 +32,7 @@ namespace IvaliceRemixed.Patches;
 /// rows the build adds to the Gossip table, listed by <see cref="RumorShown"/> once the story has reached the point
 /// where ReMixed unlocks each), and the confirm button on one asks whether to accept it (<see cref="MissionPrompt"/>,
 /// asked 2026-11-19 in place of Start, which the Deck holds to skip scenes); confirmation closes the Tavern and town
-/// screens, then starts its battle from the clear world map (<see cref="Accepted"/>, <see cref="Begin"/>). In the
-/// self-playing test mode Start on the world map starts the first mission (<see cref="TestMission"/>).</item>
+/// screens, then starts its battle from the clear world map (<see cref="Accepted"/>, <see cref="Begin"/>).</item>
 /// <item>Text: the remaster's MESSAGE names a line by its Id (a u32), looked up in the scenario text its ScenarioId row
 /// gives the event (nxd/text/scenario/scenarioNNNN.en.pzd, listed in ScionFiles). The build writes ReMixed's lines
 /// there from 315160 on, past the remaster's own, converts its MESSAGEs to the remaster's layout naming them (with a
@@ -59,9 +58,6 @@ internal static unsafe class RemixedScenarios
     /// <summary>The replay screen's mark, set by the start from the world map (<see cref="StartScenario"/>).</summary>
     internal const int ReplayVariable = 0x1FC;
 
-    /// <summary>Start in either controller's half of the world's button word (the PS1's layout: the first pad's in the
-    /// low half; which of the remaster's two pads is the player's isn't known yet).</summary>
-    internal const uint Start = 0x08000800;
     internal const string PresetsFileName = "remixed-event-presets.bin";
 
     /// <summary>ReMixed's preset per scenario added, and the scenario per entry of ReMixed's mission list.</summary>
@@ -266,7 +262,7 @@ internal static unsafe class RemixedScenarios
     private static readonly HashSet<int> MovedNoted = [];
     private static byte[]? _presets;
     private static nint _sets, _records;
-    private static uint* _flags, _pressed, _heldNow, _heldBefore;
+    private static uint* _flags, _heldNow, _heldBefore;
     /// <summary>The two pads' records the world map's button function reads (+2 and +3 of each, active low), and buttons
     /// a test holds there for a few frames (Harness's worldpad).</summary>
     private static byte** _pad1, _pad2;
@@ -392,10 +388,9 @@ internal static unsafe class RemixedScenarios
     internal static byte* Scenarios, Formations;
     /// <summary>The formations ReMixed's file put in the table: theirs carry a preset group at +9 (<see cref="PresetGroups"/>).</summary>
     internal static readonly HashSet<int> AddedFormations = [];
-    /// <summary>For the offline check: the hooked setup, the world's flags and pressed buttons.</summary>
+    /// <summary>For the offline check: the hooked setup and the world's flags and buttons.</summary>
     internal static nint SetupAt, ButtonsAt, LoadEventAt;
     internal static nint WorldFlags => (nint)_flags;
-    internal static nint WorldPressed => (nint)_pressed;
     internal static nint WorldHeld => (nint)_heldNow;
     internal static nint WorldHeldBefore => (nint)_heldBefore;
     /// <summary>The controller buttons newly held this world-UI frame. Native menus sometimes consume their own
@@ -431,7 +426,6 @@ internal static unsafe class RemixedScenarios
 
         var buttons = image.FindUnique(WorldButtonsPattern);
         _flags = (uint*)GameImage.Rip(buttons, 2, 7);
-        _pressed = (uint*)GameImage.Rip(buttons + 0x29, 2, 6);
         // The buttons held, kept every frame (mov [rip+X], r8d at +0xA) even while a menu clears the pressed word, and
         // the word before them (mov [rip+X], edx at the function's +0x14).
         _heldNow = (uint*)GameImage.Rip(buttons + 0xA, 3, 7);
@@ -803,10 +797,7 @@ internal static unsafe class RemixedScenarios
 
     /// <summary>The world map's buttons, each frame there (0x2CC980), which run under its towns' and taverns' screens
     /// too: a mission accepted in the Tavern's Missions (<see cref="MissionPrompt"/>) starts once the world map is back
-    /// to itself (<see cref="Accepted"/>). Also the autopilot's scenario, and in the self-playing test mode Start on the map starts
-    /// the first of ReMixed's missions, so it can be tried from any save (<see cref="TestMission"/>). Start on the map
-    /// itself does nothing else: it's the remaster's way to skip a scene (the class's remarks). The first presses are
-    /// logged.</summary>
+    /// to itself (<see cref="Accepted"/>). Also the autopilot's scenario. The first presses are logged.</summary>
     [UnmanagedCallersOnly]
     private static void Buttons()
     {
@@ -844,8 +835,7 @@ internal static unsafe class RemixedScenarios
         TavernStorage.Tick();
         try
         {
-            var pressed = *_pressed;
-            // Pressed whether or not a menu is open (the world's pressed word is 0 while one is: its flag 4).
+            // The held-button edge is available even when a menu clears the world's pressed word (flag 4).
             var newly = *_heldNow & ~*_heldBefore;
             if (newly != 0 && SeenButtons.Count < 24 && SeenButtons.Add(newly))
                 _log.Info($"remixed scenarios: world-map buttons pressed 0x{newly:X8} (world flags 0x{*_flags:X}, "
@@ -910,13 +900,6 @@ internal static unsafe class RemixedScenarios
                 Nemesis.SetVariable(FromTheMenu, 1, 0);
                 Begin(Postings[accepted].Scenario);
                 return;
-            }
-            if ((pressed & Start) != 0 && onMap && TestMission(out var scenario))
-            {
-                *_pressed &= ~Start;
-                _log.Info($"remixed scenarios: Start starts scenario 0x{scenario:X} (test mode: the first of ReMixed's missions)");
-                _watch = WatchLines;
-                Begin(scenario);
             }
         }
         catch (Exception e)
@@ -1159,15 +1142,6 @@ internal static unsafe class RemixedScenarios
     internal static bool Unlocked((int Rumor, int Scenario, int Progress, int Unlock) p) =>
         (p.Progress != NoProgress && ReadVariable(StoryProgress) >= p.Progress)
         || (p.Unlock != 0 && ReadVariable(p.Unlock) != 0) || ReadVariable(ClearedFlag) != 0;
-
-    /// <summary>In the self-playing test mode (RecordAndAutoBattle), the first of ReMixed's missions, wherever the player
-    /// is. Not in the plain Record mode: a player recording a playthrough pressed Start for the world map's menu just
-    /// after the opening battle and got the fete (seen on the Deck, 2026-11-06).</summary>
-    private static bool TestMission(out int scenario)
-    {
-        scenario = Missions.Count > 0 ? Missions.Values.Min() : 0;
-        return Options.Current.TestMode == Options.TestModeRule.RecordAndAutoBattle && Missions.Count > 0;
-    }
 
     private static int Id(byte* record) => *(ushort*)record;
 

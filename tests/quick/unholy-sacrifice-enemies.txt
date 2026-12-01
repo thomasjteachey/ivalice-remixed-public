@@ -1,0 +1,34 @@
+# Mandalia's random battle puts the first three deployed units in slots 16–18 on nearby tiles.
+# Reclassify slots 17 and 18 as enemies on Ramza's first turn and give them enough HP to survive.
+# Cast stock Unholy Sacrifice once. Both enemies must take damage, and the film shows their popups.
+name Unholy Sacrifice damages both adjacent enemies
+send testmode record
+wait world depth=1 state=0 timeout=20
+key RETURN
+wait log "reveal treasures: map" press=RETURN every=3 timeout=180
+formation units=3
+wait unit index=16 player=1 turn=1 press=RETURN every=1 timeout=180
+expect unit index=17 player=1 present=1
+expect unit index=18 player=1 present=1
+poke unit index=17 offset=0x05 and=F7
+poke unit index=17 offset=0x05 or=10
+poke unit index=17 offset=0x1EE and=F7
+poke unit index=17 offset=0x1EE or=10
+poke unit index=18 offset=0x05 and=F7
+poke unit index=18 offset=0x05 or=10
+poke unit index=18 offset=0x1EE and=F7
+poke unit index=18 offset=0x1EE or=10
+poke unit index=16 offset=0x30 hex=E703E703
+poke unit index=17 offset=0x30 hex=E703E703
+poke unit index=18 offset=0x30 hex=E703E703
+wait unit index=18 player=0 hp=999 present=1 timeout=5
+expect unit index=17 player=0 hp=999 present=1
+send trace on
+send act E0 0DB self moved
+wait log "harness: unit 16 used 0x0DB" timeout=60
+film unholy-enemies 28 every=0.5
+wait unit index=17 present=1 timeout=5
+expect unit index=18 present=1
+expect unit index=17 hp=999 count=0
+expect unit index=18 hp=999 count=0
+send trace off

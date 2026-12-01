@@ -1,0 +1,18 @@
+# The Credits posting sets 0x2D0 before launching this scenario. A reader gets time on each card,
+# and reaching the next card without input shows that there is no acknowledgement to stall on.
+name Credits cards advance without input
+fast-forward off
+wait world depth=1 state=0 timeout=20
+setvar 0x2D0 1
+send trace on
+scenario 0x1B2
+wait log "step 0x2DA op 0x10" timeout=120
+wait seconds 1.5
+shot credits-title
+wait log "step 0x2FA op 0x10" timeout=30
+wait seconds 4
+shot first-credit
+wait log "step 0x347 op 0x10" timeout=220 stall=0
+wait seconds 4
+shot second-credit
+send trace off

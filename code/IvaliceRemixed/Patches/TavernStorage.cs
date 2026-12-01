@@ -267,6 +267,7 @@ internal static unsafe class TavernStorage
         _roster = game.Units.Roster;
         if (Count == null)
             Find(game.Image);
+        TavernTraining.Find(game.Image);
 
         var image = game.Image;
         ProfitRowsAt = image.FindUnique(ProfitRowsPattern, ".data");
@@ -1955,8 +1956,9 @@ internal static unsafe class TavernStorage
     }
 
     /// <summary>A Special Training course's effect on the units in <paramref name="slots"/> (roster records): Valor and
-    /// Detection Brave, Theology and Evolutionary Faith (3 each way, 3-97), and Transitioning as ReMixed's 0x0E8 does it
-    /// (TransitionUnit). How many units it changed.</summary>
+    /// Detection Brave, Theology and Evolutionary Faith (3 each way, 3-97), Training up to three levels toward the
+    /// roster's highest, Retraining a catch-up and stat rebuild in the current job, and Transitioning as ReMixed's
+    /// 0x0E8 does it (TransitionUnit). How many units it changed.</summary>
     internal static int ApplyTraining(int course, ReadOnlySpan<byte> slots, byte* roster)
     {
         const int empty = 1, brave = 0x1E, faith = 0x1F;
@@ -1985,6 +1987,10 @@ internal static unsafe class TavernStorage
                 case 92:
                     unit[faith] = (byte)Math.Max(unit[faith] - 3, 3);
                     changed++;
+                    break;
+                case 93:
+                case 94:
+                    changed += TavernTraining.Apply(course, [slot], roster);
                     break;
                 case 95:
                     if (TransitionUnit(unit))

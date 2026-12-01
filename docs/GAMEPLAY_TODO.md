@@ -1435,14 +1435,9 @@ Asked on the Deck (2026-11-18):
 
 Reported by a player:
 
-- [x] Broken equipment back after the battle (a player's request on 0.9.40, 2026-11-27: the Rendezvous knights
-  break gear constantly; ReMixed sells it at the Poachers' Den, which the remaster's den has no room for). A new
-  setting of the mod's own, Broken equipment (Lost by default, or Back after battle), in Configure Mod and on the
-  ReMixed tab under Levels, Jobs & Gear: gear the Knight's Rend abilities break on your units, and a katana Draw Out
-  breaks, goes back in the inventory when the battle ends, as stolen gear already does. Found on the way: a preview
-  of a Draw Out (the targeting screen's, the AI's) could leave a break behind for the same unit's next real one;
-  fixed. Seen in the hidden PC game (2026-11-28, `tests/quick/broken-equipment-back.txt`): with the setting on, a
-  Rend Helm on one of your own units broke its Grand Helmet, and after the battle the inventory held one (0 before).
+- [x] Broken gear from Rend and Draw Out goes on sale at the Poachers' Den, as in ReMixed; stolen gear returns after
+  battle. The older Broken Equipment option that could return broken gear to inventory was removed. A Draw Out preview
+  once left a break behind for the same unit's next real action; fixed.
   The katana half and the preview fix are checked offline only. *small*
 - [ ] Guest control set to Always, and Delita still the AI's in the second battle, at Gariland (a player on 0.9.40,
   2026-11-27). The setting gave a guest to the player in only one of the two places the game keeps a unit's side,
@@ -2072,10 +2067,13 @@ In order:
   current monthly Contest; active groups stay visible for reports and Recall. The menu follows the PSX hierarchy:
   five main choices, six Proposition kinds, then the first story-eligible set not yet completed; Back returns through
   each parent screen. Valor/Detection and Theology/Evolutionary change
-  Brave/Faith by 3, Transitioning changes gender data, and Training/Retraining use the native JP report. Existing
+  Brave/Faith by 3, Transitioning changes gender data, Training catches up by up to three levels, and Retraining
+  catches up and rebuilds stats from level one in the current job; both still use the native JP report. Existing
   records recognizably made by the retired screen are recalled before the native day step sees them. The native
   Profit scan is bounded to its original 96 rows while the appended text table is active, avoiding event-variable
-  ids beyond the engine's 0x3BF storage limit.
+  ids beyond the engine's 0x3BF storage limit. Seen in the hidden PC game (2026-12-01,
+  `tests/quick/dispatch-level-training.txt` and `dispatch-level-retraining.txt`): David rose from level 7 to 10,
+  and Retraining replaced deliberately inflated raw HP with the current job's rebuilt value.
   The original faithful-port work below is retained as history and as a source for later mission-data improvements.
   ReMixed's original system bought Propositions of six kinds in sets and sent groups of up to three on them, with
   odds from the units' levels,
@@ -2222,8 +2220,8 @@ In order:
   spot check) for Mission 17's report, all five lines in one box ending "There was more to it than we'd imagined!",
   as on the PS1. The 300 gil is ReMixed's own price for the save's later story section (prices rise with it, 100 to
   15,000; the harness sets it to 5, the PS1's save is earlier). Still to exercise: save/load and days from a town;
-  Valor, Detection, Theology and Evolutionary changing Brave/Faith; Training and Retraining changing levels with
-  the live job growths; Transitioning changing gender/job/equipment; all three Contest placings and JP; Formation
+  Valor, Detection, Theology and Evolutionary changing Brave/Faith; Transitioning changing gender/job/equipment;
+  all three Contest placings and JP; Formation
   returning to the tavern; and Eureka's Treasure Wheel returning to the reports. The Errands, posting and days need
   a town's tavern (travel on the world map), which the PC's runs didn't reach yet. *medium*
 - [x] The test mode's RecordAndAutoBattle: the AI plays your units. Seen on the PC (2026-11-05) once the control bit
@@ -2421,11 +2419,11 @@ In order:
 - ReMixed's Dark Knight is the remaster's own Dark Knight job (its gear, skills and unlock: Knight 8 and Black Mage
   8), for men and women; Bard and Dancer keep their own slots, with ReMixed's songs and the two-job innate. The job
   menu doesn't offer it yet (below, waiting for the display port).
-- Broken gear at the Poachers' Den, settled as not portable as ReMixed has it: the remaster's den trades 96 monster
-  carcasses (PoachItem, one common and one rare row per monster), and its saved counts have exactly 97 slots with
-  other save data after them, so there's no room for broken equipment or katanas. Doing it would take new den
-  entries, counts kept by the mod beside each save, and code in the den's screen. The mod's own Broken equipment
-  setting returns broken gear after the battle instead (below).
+- [x] Broken gear at the Poachers' Den: the remaster's 96 monster carcass counts remain in their save slots.
+  ReMixed's gear buyback has its own stock, saved beside the mod's settings for each game save; gear rows are appended
+  to the Den's Process list. Stolen gear still returns after battle.
+- [ ] Verify a full Den purchase with a later-game save that opens on an idle town menu; the available later saves
+  resume a story event before the shop opens. The separate stock and the stolen-item return passed battle tests.
 - Sexuality and Charm, settled: ReMixed's setting reaches Charm only through zodiac compatibility (already
   ported); the menu's other Charm differences have no code behind them.
 - The party level that enemies scale to leaves out units away on errands (ReMixed's rule; vanilla counts the whole

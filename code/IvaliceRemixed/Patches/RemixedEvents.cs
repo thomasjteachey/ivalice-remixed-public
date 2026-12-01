@@ -140,6 +140,14 @@ internal static unsafe class RemixedEvents
         });
         BattleEnd.Install(game);
         api.AddRoutine(MidsceneJoinReturn, BattleEnd.RestoreMidsceneField);
+        // Grogh Heights checks for a living Lorne before his line. The formation gives him a party battle id
+        // instead of the script's 0x9B, so its UNIT_ADDRESS cannot find him.
+        api.AddRoutine(GroghLorneAddress, () =>
+        {
+            var lorne = RemixedScenarios.NamedPartyUnit(battleUnits, [OldGuests.Lorne]);
+            var address = lorne < 0 ? 0u : Ps1Memory.Units + (uint)lorne * Ps1Memory.UnitSize;
+            api.SetVariable(0, unchecked((int)address));
+        });
         // The remaster's own map-animation instruction (0xCD), which one of ReMixed's events can't carry.
         MapMovements.AddRoutine(api);
         // Side chapter 1-A's start and end on the remaster's bigger roster (the build's SIDE_CHAPTER_A_ROSTER).
@@ -343,6 +351,7 @@ internal static unsafe class RemixedEvents
     internal const uint LiveBattleWriteBack = 0x000000C5;
     internal const uint ApplyExtendedStatus = 0x000000C6;
     internal const uint MidsceneJoinReturn = 0x000000C7;
+    private const uint GroghLorneAddress = 0x000000CD;
     internal const int ExtendedStatusActor = 0xB7E, ExtendedStatusMode = 0xB7F;
 
     /// <summary>ReMixed's extended status mode: bit 7 selects it, bit 6 removes the status, low six bits choose it.</summary>

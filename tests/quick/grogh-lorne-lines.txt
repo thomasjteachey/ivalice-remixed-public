@@ -1,0 +1,30 @@
+# Grogh Heights' phase 4 checks for Lorne before giving him his response to Agrias. With both deployed, Lorne
+# has a formation battle id and must still be recognized as the living actor. Runtime WotL messages 19–20.
+# Preset 0xF0 uses 0x197 as the opening event with flag 0xB2 set, so the note skips the opening scene.
+name Grogh Heights lets the deployed Lorne speak
+send testmode record
+wait world depth=1 state=0 timeout=30
+send speed 5
+setvar 0x2EC 1
+setvar 0x6E 6
+setvar 0x36 0
+setvar 0xB2 1
+copy roster 0 1 sprites=0x38 job=0x5B name_id=0x6A right_hand=0
+copy roster 0 0 sprites=0x1E job=0x1E name_id=0x1E right_hand=0x13
+scenario 0x197 noted
+wait log "formation: screen open" press=RETURN every=1.5 timeout=150
+formation units=2
+wait log "loaded event 407" timeout=120
+wait unit player=1 present=1 turn=1 press=RETURN every=3 timeout=180
+expect unit battle_id=0x79 player=1 present=1 sprites=0x38 job=0x5B
+# The condition also requires positive HP. Stabilize the actor after the enemy opening turns.
+poke unit battle_id=0x79 offset=0x30 hex=5000
+poke unit battle_id=0x79 offset=0x61 and=DF
+poke unit battle_id=0x79 offset=0x1EF and=DF
+send speed off
+send event 2F4 4
+wait log "event 756's message 19 shown" press=RETURN every=3 timeout=150
+wait seconds 5
+shot lorne-response
+key RETURN wait=1
+wait log "event 756's message 20 shown" press=RETURN every=3 timeout=30

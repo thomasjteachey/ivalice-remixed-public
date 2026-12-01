@@ -248,22 +248,16 @@ class BoxBranchesTests(unittest.TestCase):
 
 
 class ScenePortraitTests(unittest.TestCase):
-    def test_the_face_sets_load_goes_in_front_of_the_patch_next(self) -> None:
-        # Bug 29: 0x112's Agrias lines have their numbers written in (PATCH_NEXT 42 71); the set's load (0x50 0) went
-        # between the two, took the number, and the MESSAGE kept its template.
+    def test_rescue_uses_the_speaker_portrait_and_patches_the_message_number(self) -> None:
+        # Agrias's "You were cast down" message in 0x112. The port resolves her face from the unit at runtime.
         lengths = bytearray(256)
-        lengths[0x10], lengths[0xE6], lengths[0x50] = 14, 2, 1
-        message = bytes([0x10, 0x10, 0x11, 0x02, 0x00, 0x22, 0x00, 0x00]) + bytes(7)
-        code = bytes.fromhex("e6 42 71") + message
-        saved = dict(build_mod.SCENE_PORTRAIT_FIXES)
-        try:
-            build_mod.SCENE_PORTRAIT_FIXES[0x112] = (0x22, 0, 7, 0, 1)
-            out = build_mod.fix_scene_portraits(code, bytes(lengths), 0x112)
-        finally:
-            build_mod.SCENE_PORTRAIT_FIXES.clear()
-            build_mod.SCENE_PORTRAIT_FIXES.update(saved)
-        self.assertEqual(bytes.fromhex("50 00 e6 42 71"), out[:5])
-        self.assertEqual(7, out[5 + 7])
+        lengths[0x10], lengths[0xE6] = 14, 2
+        source = bytes.fromhex("e6 42 71 10 10 11 02 00 22 00 00 00 00 00 00 00 00 03")
+        out, _, _ = build_mod.remaster_message_layout(source, bytes(lengths), build_mod.LINE_ID_BASE)
+        self.assertEqual(bytes.fromhex("e6 42 71 10"), out[:4])
+        self.assertEqual(0x22, out[3 + 7])
+        self.assertEqual(0, out[3 + 9])
+        self.assertEqual((1, 1, 0), build_mod.audit_event_messages(out, bytes(lengths), None, [], {}))
 
 
 class EventGraphicRoutingTests(unittest.TestCase):

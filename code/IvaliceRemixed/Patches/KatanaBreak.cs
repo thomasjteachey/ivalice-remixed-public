@@ -25,8 +25,8 @@ namespace IvaliceRemixed.Patches;
 /// katana (0x1000, then 0x28200D) when any target's roll broke it, as ReMixed's rolls until one breaks do, and
 /// otherwise keeps it as the remaster does (0x281FF4), with no target too.</para>
 /// <para>With the roll at the action stage, Murasame (formula 0x23) can break too in ReMixed, so the game's own 0x23,
-/// with its roll, stays. Not ported: ReMixed's break moves the katana to a second count table (probably the Poachers'
-/// Den's stock), which waits for the stolen-equipment rule. ReMixed's Bizen Boat change is in Formulas.cs.</para>
+/// with its roll, stays. A broken katana enters <see cref="BuybackStock"/> through <see cref="TakenEquipment.Broken"/>.
+/// ReMixed's Bizen Boat change is in Formulas.cs.</para>
 /// </remarks>
 internal static unsafe class KatanaBreak
 {

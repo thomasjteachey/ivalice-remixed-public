@@ -8,9 +8,14 @@
 # key while it types only shows the rest), and waits for the scene's world-map word (0xE05), with no press after it. Ramza's errand
 # byte (roster +0x11E) is 0 unless he's the one taken (2). The offsets move with event469's code: dump it after a build
 # that changes it. The shots: the 4-line answer box once its text is out, and what follows the scene.
-#   python -I tools/quick_test.py --restart-each tests/quick/beowulf-camp-answer-2.txt
+# Like answers 1 and 3, also start with the real story characters in the roster. Continue into the gate battle and
+# check that Aliste's last words use the branch where Reis is there and Beowulf was taken.
+#   python -I tools/quick_test.py --start --stop tests/quick/beowulf-camp-answer-2.txt
 name Beowulf's camp, answer 2
 wait world depth=1 state=0 timeout=20
+copy roster 0 5 sprites=0x1F job=0x1F name_id=31 right_hand=0x13
+copy roster 0 6 sprites=0x0F job=0x0F name_id=15 right_hand=0x13
+send poke +0x11A7D10 03
 send trace on
 scenario 0x1D5
 wait log "step 0x21A op 0x10" press=RETURN every=1.5 timeout=180
@@ -19,9 +24,30 @@ shot answers
 key DOWN wait=1
 key RETURN wait=1
 wait log "step 0x616 op 0x51" timeout=20
+wait log "step 0x64A op 0x10" press=RETURN every=2 timeout=40
+wait seconds 3
+film reis-leaves-camp 9 every=0.6 press=RETURN
 wait log "step 0xE05 op 0xCD" press=RETURN every=1.5 timeout=300
-show state
 send trace off
 expect peek +0x11A7E2E 00
+expect roster name_id=31 errand=2
+expect roster name_id=15 errand=0
 wait seconds 20
 shot after
+key ESCAPE
+wait log "formation: preset groups 1, required: roster slot 0, roster slot 6" timeout=120
+wait log "formation: required roster slot 0 placed in group 1 at" timeout=150
+wait log "formation: required roster slot 6 placed in group 1 at" timeout=10
+wait log "formation: screen open" timeout=60
+wait seconds 5
+key SPACE wait=1
+wait log "formation: Commence battle\? asked" timeout=15
+wait seconds 4
+key F wait=2
+wait log "scenario 0x1D6's first walk" timeout=60
+advance opening every=2 timeout=400
+wait unit present=1 turn=1 timeout=240
+expect var 0x15 1
+defeat battle_id=0xA6
+wait log "event 470.s message 33 shown" press=RETURN every=2 timeout=400
+film aliste-option-2 5 every=0.5

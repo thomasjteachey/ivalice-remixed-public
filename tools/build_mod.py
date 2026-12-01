@@ -1666,11 +1666,6 @@ OPTIONS_PAGE = [
          "changed, but Rare equipment will no longer be able to be stolen,\nand invited humans will no longer join "
          "after battle. Unique items are unchanged.",
          [("LeftOut", "No random Rare gear"), ("Allowed", "Random Rare gear")]),
-        # The mod's own, not ReMixed's (asked 2026-11-27, a player's request): kept in the mod's settings.
-        ("BrokenEquipment", "Broken Equipment",
-         "Equipment broken on your units in battle (Rend, or a katana in Draw Out):\nNot in ReMixed. For every "
-         "save: kept in the mod's settings.\nStolen equipment always returns after battle, as in ReMixed.",
-         [("Lost", "Is lost"), ("BackAfterBattle", "Returns after battle")]),
     ]),
     ("Permadeath", [
         ("PlayerDeaths", "Player Deaths",
@@ -1744,7 +1739,7 @@ OPTIONS_PAGE = [
 ]
 # Options the mod keeps in its settings (Config.json) for every save rather than in the save, which the page changes
 # there.
-OPTIONS_PAGE_MOD = {"FastForward", "BrokenEquipment"}
+OPTIONS_PAGE_MOD = {"FastForward"}
 
 
 def options_page(first_text: int) -> tuple[dict[int, str], dict, dict]:
@@ -3245,6 +3240,15 @@ EVENT_CODE_PATCHES: dict[int, list[tuple[bytes, bytes]]] = {
     # waits on 0xAE clear (CHAPTER_3_BRANCH).
     0x112: [(bytes([0xAE, 0x00, 0x00, 0x46, 0x00]),
              bytes([0xAE, 0x00, 0x00, HIRAME_NAME, 0x00]))],
+    # Grogh Heights' knight is interrupted twice. Hold the 24- and 62-character lines on screen long enough for
+    # the remaster to type them before the cut-ins. The animation mode and automatic interruptions are preserved.
+    0x113: [(bytes.fromhex(f"10 10 11 {message:02x} 00 80 00 00 00 00 00 00 00 00 03"),
+             bytes.fromhex(f"10 10 11 {message:02x} 00 80 00 00 00 00 00 00 00 00 03 f1")
+             + frames.to_bytes(2, "little"))
+            for message, frames in ((0x0D, 240), (0x28, 420))],
+    # The branch renames Hirame in its battle data. Its victory event must recognize that name to return to the
+    # battle's conditions for the closing dialogue. The original 0x59 is no longer her name ID.
+    0x11B: [(bytes.fromhex("ae 00 00 59 00"), bytes([0xAE, 0, 0, HIRAME_NAME, 0]))],
     # 0x01D marks Agrias's and Gafgarion's errand byte (OR 3: roster +0xD0, the remaster's +0x11E) as ReMixed's chapter-2
     # battles do, until its 0x025 clears it; the port runs the remaster's battles around it, so they'd stay away for
     # good: the OR is 0 (ARAGUAY_LUSO).
@@ -3258,6 +3262,9 @@ EVENT_CODE_PATCHES: dict[int, list[tuple[bytes, bytes]]] = {
              bytes([0xAE, 0x02, 0x00, 0x48, 0x00, 0xC4, 0x02, 0x03, 0x00, 0x70, 0x01])),
             (bytes([0xC6, 0x70, 0x43, 0x0F]),
              bytes([0xAE, 0x02, 0x00, 0x0F, 0x00, 0xC4, 0x02, 0x03, 0x00, 0x70, 0x01])),
+            # The first-clear bonus must be acknowledged even when the later actor setup skips its message wait.
+            (bytes.fromhex("10 10 03 07 00 01 00 09 00 00 00 00 00 00 00"),
+             bytes.fromhex("10 10 03 07 00 01 00 09 00 00 00 00 00 00 00 E5 01 00")),
             # Its Regular Ending: ReMixed's SET var 0x27, 0xFFFF (its staff roll's number), the port's REGULAR_ENDING.
             (bytes([0xAE, 0x27, 0x00, 0xFF, 0xFF]), bytes([0xAE, 0x27, 0x00]) + REGULAR_ENDING.to_bytes(2, "little"))],
     # 0x0EA's opening marks Algus (Ramza in the Algus campaign) and Delita away (roster +0xD0 = 3) and Luso (0xF), so
@@ -3574,11 +3581,13 @@ NOTICE_STYLE_PLACE = 0xF0
 # 0x111, its copy in the PSP script, which is the one that runs), the Stone's four lines at Eagrose (0x10E: "Holder of
 # the Holy Stone...", style 9, the voice with no box; a tester on 0.9.39: "some on screen text that SPEEDS by") and
 # the Argath campaign's opening narration (0x0FD's "During the Fifty Year War..."). ReMixed's timed narration (its FF:
-# the Argath campaign's ending, 0x103's 12, and its credits, 0x0A2) would need a hold instead, as 0x0A4's has: open in
-# docs/GAMEPLAY_TODO.md. Gareth's dream (0x0F9) opens on the Voice's line, style 9 as the Stone's are (bug 37).
-NOTICE_MESSAGES = {0xA4: {19}, 0xEC: {26, 28}, 0x111: {26, 28}, 0x10E: {2, 4, 8, 11}, 0x0FD: {18}, 0xF9: {2}}
+# the Argath campaign's ending, 0x103's 12, and its credits, 0x0A2) needs a timed hold instead, as 0x0A4 has.
+# The credits use credit_cards and hold_credit_cards. Gareth's dream (0x0F9) opens on the Voice's line, style 9
+# as the Stone's are (bug 37).
+NOTICE_MESSAGES = {0xA4: {19}, 0xEC: {26, 28}, 0x111: {26, 28}, 0x10E: {2, 4, 8, 11}, 0x0FD: {18}, 0xF9: {2},
+                   0xA3: {7}}
 NOTICE_BOX_PLACE = 0x98
-for _event in NOTICE_MESSAGES:
+for _event in set(NOTICE_MESSAGES) | {0xA2}:
     EVENT_BOXES.setdefault(_event, {}).update({NOTICE_STYLE_PLACE | box:
                                                (NOTICE_BOX_PLACE | box, 0, 440, 1)
                                                for box in SPEECH_BOXES + (3,)})
@@ -3590,6 +3599,10 @@ for _event in NOTICE_MESSAGES:
 # (its LABEL 04) fades out first as the chapter's own opening does at its end: RemoveDarkScreen (0x77), its fade (0x3E
 # 02 ... 80) and a wait (0xF1 0x80).
 EVENT_CODE_INSERTS: dict[int, list[tuple[bytes, bytes]]] = {
+    # The gate's two archers are loaded early in AddUnit's hidden mode, but the remaster draws a black silhouette
+    # on their shared starting tile. Erase them explicitly alongside the other staged enemies; their own Draws
+    # still reveal them as Aliste calls them in.
+    0x9D: [(bytes.fromhex("5f 81 00 08 08 00 01"), bytes.fromhex("46 80 00 46 81 00"))],
     0xEC: [SIDE_CHAPTER_A_ROOM,
            (bytes([0x0E, 0x04]), bytes([0x77, 0x3E, 0x02, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0x80, 0x00,
                                         0xF1, 0x80, 0x00])),
@@ -3804,6 +3817,66 @@ def notice_boxes(code: bytes, lengths: bytes, messages: set[int] | None) -> tupl
         missing = ", ".join(str(n) for n in sorted(messages - found))
         sys.exit(f"ReMixed's acknowledgable notice message(s) {missing} aren't where the build expects them")
     return bytes(out), closed
+
+
+def credit_cards(code: bytes, lengths: bytes) -> tuple[bytes, dict[int, int]]:
+    """Put each credit's name and description on one card before the ordinary dialogue pagination pass."""
+    out, headings, at, heading = bytearray(), {}, 0, None
+    while at < len(code):
+        ins = code[at:at + 1 + lengths[code[at]]]
+        at += len(ins)
+        if ins[0] == 0x10:
+            style, message = ins[2], u16(ins, 3)
+            if style == 0x81:
+                if heading is not None or not code.startswith(WAIT_FOR_MESSAGES, at):
+                    raise ValueError("the credits heading is missing its wait or description")
+                heading = message
+                at += len(WAIT_FOR_MESSAGES)
+                continue
+            if style == 0x83:
+                if heading is None:
+                    raise ValueError("a credit description has no heading")
+                headings[message] = heading
+                heading = None
+            if style == 0x83 or (style == 3 and message in (4, 0x29)):
+                ins = ins[:2] + bytes([NOTICE_STYLE_PLACE | 3]) + ins[3:-1] + b"\0"
+        out += ins
+    if heading is not None or len(headings) != 34:
+        raise ValueError("expected 34 credits with a heading and description")
+    return bytes(out), headings
+
+
+def hold_credit_cards(code: bytes, lengths: bytes, lines: list[tuple[str, str]]) -> bytes:
+    """Replace the acknowledgement after each credit page with a timed hold and close."""
+    at, out = 0, bytearray()
+    while at < len(code):
+        ins = code[at:at + 1 + lengths[code[at]]]
+        at += len(ins)
+        out += ins
+        if ins[0] == 0x10 and ins[2] == NOTICE_STYLE_PLACE | 3:
+            characters = len(lines[u16(ins, 3) - 1][1])
+            frames = 150 + 3 * characters
+            out += bytes([0xF1]) + frames.to_bytes(2, "little") + bytes.fromhex("51 03 FF FF 00 00")
+            if code.startswith(WAIT_FOR_MESSAGES, at):
+                at += len(WAIT_FOR_MESSAGES)
+    return bytes(out)
+
+
+def depths_roster_picker(code: bytes) -> bytes:
+    """Add pages for party slots 21–50. Both roster lookups use the upgrade's contiguous roster alias."""
+    parts = (
+        ("AC 06 00 05 80 BC 06 00 74 7F B1 06 00 00 00", "AC 06 00 E0 80 B1 06 00 00 00"),
+        ("AC 02 00 05 80 BC 02 00 74 7F B1 05 00 18 00 B4 05 00 00 01", "AC 02 00 E0 80 B1 05 00 18 00 B4 05 00 00 01"),
+        ("05 18 06 00 00 06 01 00 AF 04 00 18 00", "05 18 06 00 00 06 01 00 06 02 00 06 03 00 06 04 00 AF 04 00 18 00"),
+        ("06 02 00 0E 0E 0C 04 9A", "06 05 00 0E 0E 0C 04 9A"),
+        ("06 03 00 0D 0C 09 08 06 02 00 0C 0F", "06 06 00 0D 0C 09 08 06 02 00 0C 0F"),
+    )
+    for original, changed in parts:
+        old = bytes.fromhex(original)
+        if code.count(old) != 1:
+            raise ValueError(f"The Depths of Murond picker is missing its expected instructions: {original}")
+        code = code.replace(old, bytes.fromhex(changed))
+    return code
 
 
 # Vanilla's 3D-object instructions (0x54 Use3DObject, 0x56 Wait3DObject) animate a map's moving parts from the
@@ -4561,13 +4634,13 @@ if TAVERN_POSTED:
 ZEAKDEN_RUMOR, BALTHIER_JOINED, BALTHIER_STORY = 0x1C, 0xB8, 0x2C
 HOKUTEN_RUMOR, HOKUTEN_RUMOR_READ, HOKUTEN_DONE, HOKUTEN_STORY = 0x2E9, 0xB4, 0xB5, 0x34
 REMIXED_RUMORS = {
-    ZEAKDEN_RUMOR: ("Squatters at Fort Zeakden", [(ZEAKDEN_RUMOR_READ, 1)], (0x22, CHAPTER_3_BRANCH_OPEN, 0, ALGUS_FLAG)),
+    ZEAKDEN_RUMOR: ("Squatters at Ziekden Fortress", [(ZEAKDEN_RUMOR_READ, 1)], (0x22, CHAPTER_3_BRANCH_OPEN, 0, ALGUS_FLAG)),
     0x16: ("Thefts from the Church", [(0x2E8, 1)], (BALTHIER_STORY, 0, BALTHIER_JOINED, ALGUS_FLAG)),
     0x17: ("Bervenia's Gift to Dorter", [(0xB7, 1)], (BALTHIER_STORY, 0x2E8, BALTHIER_JOINED, ALGUS_FLAG)),
     0x19: ("Lionel's New Liege", [], (BALTHIER_STORY, 0, 0xB3, ALGUS_FLAG)),
     0x1A: ("The Greene Family's Bridge", [], (0, 0x2EB, 0, 0)),
     0x1B: ("The Lionsguard", [], (0, SIDE_CHAPTER_A_FLAG, 0, 0)),
-    0x18: ("The Hokuten Deserters", [(HOKUTEN_RUMOR_READ, 1)], (HOKUTEN_STORY, HOKUTEN_RUMOR, HOKUTEN_DONE, ALGUS_FLAG))}
+    0x18: ("The Northern Sky Deserters", [(HOKUTEN_RUMOR_READ, 1)], (HOKUTEN_STORY, HOKUTEN_RUMOR, HOKUTEN_DONE, ALGUS_FLAG))}
 # Their Gossip rows after the postings, in this order, so the rows earlier builds shipped keep their numbers (Fort
 # Zeakden's 42 from 0.9.1, Balthier's 43 and 44 from 0.9.46; the deserters' 48 after 0.9.46).
 REMIXED_RUMOR_ROWS = {message: MISSION_RUMORS + len(MISSIONS) + k for k, message in enumerate(REMIXED_RUMORS)}
@@ -4748,6 +4821,7 @@ def write_mission_postings(cfg: dict) -> str:
         if not set(codes) <= set(found):
             raise SystemExit(f"ReMixed's rumor 0x{message:X} doesn't set {codes} (it sets {found})")
         _, text = remixed_line(messages[message])
+        text = respelled(text)
         rows[REMIXED_RUMOR_ROWS[message]] = {"DLCFlags": 0, "Unknown4": 0, "Unknown8": 0, "Unknown14": "[]",
                                              "Unknown1C": "[]", "UserSituationID": 0, "IconId": 0, "UnkBool2C": 0,
                                              "Title": title, "Text": text}
@@ -4837,7 +4911,7 @@ REMIXED_PEOPLE = {
 }
 BRAVE_STORY_SPELLINGS = [  # ReMixed's (the PSX translation's) names -> the remaster's, in turn
     (r"\bthe Hokuten Knights\b", "the Order of the Northern Sky"), (r"\bHokuten Knights\b", "Order of the Northern Sky"),
-    (r"\bthe Hokuten\b", "the Order of the Northern Sky"),
+    (r"\bthe Hokuten\b", "the Order of the Northern Sky"), (r"\bThe Hokuten\b", "The Order of the Northern Sky"),
     (r"\bthe Nanten Knights\b", "the Order of the Southern Sky"), (r"\bex-Nanten knights\b", "former knights of the Southern Sky"),
     (r"\bthe Nanten\b", "the Order of the Southern Sky"),
     (r"\bFort Zeakden\b", "Ziekden Fortress"), (r"\bZeakden\b", "Ziekden"), (r"\bDeath Corps\b", "Corpse Brigade"),
@@ -5244,11 +5318,15 @@ FORMATION_VARS = (0x35, 0x36)  # the formations ReMixed's code sets for the menu
 MENU_BATTLES = {0xEE: 0xEE, 0xEF: 0xEF, 0xF0: 0xF0, 0xF1: 0xF1, 0x113: 0xF1, 0xF5: 0xF5, 0xF7: 0xF7, 0xFA: 0xFA,
                 0x116: 0x116}
 # The Zalbag and Algus campaign's battles have the same scene, hand-off and check, on the scene's own map (none sets
-# another battle entry or map in vars 0x32/0x33): 0x00A, 0x00B, 0x00D, 0x010, 0x0FF-0x102 (0x104, the same, isn't
-# shipped yet). 0x0FF-0x101 have two groups, 2 + 4: six places, which the remaster takes with the code mod's
+# another battle entry or map in vars 0x32/0x33): 0x00A, 0x00B, 0x00D, 0x010, 0x0FF-0x102 and 0x104.
+# 0x0FF-0x101 have two groups, 2 + 4: six places, which the remaster takes with the code mod's
 # "six-places" (see MENU_SECOND_GROUP). 0x00D (2 + 2) keeps its formation first.
 MENU_BATTLES |= {e: e for e in (0x00A, 0x00B, 0x010, 0x0FF, 0x100, 0x101, 0x102)}
 MENU_BATTLES |= {0x01D: 0x01D}  # Luso at Araguay Woods (ARAGUAY_LUSO): one group, formation 0x10D
+MENU_BATTLES[0x104] = 0x104
+# Dangerous Criminals opens after Hirame is saved, and its battle data supplies her if she is absent from the
+# roster. Use the four-place formation for that branch, with Ramza and Agrias in the preset group.
+MENU_FIRST_FORMATIONS = {0x104: 0x16D}
 # Where the scene's hand-off goes: ReMixed's comes before its check (var 0x18 = var 0x27: GOTO ff), so its battle run
 # would hand on again at its END (the battle didn't begin: the scene played a third time, seen on the PC). The hand-off
 # stays dropped there (the word 0, so the battle run's END begins the battle) and a new one goes after the event's note
@@ -5309,51 +5387,6 @@ def seat_riders(battle_ids: set[int]) -> bytes:
 # them is checked, so a later change can't quietly make those joins silent again.
 MIDSCENE_JOIN_SCREENS = {0x008: 1, 0x040: 2, 0x06E: 3, 0x07B: 1, 0x099: 1,
                          0x0A3: 1, 0x0EB: 1, 0x107: 1, 0x11B: 1}
-
-# ReMixed's 1-A rescue names Agrias while she is off the field, so a unit portrait resolves to none. Its EVTFACE
-# set 0 portrait 7 is her own ReMixed face. In Gareth's dream (0x0F9) ReMixed redrew set 1 portrait 6 as Gareth (fair
-# hair, white shirt; set 1 portrait 8 is another man, brown-haired, in armour), and every line of his ("Caught you!",
-# message 4, on) loads set 1 itself and names portrait 6, which the remaster shows as ReMixed's
-# (RemixedFaces.RemasterEventFaces), so they need nothing here. (Until 0.9.53 the build sent them to 8, after a
-# misreading of 6 as Orlandeau's.) 0.9.53 also gave message 2 set 1's portrait 6, taking it for "Caught you!": it is
-# the Voice ("A comfortable middle ground..."), style 9, the voice with no box and no face on the PS1, and with a face
-# it no longer showed (a tester, bug 37). It's a notice now (NOTICE_MESSAGES). The build ships the four redrawn
-# portraits' textures (EVENT_FACE_ART).
-# The set's load goes in front of the MESSAGE's PATCH_NEXTs: from 0.9.48 to 0.9.52 it went between them and the
-# MESSAGE, so the rescue's two lines of Agrias's (0x112 block 4, both with their numbers written in as it runs) kept
-# their PSX templates and flashed across the screen as caption text (a tester, bug 29).
-# event -> (speaker battle id, old portrait, new portrait, set to load before the message, exact message count).
-SCENE_PORTRAIT_FIXES = {0x112: (0x22, 0, 7, 0, 5)}
-
-
-def fix_scene_portraits(code: bytes, lengths: bytes, event: int) -> bytes:
-    """Give the two scene speakers their intended explicit ReMixed EVTFACE portrait."""
-    if event not in SCENE_PORTRAIT_FIXES:
-        return code
-    actor, before, after, face_set, expected = SCENE_PORTRAIT_FIXES[event]
-    out = bytearray()
-    at = count = 0
-    patches = None  # where the run of PATCH_NEXTs in front of the next instruction starts in out
-    while at < len(code):
-        end = at + 1 + lengths[code[at]]
-        instruction = bytearray(code[at:end])
-        # At this stage the script still has PS1's 16-bit message numbers. The speaker and portrait are bytes 5/7;
-        # write_scenario_texts later expands the number to 32 bits, moving them to 7/9 in the shipped event.
-        if instruction[0] == 0x10 and instruction[5] == actor and instruction[7] == before:
-            if face_set is not None:
-                # The face set's load goes in front of the MESSAGE's PATCH_NEXTs, which patch the instruction after
-                # them: between the two it took the message number, and the MESSAGE kept its template (bug 29).
-                where = len(out) if patches is None else patches
-                out[where:where] = bytes((0x50, face_set))
-            instruction[7] = after
-            count += 1
-        patches = (len(out) if patches is None else patches) if instruction[0] == 0xE6 else None
-        out.extend(instruction)
-        at = end
-    if count != expected:
-        sys.exit(f"event 0x{event:X}: changed {count} portraits for actor 0x{actor:X}, expected {expected}")
-    return bytes(out)
-
 
 def insert_midscene_join_return(code: bytes, lengths: bytes, expected: int) -> bytes:
     """Restore the field after every midscene display-state-7 wait, before its dark screen is removed."""
@@ -5960,8 +5993,9 @@ SCENARIO_TEXT_FIRST_KEY = 5015  # ReMixed's text files take the ScenarioId keys 
 SPEAKER_FIRST = 6990000  # new Speaker rows' keys (the remaster's run to 7000200)
 # Its font (EVENT/FONT.BIN, which ReMixed edited) has parentheses at 0x8D and 0x8E ("(We wear the same vestments...)";
 # vanilla's names have a hyphen at 0x8D), so its text reads these before fft_text's characters.
+# 0xB5 brackets stage directions (Aliste's *chuckle*) and marks list items. Use an asterisk in the remaster.
 REMIXED_TEXT = {0xFA: " ", 0x3E: "!", 0x40: "?", 0x5F: ".", 0x93: "'", 0x91: '"', 0x46: ":", 0x44: "/", 0x42: "+",
-                0x8D: "(", 0x8E: ")"}
+                0x8D: "(", 0x8E: ")", 0xB5: "*"}
 # Its two-byte characters. D1 17 is the PSP script's dash ("the enemy stands before us—attack!"; 93 in the shipped
 # events, which showed as an N, its second byte, before the build knew it), as the remaster's own script writes it
 # (U+2014, 220 times); DA 75 a semicolon ("Same last name; I'm the husband."), D9 B8 a percent sign ("tax by 30%").
@@ -7226,6 +7260,11 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
     job_slots: dict[int, int] = {}  # the mod's scenario -> the entry number its record names
     for theirs, ours, scene in jobs:
         record = bytearray(SCENARIO_SIZE if theirs in TAVERN_EVENTS else records[theirs])
+        if theirs == 0x104 and ours == CHAPTER_3_BRANCH[0x104]:
+            # ReMixed's PS1 portrait 0x68 is a Dragoon. The remaster uses 0x68 for a Dark Knight and 0x33 for a Dragoon.
+            if record[0x0D:0x0F] != bytes([0x68, 0x80]):
+                sys.exit("Dangerous Criminals: expected portrait 0x68 for actor 0x80")
+            record[0x0D] = 0x33
         record[0:2] = ours.to_bytes(2, "little")
         # Its own hand-off (+0x12 the scenario, +0x14 the mode; the world setup copies it into the map-settings table),
         # as its code's are (location_scenario_code): 0x07C goes to the Depths' 0x0A2, and 0x0A2 to 0x0A3.
@@ -7238,6 +7277,11 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
             else:
                 sys.exit(f"ReMixed's scenario 0x{theirs:X} hands on to 0x{after_it:X}, which the mod doesn't ship")
         raw_code = remixed_event_code(test_evt, battle_new, theirs)
+        credit_headings = {}
+        if theirs == 0xA2:
+            raw_code, credit_headings = credit_cards(raw_code, lengths)
+        elif theirs == 0xA3:
+            raw_code = depths_roster_picker(raw_code)
         # A split battle's copy too, though its opening jumps to its end: the code is there, so its units are.
         named_reloads += [(theirs, ours, named) for named in reload_entries(raw_code, lengths)]
         own_preset = None
@@ -7389,7 +7433,10 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
         # Its formations: the record's, or (a battle ReMixed sets up for its Preparation Menu) the ones its code sets;
         # none for a scene whose battle is a scenario of its own.
         if not u16(record, 9) and not (theirs in BATTLE_SPLITS and scene is None):
-            for at, formation in zip((9, 11), opening_formations(raw_code, lengths)):
+            formations_from_script = opening_formations(raw_code, lengths)
+            if theirs in MENU_FIRST_FORMATIONS:
+                formations_from_script.insert(0, MENU_FIRST_FORMATIONS[theirs])
+            for at, formation in zip((9, 11), formations_from_script):
                 record[at:at + 2] = formation.to_bytes(2, "little")
         second_group = 0  # a battle after its scene: its second group, set under an IF (MENU_SECOND_GROUP)
         if ours in menu_scenarios and scene is None and u16(record, 9) and not u16(record, 11):
@@ -7450,6 +7497,12 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
                 sys.exit(f"ReMixed's event 0x{theirs:X} shows a named line by units of other characters: "
                          + "; ".join(mixed) + " (EVENT_CODE_RUNS)")
             lines = [remixed_line(m, markup=theirs in SLOTTED) for m in messages]
+            for body, heading in credit_headings.items():
+                lines[body - 1] = ("", lines[heading - 1][1] + ": " + lines[body - 1][1])
+            if theirs == 0xA3:
+                groups = [f"Improve Units {first}–{first + 9}" for first in range(1, 50, 10)]
+                choices = "\n".join([*groups, "Recruit Special Units", "Exit"])
+                lines[18] = ("", f"<cursor>{choices}<cursorend><forced>")
             if theirs in SCRIPT_COUNTERPARTS:
                 counterpart = SCRIPT_COUNTERPARTS[theirs]
                 psx = test_evt[counterpart * 0x2000:(counterpart + 1) * 0x2000]
@@ -7560,6 +7613,13 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
                 slot_events.append({"event": ours, "first": first, "lines": {str(n): t for n, t in templated.items()},
                                     "twins": {}, "layout": [], "plain": [], "parts": {}})
         patches = [SCRIPT_VERSION, *EVENT_CODE_PATCHES.get(theirs, [])]
+        if theirs in MENU_FIRST_FORMATIONS:
+            # The scene sets the formation variable before the menu opens. Use the relocated formation ID there too,
+            # so its preset group resolves to the same record that the remaster's formation screen draws.
+            formation = menu_battles[ours][0].to_bytes(2, "little")
+            for old in (0x16D, 0x16E):
+                patches.append((bytes.fromhex("ae 35 00") + old.to_bytes(2, "little"),
+                                bytes.fromhex("ae 35 00") + formation))
         if theirs == 0xF7:
             # Its final victory runs on the second battle's entry. Its closing map reload brings the
             # first entry's scene actors back, as on the PS1 where both battles used 0x1DE.
@@ -7602,6 +7662,13 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
                                         patches=patches, idle=idle - unsafe,
                                         returned_to=ours in returned_to, return_presets=return_presets,
                                         defer_return_writeback=theirs in DEFER_RETURN_WRITE_BACK)
+        if theirs == 0x114:
+            # The adjacent IF and HP read distinguish the living Lorne check from the closing scene's graphics read.
+            # Resolve the formation's Lorne by name, keeping the original presence and positive-HP checks.
+            lorne_check = bytes.fromhex("c2 9b 00 01 c1 01 28 00 00 02")
+            if ps1.count(lorne_check) != 1:
+                sys.exit("ReMixed's 0x114 doesn't have exactly one in-battle Lorne HP check")
+            ps1 = ps1.replace(lorne_check, bytes.fromhex("cf cd 00 00 00") + lorne_check[3:])
         if theirs == WHEEL and ps1.count(bytes.fromhex("06 00 01 9d 00 07 00")) != 1:
             sys.exit("ReMixed's Treasure Wheel doesn't take its cash-in on Select as the build expects (EVENT_CODE_PATCHES)")
         if theirs == 0x11A and any(ps1.count(new) != 1 or ps1.count(old) for old, new in SIDE_CHAPTER_A_GUEST):
@@ -7689,7 +7756,10 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
         boxes_reopened += made
         pages_shown += paged
         speech_boxes_switched += switched
-        ps1 = fix_scene_portraits(ps1, lengths, theirs)
+        if theirs == 0xA2:
+            ps1 = hold_credit_cards(ps1, lengths, lines)
+        # The rescue (0x112) uses Agrias's unit portrait. RemixedScenarios resolves her off-field speaker to
+        # the remaster's Agrias, so the PS1's speaker and portrait fields can pass through unchanged.
         patch_next_targets(ps1, lengths, theirs)  # again, past the passes that add instructions (bug 29)
         if record[2] in set(NEW_LOOKS) | set(REMIXED_MAPS) | set(REMIXED_MAP_EDITS):
             ps1, dropped = without_map_objects(ps1, lengths)
@@ -8033,25 +8103,34 @@ EVENT_NEUTRAL_PALETTE_TEXTURE = 0x515
 EVENT_TEXTURE_RANGE = (*range(0x47A, 0x506), *range(0x468, 0x46C))
 
 
-# ReMixed's event graphics whose textures stay plain doubled pixels: 0x6F, the Treasure Wheel's chests and Reveal
-# Treasures' arrows, seen so on the PC beside the PS1 (2026-11-12) and not looked at smoothed. Every other one is
-# people's poses, drawn on a field beside the remaster's own sprites, and is smoothed with Scale2x as ReMixed's unit
-# sprites are (REMIXED_SPRITES): until 2026-11-25 only 0x2E was (0.9.27), and the rest stood out as blocky (a tester,
-# 2026-11-21: the dream's knight carrying the child is 0x1B's).
-EVENT_TEXTURES_PLAIN = {0x6F}
+# Graphic 0x6F shares Balthier's poses with the Treasure Wheel's chests and Reveal Treasures' arrows. Smooth the
+# poses like the other character textures, which use Scale2x to match his normal sprite. The props keep their
+# original doubled pixels. Each pose is scaled by itself so it cannot pick up pixels from the next pose in the sheet.
+BALTHIER_EVENT_GRAPHIC = 0x6F
+BALTHIER_EVENT_ANIMATIONS = range(10)  # animations 600–609 in the second event graphic slot (0x098 and 0x099)
 
 
 def event_texture(graphic: bytes, source: int) -> bytes:
     """An event graphic's pixels at twice the size, as the enhanced sprites' texture of it (4 bits a pixel, the left one
-    in the low bits, 256 bytes a row): smoothed with Scale2x, but for EVENT_TEXTURES_PLAIN."""
+    in the low bits, 256 bytes a row)."""
     pixels, out = graphic[EVTCHR_PIXELS:], bytearray()
-    if source not in EVENT_TEXTURES_PLAIN:
+    if source != BALTHIER_EVENT_GRAPHIC:
         return sprites.pack4(sprites.scale2x(sprites.unpack4(pixels), 256, len(pixels) // 128))
     for y in range(len(pixels) // 128):
         row = bytearray()
         for b in pixels[y * 128:(y + 1) * 128]:
             row += bytes([(b & 0xF) * 0x11, (b >> 4) * 0x11])
         out += row * 2
+    unpacked = sprites.unpack4(pixels)
+    for animation in BALTHIER_EVENT_ANIMATIONS:
+        _, parts = event_animation_frame(graphic, animation)
+        for _, _, x, y, size in parts:
+            width, height = EVENT_CELL_SIZES[size]
+            cell = b"".join(unpacked[row * 256 + x:row * 256 + x + width] for row in range(y, y + height))
+            smooth = sprites.pack4(sprites.scale2x(cell, width, height))
+            for row in range(2 * height):
+                at = (2 * y + row) * 256 + x  # two visual pixels per output byte
+                out[at:at + width] = smooth[row * width:(row + 1) * width]
     return bytes(out)
 
 
@@ -9511,8 +9590,8 @@ DISPATCH_TRAINING = {
     97: ("Detection", "Permanently lowers Brave by 3 (minimum 3)."),
     98: ("Theology", "Permanently raises Faith by 3 (maximum 97)."),
     99: ("Evolutionary", "Permanently lowers Faith by 3 (minimum 3)."),
-    100: ("Training", "Awards job points through the standard dispatch report."),
-    101: ("Retraining", "Awards additional job points through the standard dispatch report."),
+    100: ("Training", "Gains up to 3 levels toward the roster's highest, with current-job stat growth."),
+    101: ("Retraining", "Catches up to the roster's highest level and rebuilds stats as if every level was gained in the current job."),
     102: ("Transitioning", "Permanently changes the unit between male and female gender data."),
 }
 
@@ -10484,7 +10563,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.64"
+RELEASE_VERSION = "0.9.65"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:

@@ -676,6 +676,15 @@ internal static unsafe class Rules
             {
                 TakenEquipment.Install(game);
                 enabled.Add("equipment stolen from your units comes back after the battle");
+                try
+                {
+                    BuybackStock.Install(game);
+                    enabled.Add("broken equipment at the Poachers' Den");
+                }
+                catch (Exception e)
+                {
+                    game.Log.Error($"rules: broken equipment's buyback not applied: {e.Message}");
+                }
             }
             catch (Exception e)
             {

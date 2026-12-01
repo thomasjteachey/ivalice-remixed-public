@@ -47,3 +47,6 @@ advance opening every=2 timeout=400 shots=1
 wait unit present=1 turn=1 timeout=240
 show units
 shot battle
+defeat battle_id=0xA6
+wait log "event 470.s message 17 shown" press=RETURN every=2 timeout=400
+film aliste-chuckle 5 every=0.5

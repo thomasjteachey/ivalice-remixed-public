@@ -1,0 +1,31 @@
+# Show the first-completion award, then improve a unit in the last slot of the remaster's party roster.
+# The test waits at the notice without pressing Confirm before opening the menu.
+name The Depths award and party slot 50
+wait world depth=1 state=0 timeout=20
+setvar 0x6C 0
+setvar 0x2D0 1
+copy roster 0 49 sprites=0x1E job=0x1E name_id=0x1E level=20
+send trace on
+scenario 0x1B4
+wait log "step 0x13B1 op 0x10" timeout=120
+wait seconds 5
+shot completion-award
+expect var 0x7E 200
+wait log "event 436's message 9 shown" press=RETURN every=2 timeout=160
+wait seconds 8
+key DOWN wait=1
+key RETURN
+wait log "step 0x15CD op 0x10" timeout=30
+wait seconds 25
+key DOWN times=4 wait=0.7
+shot pick-group
+key RETURN
+wait log "event 436's message 22 shown|step 0x(975|1028) op 0x10" timeout=30
+wait seconds 30
+key DOWN times=9 wait=0.7
+shot pick-unit
+key RETURN
+wait log "event 436's message 23 shown" timeout=30
+expect var 0x70 0x80E03100
+shot unit-actions
+send trace off

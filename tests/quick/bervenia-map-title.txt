@@ -1,0 +1,10 @@
+# The second Mount Bervenia fight uses the volcano map. Capture the formation title before dispatch and
+# check that its title lookup leaves the actual battle map in place.
+name Mount Bervenia title on the volcano battle
+fast-forward off
+wait world depth=1 state=0 timeout=30
+setvar 0x2EC 1
+scenario 0x2EB
+wait log "second Mount Bervenia fight uses map 75.s title" timeout=120
+expect var 0x33 119
+film map-title 34 every=0.75

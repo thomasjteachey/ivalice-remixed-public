@@ -1,0 +1,28 @@
+# Cloud's opening battle at Zarghidas, stock scenario 218 (entry 0x1A3). Let the battle load
+# its own opening, event 219, which brings the enemies onto the field. Fast-forward only
+# through the opening, then capture Cloud's Braver against an enemy at normal speed.
+name Cloud's Braver damage in his opening battle
+send testmode record
+wait world depth=1 state=0 timeout=25
+send speed 5
+scenario 0xDA
+wait log "formation: screen open" press=RETURN every=1 timeout=150
+formation units=1
+wait log "loaded event 219" timeout=45
+wait unit battle_id=0x32 present=1 press=RETURN every=1 timeout=150
+poke unit player=1 present=1 offset=0x1EE and=F7
+poke unit player=1 present=1 offset=0x05 and=F7
+poke unit battle_id=0x32 offset=0x05 or=08
+poke unit battle_id=0x32 offset=0x1EE or=08
+poke unit battle_id=0x32 offset=0x41 hex=63
+wait unit battle_id=0x32 sprites=0x32 player=1 present=1 timeout=5
+expect unit player=1 present=1 count=1
+wait unit battle_id=0x32 player=1 turn=1 press=RETURN every=2 timeout=240
+send speed off
+# Remove the charge delay so the capture starts at the action. The Limit formula and animation stay stock.
+send poke +0x78C700 00
+send trace on
+send act 29 101 foe moved
+wait log "harness: unit \d+ used 0x101" press=RETURN every=1.3 timeout=180
+film cloud-braver 26 every=0.4 press=RETURN
+send trace off

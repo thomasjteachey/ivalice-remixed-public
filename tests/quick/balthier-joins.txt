@@ -14,7 +14,10 @@ wait log "formation: screen open" press=RETURN every=1 timeout=150
 formation units=1
 wait unit present=1 turn=1 press=RETURN every=2 timeout=240
 defeat
-wait log "event 439.s message" press=RETURN every=3 timeout=180
+wait log "event 439.s message 19 shown" press=RETURN every=3 timeout=180
+# Balthier sighs using EVTCHR 0x6F poses 600/601 as this line closes.
+wait seconds 4
+film balthier-poses 5 every=0.25 press=RETURN
 # Ramza's three lines that ReMixed's code put into Balthier's box (bug 44, 0.9.46): each in Ramza's own now.
 wait log "event 439.s message 22 shown" press=RETURN every=3 timeout=120
 wait seconds 2

@@ -3092,10 +3092,7 @@ internal static unsafe class SelfTest
         *r.Simulating = 0;
         Check($"a preview's mark ({preview}) is the game's and isn't remembered for the next real action",
               preview == "break" && !remembered[0]);
-        // Broken equipment back after the battle: a broken katana (Murasame, 0x29) is pooled once an action, however
-        // many targets' rolls break it; with the setting at Lost, not at all.
-        var optionsBefore = Options.Current;
-        Options.Use(new Options { BrokenEquipment = Options.BrokenEquipmentRule.BackAfterBattle });
+        // A broken katana (Murasame, 0x29) is pooled once an action, however many targets' rolls break it.
         TakenEquipment.Clear();
         b.Weapon[4] = 100;
         *(ushort*)(attacker + 0x1A8) = 0x29; // the weapon the game's roll puts in the own result's +4
@@ -3103,15 +3100,14 @@ internal static unsafe class SelfTest
         *KatanaBreak.Broke = 0;
         roll();
         roll();
-        var once = TakenEquipment.Pooled(0x29);
-        Options.Use(new Options());
-        *KatanaBreak.Broke = 0;
-        roll();
-        var lost = TakenEquipment.Pooled(0x29) - once;
-        Options.Use(optionsBefore);
+        var once = TakenEquipment.DenPooled(0x29);
+        var stockBefore = BuybackStock.Count(0x29);
+        TakenEquipment.Flush();
+        var inDen = BuybackStock.Count(0x29);
+        BuybackStock.Add(0x29, -1);
         TakenEquipment.Clear();
-        Check($"with Broken equipment at BackAfterBattle a broken katana comes back once for an action of two targets ({once}); " +
-              $"at Lost it doesn't ({lost})", once == 1 && lost == 0);
+        Check($"a broken katana goes to the Den once for an action of two targets ({once}); stock {stockBefore} -> {inDen}",
+              once == 1 && inDen == stockBefore + 1);
         *KatanaBreak.Broke = 0;
         b.Weapon[4] = chance;
         *r.Simulating = simulating;
@@ -4911,20 +4907,19 @@ internal static unsafe class SelfTest
             slots[1] = TakenEquipment.Empty;
             result[0x12] = 0x04;
             var broken = TakenEquipment.Note(unit, result, before);
-            Check($"a steal notes {stolen} (item 0x24 pooled {TakenEquipment.Pooled(0x24)}), a break with Broken equipment at Lost {broken} (0x25 pooled {TakenEquipment.Pooled(0x25)})",
-                  stolen == 1 && TakenEquipment.Pooled(0x24) == 1 && broken == 0 && TakenEquipment.Pooled(0x25) == 0);
-            // The same break with the mod's setting at BackAfterBattle: pooled; then an enemy's break isn't.
-            var optionsBefore = Options.Current;
-            Options.Use(new Options { BrokenEquipment = Options.BrokenEquipmentRule.BackAfterBattle });
-            var kept = TakenEquipment.Note(unit, result, before);
+            Check($"a steal queues item 0x24 for return ({TakenEquipment.Pooled(0x24)}), a break queues item 0x25 for the Den ({TakenEquipment.DenPooled(0x25)})",
+                  stolen == 1 && TakenEquipment.Pooled(0x24) == 1 && broken == 1 && TakenEquipment.DenPooled(0x25) == 1 && TakenEquipment.Pooled(0x25) == 0);
+            // An enemy's broken equipment never enters the player's Den stock.
             unit[2] = 0xFF; unit[5] = 0x18;
             var enemyBreak = TakenEquipment.Note(unit, result, before);
             unit[2] = 3; unit[5] = 0x08;
-            Options.Use(optionsBefore);
-            Check($"with Broken equipment at BackAfterBattle a break notes {kept} (0x25 pooled {TakenEquipment.Pooled(0x25)}), an enemy's {enemyBreak}",
-                  kept == 1 && TakenEquipment.Pooled(0x25) == 1 && enemyBreak == 0);
-            TakenEquipment.Clear();
-            TakenEquipment.Note(unit, result, before); // at Lost again: nothing
+            Check($"an enemy's break adds nothing ({enemyBreak})", enemyBreak == 0);
+            var stockBefore = BuybackStock.Count(0x25);
+            TakenEquipment.Flush();
+            Check($"after battle, item 0x25 is in the Den ({BuybackStock.Count(0x25)}), not the inventory",
+                  BuybackStock.Count(0x25) == stockBefore + 1 && TakenEquipment.Inventory[0x25] == inventory[0x25]);
+            BuybackStock.Add(0x25, -1);
+            TakenEquipment.Inventory[0x24] = inventory[0x24];
             result[0x12] = TakenEquipment.Steal;
             new Span<ushort>(slots, TakenEquipment.SlotCount).CopyTo(new Span<ushort>(before, TakenEquipment.SlotCount));
             before[0] = 0x24;
@@ -6482,6 +6477,16 @@ internal static unsafe class SelfTest
         _recalculated++;
         *(ushort*)(unit + Battle.UnitMaxHp) = (ushort)(unit[LevelScaling.RawStats] + 100);
         *(ushort*)(unit + Battle.UnitMaxMp) = 40;
+    }
+
+    [System.Runtime.InteropServices.UnmanagedCallersOnly]
+    private static void FakeTavernBase(byte** stats, int kind)
+    {
+        for (var k = 0; k < 5; k++)
+        {
+            stats[k][0] = 100;
+            stats[k][1] = stats[k][2] = 0;
+        }
     }
 
     /// <summary>
@@ -8427,14 +8432,14 @@ internal static unsafe class SelfTest
         var hooks = $"0x{RemixedScenarios.SetupAt - game.Image.ImageStart:X} "
                     + $"0x{RemixedScenarios.ButtonsAt - game.Image.ImageStart:X} "
                     + $"0x{PackFiles.ReadFileAt - game.Image.ImageStart:X} 0x{RemixedScenarios.LoadEventAt - game.Image.ImageStart:X} "
-                    + $"0x{RemixedScenarios.WorldFlags - game.Image.ImageStart:X} 0x{RemixedScenarios.WorldPressed - game.Image.ImageStart:X} "
+                    + $"0x{RemixedScenarios.WorldFlags - game.Image.ImageStart:X} "
                     + $"0x{RemixedScenarios.RumorShownAt - game.Image.ImageStart:X} "
                     + $"0x{RemixedScenarios.BarListEventAt - game.Image.ImageStart:X} "
                     + $"0x{(nint)RemixedScenarios.RumorUnread - game.Image.ImageStart:X} "
                     + $"0x{RemixedScenarios.WorldHeld - game.Image.ImageStart:X} 0x{RemixedScenarios.WorldHeldBefore - game.Image.ImageStart:X}";
-        Check($"the setup, the world's buttons, flags and pressed buttons, the bar's check of a rumor, its list events, "
+        Check($"the setup, the world's buttons and flags, the bar's check of a rumor, its list events, "
               + $"the rumors' unread marks, the buttons held and held before: {hooks}",
-              hooks == "0x2FB7C8 0x2CC980 0x2F40C4 0x2340A4 0x1D32E14 0xD4CC18 0x36F53C 0x19D548 0x11A7299 0xD4C96C 0xD4CC14");
+              hooks == "0x2FB7C8 0x2CC980 0x2F40C4 0x2340A4 0x1D32E14 0x36F53C 0x19D548 0x11A7299 0xD4C96C 0xD4CC14");
         var world = $"0x{(nint)RemixedScenarios.WorldStart - game.Image.ImageStart:X} "
                     + $"0x{(nint)RemixedScenarios.WorldEvent - game.Image.ImageStart:X} "
                     + $"0x{(nint)RemixedScenarios.WorldMode - game.Image.ImageStart:X} "
@@ -11205,9 +11210,9 @@ internal static unsafe class SelfTest
         var custom = new Options { JpGain = 37 };
         Check("a setting none of the choices has (set in the mod's settings) has no index",
               OptionsPage.Current(options.First(o => o.Setting.Name == nameof(Options.JpGain)), custom) == -1);
-        // The mod's own two (Levels, Jobs & Gear → Broken Equipment, Controls → Fast-forward), in the page's order.
-        string[] modKept = [nameof(Options.BrokenEquipment), nameof(Options.FastForward)];
-        Check("only Broken Equipment and Controls → Fast-forward are kept for every save (in the mod's settings), not in the save",
+        // Only Controls → Fast-forward is kept in the mod's settings, rather than a save.
+        string[] modKept = [nameof(Options.FastForward)];
+        Check("only Controls → Fast-forward is kept for every save (in the mod's settings), not in the save",
               options.Where(o => o.Mod).Select(o => o.Setting.Name).SequenceEqual(
                   modKept.Where(name => options.Any(o => o.Setting.Name == name))));
         var fastForward = options.FirstOrDefault(o => o.Setting.Name == nameof(Options.FastForward));
@@ -11579,8 +11584,11 @@ internal static unsafe class SelfTest
         Check("native errand rows 89-95 remain byte-for-byte unrepurposed",
               firstCourse[0] == 7 && firstCourse[1] == 2 && firstCourse[2] == 0x5A && firstCourse[6] == 0x0B
               && lastCourse[0] == 8 && lastCourse[1] == 3 && lastCourse[2] == 0x60 && lastCourse[6] == 0x0E);
-        var trainingRoster = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(2 * UnitTables.RosterSize);
+        var trainingRoster = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(UnitTables.RosterSlots * UnitTables.RosterSize);
+        for (var slot = 0; slot < UnitTables.RosterSlots; slot++)
+            trainingRoster[slot * UnitTables.RosterSize + 1] = 0xFF;
         var trainee = trainingRoster + UnitTables.RosterSize;
+        trainee[1] = 1;
         trainee[0x1E] = 96;
         trainee[0x1F] = 96;
         trainee[0] = 0x80;
@@ -11595,14 +11603,35 @@ internal static unsafe class SelfTest
         Check($"Special Training clamps Brave and Faith; Transitioning makes a male Bard a female Dancer (sprite set "
               + $"0x{trainee[0]:X2}, job 0x{trainee[2]:X2}, gender 0x{trainee[4]:X2}) and leaves +6 (0x{trainee[6]:X2})",
               effects == 5 && trainee[0x1E] == 94 && trainee[0x1F] == 94 && trainee[0] == 0x81 && trainee[2] == 0x5C
-              && trainee[4] == 0x40 && trainee[6] == 0x71
-              && TavernStorage.ApplyTraining(93, [(byte)1], trainingRoster) == 0);
+              && trainee[4] == 0x40 && trainee[6] == 0x71);
         TavernStorage.ApplyTraining(95, [(byte)1], trainingRoster);
         Check($"and back: a male Bard again (0x{trainee[0]:X2}, 0x{trainee[2]:X2}, 0x{trainee[4]:X2})",
               trainee[0] == 0x80 && trainee[2] == 0x5B && trainee[4] == 0x80);
         trainee[0] = 0x82;
         trainee[4] = 0x20;
         Check("a monster isn't transitioned", TavernStorage.ApplyTraining(95, [(byte)1], trainingRoster) == 0 && trainee[0] == 0x82);
+        var leader = trainingRoster;
+        leader[1] = 0;
+        leader[OldGuests.RosterLevel] = 10;
+        trainee[0] = 0x80;
+        trainee[4] = 0x80;
+        trainee[2] = 0x4A;
+        trainee[OldGuests.RosterLevel] = 5;
+        trainee[SideChapterRoster.RosterExp] = 20;
+        var trainRaw = trainee + SideChapterRoster.RosterRaw;
+        trainRaw[0] = 120;
+        var trainJobs = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(0x100 * Growth.JobRecord);
+        for (var k = 0; k < 5; k++)
+            trainJobs[0x4A * Growth.JobRecord + 2 * k] = 10;
+        var trained = TavernTraining.Apply(93, [(byte)1], trainingRoster, trainJobs, &FakeTavernBase);
+        Check($"Training catches up by at most 3 levels with existing stats: level {trainee[OldGuests.RosterLevel]}, raw HP {trainRaw[0]}",
+              trained == 1 && trainee[OldGuests.RosterLevel] == 8 && trainRaw[0] == 144
+              && trainee[SideChapterRoster.RosterExp] == 99);
+        var retrained = TavernTraining.Apply(94, [(byte)1], trainingRoster, trainJobs, &FakeTavernBase);
+        Check($"Retraining catches up and regrows in the current job: level {trainee[OldGuests.RosterLevel]}, raw HP {trainRaw[0]}",
+              retrained == 1 && trainee[OldGuests.RosterLevel] == 10 && trainRaw[0] == 181
+              && trainee[SideChapterRoster.RosterExp] == 99);
+        System.Runtime.InteropServices.NativeMemory.Free(trainJobs);
         System.Runtime.InteropServices.NativeMemory.Free(trainingRoster);
         var groups = stackalloc byte[2 * TavernStorage.RecordBytes];
         byte[] first = [1, 0x11, 5, 7, 75, 0, 3, 0, 0], second = [5, 0x80, 7, 7, 100, 0x80, 4, 0, 0];

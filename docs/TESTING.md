@@ -294,8 +294,8 @@ player and present, 1 or 0), so `wait unit player=1 present=1 turn=1` waits for 
 player=1 present=1 offset=0x13 hex=08` sets a field on each (`or=` ORs bits in, `and=` keeps only the given bits): a quick way to give units a skillset,
 a learned ability or a weapon for a test, in any battle. The PC's settings have the test mode's RecordAndAutoBattle, where the AI plays the party; `send testmode
 record` keeps the party the player's for the rest of the run (before the battle), for a case that drives the battle
-menus, and `send testmode auto` hands it back. `send option NAME VALUE` (for example `send option BrokenEquipment
-BackAfterBattle`) puts one of the mod's settings in effect for the run without touching Config.json; a save's own
+menus, and `send testmode auto` hands it back. `send option NAME VALUE` (for example `send option FastForward Hold`)
+puts one of the mod's settings in effect for the run without touching Config.json; a save's own
 options come back at its next check, so it's for the settings the mod keeps for every save.
 
 `send act SKILLSET ABILITY TARGET` makes a party unit use an ability without driving the menus: `send act 08 195

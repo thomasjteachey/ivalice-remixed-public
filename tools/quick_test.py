@@ -15,7 +15,8 @@ downs the enemies (or those units, or with `defeat job=0x29` the units that matc
 wants those bytes at an address in the game's image; `expect reply 0x0 call +0x343AF8 9 8` wants that reply to a harness command (here: the world map's start check finds no event at Dorter); `orphan sprite job=0x29` takes that unit's sprite away from it
 (no sprite answers for the unit, as once its body has gone to a crystal); `expect roster name_id=0x76` wants exactly one roster record so, and
 `count=N` another number of them (`count=0`: a recruit turned down on its join screen isn't there).
-`show slots` (or `roster`) prints the battle units' roster slots and ids into the case's output, `show units` their
+`expect not-peek ADDRESS BYTE...` checks that a raw value has changed when the result can vary. `show slots` (or
+`roster`) prints the battle units' roster slots and ids into the case's output, `show units` their
 jobs, skillsets, unlocked jobs and job fields (levels, learned abilities, JP); `copy roster 2 3`
 copies roster slot 2's record into slot 3, a party member more (`sprites=0x29 job=0x29 name_id=25 level=0` on the end make
 the copy someone else: in slot 50, the guest Rafa).
@@ -753,8 +754,8 @@ def run_case(path: Path) -> None:
                     if actual != expected:
                         raise CaseFailure(f"var 0x{variable:X}: expected 0x{expected:X}, got 0x{actual:X}")
                     print(f"PASS {case}: var 0x{variable:X}=0x{actual:X}")
-                elif kind == "peek":
-                    # expect peek ADDRESS BYTE...: the bytes there (hex; `+0x2FCF86C` an address in the game's image,
+                elif kind in ("peek", "not-peek"):
+                    # expect peek/not-peek ADDRESS BYTE...: the bytes there (hex; `+0x2FCF86C` in the game's image,
                     # `[[+0x3CC96B8]+0x24280]+0x18` one behind pointers, as `send peek` takes it)
                     expected_bytes = bytes.fromhex("".join(args[2:]))
                     if args[1].startswith("["):
@@ -766,16 +767,18 @@ def run_case(path: Path) -> None:
                     else:
                         at = harness.image_base() + number(args[1][1:]) if args[1].startswith("+") else number(args[1])
                         actual_bytes = harness.peek_bytes(at, len(expected_bytes))
-                    if actual_bytes != expected_bytes:
+                    if kind == "peek" and actual_bytes != expected_bytes:
                         raise CaseFailure(f"peek {args[1]}: expected {expected_bytes.hex(' ')}, got {actual_bytes.hex(' ')}")
-                    print(f"PASS {case}: peek {args[1]} = {actual_bytes.hex(' ')}")
+                    if kind == "not-peek" and actual_bytes == expected_bytes:
+                        raise CaseFailure(f"peek {args[1]}: expected a value other than {expected_bytes.hex(' ')}")
+                    print(f"PASS {case}: peek {args[1]} {'=' if kind == 'peek' else '!='} {actual_bytes.hex(' ')}")
                 elif kind == "field-visible":
                     flag = int.from_bytes(harness.peek_bytes(harness.image_base() + 0x2FF9E00, 4), "little")
                     if flag:
                         raise CaseFailure(f"battle renderer exit flag is {flag}; the field is hidden")
                     print(f"PASS {case}: battle renderer remains active")
                 else:
-                    raise CaseFailure("expect supports unit, entry, roster, var, peek, or field-visible")
+                    raise CaseFailure("expect supports unit, entry, roster, var, peek, not-peek, or field-visible")
             else:
                 raise CaseFailure(f"unknown command {command!r}")
         except (IndexError, ValueError) as error:

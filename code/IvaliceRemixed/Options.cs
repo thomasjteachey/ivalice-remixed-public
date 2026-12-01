@@ -49,15 +49,6 @@ public sealed class Options : IConfigurable
     }
 
     /// <summary>Unit Levels, Stats &amp; Equipment → Job Stats (ReMixed's flag 0xEA).</summary>
-    /// <summary>Broken equipment: the mod's own, not one of ReMixed's options (asked 2026-11-27).</summary>
-    public enum BrokenEquipmentRule
-    {
-        /// <summary>Gone for good, as in the remaster.</summary>
-        Lost,
-        /// <summary>Back in the inventory after the battle, as stolen equipment comes back.</summary>
-        BackAfterBattle,
-    }
-
     public enum JobStatRule
     {
         /// <summary>The unit's job only, unless it has Bard and Dancer's innate (0x1E5).</summary>
@@ -324,8 +315,7 @@ public sealed class Options : IConfigurable
     [Description("Records which of the mod's mechanics fire in each battle, with any errors, into TestReport.html in " +
                  "this mod's config folder (Reloaded-II: right-click the mod, Open Folder → User config), rewritten " +
                  "after every battle. RecordAndAutoBattle also lets the AI play your units, so a battle plays itself: " +
-                 "start it and watch, or speed the game up; and Start anywhere on the world map then starts the first " +
-                 "of ReMixed's missions. Off by default; not part of ReMixed.")]
+                 "start it and watch, or speed the game up. Off by default; not part of ReMixed.")]
     [DefaultValue(TestModeRule.Off)]
     public TestModeRule TestMode { get; set; } = TestModeRule.Off;
 
@@ -514,21 +504,12 @@ public sealed class Options : IConfigurable
     [DefaultValue(JobStatRule.JobOnly)]
     public JobStatRule JobStats { get; set; } = JobStatRule.JobOnly;
 
-    [Category("Units"), DisplayName("Broken equipment")]
-    [Description("Equipment broken on your units in battle (by the Knight's Rend abilities, or a katana breaking in " +
-                 "Draw Out) is lost, as in the remaster, or back in the inventory after the battle, as stolen equipment " +
-                 "comes back. ReMixed puts it on sale at the Poachers' Den instead, which the remaster's den has no room " +
-                 "for. Not part of ReMixed. Kept in the mod's settings for every save; also on the ReMixed tab of the " +
-                 "game's Settings (Levels, Jobs & Gear), where a change applies at once.")]
-    [DefaultValue(BrokenEquipmentRule.Lost)]
-    public BrokenEquipmentRule BrokenEquipment { get; set; } = BrokenEquipmentRule.Lost;
-
     /// <summary>The options in effect: the save's own once one is in play (<see cref="Patches.SaveOptions"/>), the mod's
     /// settings until then.</summary>
     public static Options Current { get; set; } = new();
 
     /// <summary>The mod's settings (Config.json, read at startup): a save's options until it has its own, and the
-    /// settings a save has no place for (the test mode, separate saves, the Argath campaign, broken equipment).</summary>
+    /// settings a save has no place for (the test mode, separate saves, the Argath campaign).</summary>
     public static Options Settings { get; set; } = new();
 
     /// <summary>When the settings' Config.json was last written as they were read (<see cref="RefreshSettings"/>).</summary>
@@ -576,7 +557,7 @@ public sealed class Options : IConfigurable
         // The ones a save has no place for and that work without a restart follow in the options in play too (a
         // save's take the rest from the settings only when they're read: SaveOptions.Decode).
         var current = Current.Copy();
-        (current.ArgathCampaign, current.BrokenEquipment) = (next.ArgathCampaign, next.BrokenEquipment);
+        current.ArgathCampaign = next.ArgathCampaign;
         Use(current);
         return $"options: {FileName} changed; the mod's settings (a save's until it has its own): {next}";
     }
@@ -662,7 +643,6 @@ public sealed class Options : IConfigurable
         if (!Enum.IsDefined(options.EnemyJobs)) options.EnemyJobs = default;
         if (!Enum.IsDefined(options.RareEquipment)) options.RareEquipment = default;
         if (!Enum.IsDefined(options.JobStats)) options.JobStats = default;
-        if (!Enum.IsDefined(options.BrokenEquipment)) options.BrokenEquipment = default;
         if (!Enum.IsDefined(options.FixedLevels)) options.FixedLevels = default;
         if (!Enum.IsDefined(options.LevelScaling)) options.LevelScaling = default;
         if (!Enum.IsDefined(options.EnemyLevelBoost)) options.EnemyLevelBoost = default;
@@ -697,7 +677,7 @@ public sealed class Options : IConfigurable
     }
 
     public override string ToString() =>
-        $"player deaths {PlayerDeaths}, bodies {Bodies}, JP {JpGain}%, spillover 1/{SpilloverJp}, JP refund {JpRefund}, EXP {ExpGain}%, victory bonus {VictoryBonus}, nemesis {NemesisSystem}, test mode {TestMode}, separate saves {SeparateSaves}, argath campaign {ArgathCampaign}, fast-forward {FastForward}, broken equipment {BrokenEquipment}, " +
+        $"player deaths {PlayerDeaths}, bodies {Bodies}, JP {JpGain}%, spillover 1/{SpilloverJp}, JP refund {JpRefund}, EXP {ExpGain}%, victory bonus {VictoryBonus}, nemesis {NemesisSystem}, test mode {TestMode}, separate saves {SeparateSaves}, argath campaign {ArgathCampaign}, fast-forward {FastForward}, " +
         $"back attacks {BackAttacks}, " +
         $"bravery {Bravery}, knockback {Knockback}, weapon range {WeaponRange}, poaching {PoachingOdds}, guests {GuestControl}, zodiac {ZodiacStrength}, sexuality {Sexuality}, " +
         $"job stats {JobStats}, job levels {JobLevels}, enemy jobs {EnemyJobs}, rare equipment {RareEquipment}, " +

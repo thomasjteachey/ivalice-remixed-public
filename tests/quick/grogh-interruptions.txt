@@ -1,0 +1,40 @@
+# Grogh Heights' WotL opening (event 0x2F2): let both of the knight's interrupted lines finish typing without
+# pressing Confirm, then capture them before the automatic interruption. Choose the second answer four times to
+# reach Bryn's interruption.
+name Grogh Heights interrupted lines stay readable
+wait world depth=1 state=0 timeout=30
+setvar 0x2EC 1
+setvar 0xB2 0
+send speed 5
+send trace on
+scenario 0x197
+wait log "step 0x6F1 op 0xF1" press=RETURN every=1.5 timeout=200
+send speed off
+wait log "step 0x74A op 0x10" press=RETURN every=1.5 timeout=90
+wait log "step 0x762 op 0x10" timeout=60 film=lorne-before-interruption film_every=0.75
+send speed 5
+# After this turn the dialogue runs into the first menu, then each answer leads to the next menu on its own.
+# Wait at each menu's E5 gate so a stray Confirm cannot accept the first answer.
+wait log "step 0x86D op 0x2D" press=RETURN every=3 timeout=120
+wait log "step 0x8BF op 0xE5" timeout=30
+wait seconds 3
+key DOWN wait=1
+key RETURN
+wait log "step 0x908 op 0xE5" timeout=30
+wait seconds 3
+key DOWN wait=1
+key RETURN
+wait log "step 0x951 op 0xE5" timeout=30
+wait seconds 3
+key DOWN wait=1
+key RETURN
+wait log "step 0x9B7 op 0xE5" timeout=30
+wait seconds 3
+key DOWN wait=1
+shot final-choice
+# Keep the choice at the same speed as the first three; capture the line at normal speed.
+send speed off
+key RETURN
+wait log "step 0xA01 op 0x10" press=RETURN every=1.5 timeout=120
+wait log "step 0xA21 op 0x10" timeout=75 stall=0 film=bryn-before-interruption film_every=0.75
+send trace off

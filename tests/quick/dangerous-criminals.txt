@@ -1,0 +1,29 @@
+# Dangerous Criminals uses the normal formation screen after the opening. After the real victory condition fires,
+# the ending returns through the battle's conditions to Hirame's farewell.
+name Dangerous Criminals deployment and farewell
+wait world depth=1 state=0 timeout=30
+copy roster 0 3 sprites=0x1E job=0x1E name_id=0x1E right_hand=0x13
+copy roster 0 7 sprites=0x35 job=0x49 name_id=0x36
+setvar 0x2ED 1
+scenario 0x375
+# The captain recognizes Ramza in message 3, the line with the forced portrait.
+wait log "event 885.s message 3 shown" press=RETURN every=2 timeout=150
+wait seconds 1
+shot captain
+wait log "formation: screen open" press=RETURN every=2 timeout=180
+wait log "formation: preset groups 6, required: roster slot 0, roster slot 3" timeout=30
+shot deployment
+formation units=1
+wait log "condition set 2 fires" press=RETURN every=2 timeout=180
+expect unit battle_id=0x90 sprites=0x35 present=1
+expect unit battle_id=0x91 sprites=0x36 present=1
+shot combat
+wait log "event 886.s message (14|37) shown" press=RETURN every=2 timeout=120
+advance opening every=2 shots=0 timeout=60
+defeat
+wait log "condition set 12 fires" press=RETURN every=2 timeout=180
+wait log "event 886.s message (15|38) shown" press=RETURN every=2 timeout=180 film=farewell-opening film_every=2
+shot farewell-opening
+wait log "event 886.s message (20|43) shown" press=RETURN every=2 timeout=180
+advance world every=2 shots=0 timeout=300
+expect var 0x2ED 0

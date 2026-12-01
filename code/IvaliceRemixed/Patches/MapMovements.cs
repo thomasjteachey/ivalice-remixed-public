@@ -38,6 +38,13 @@ internal static unsafe class MapMovements
     internal const string AnimationsCallPattern =
         "48 8B 0D ?? ?? ?? ?? 44 8D 47 FB 8B D0 89 5C 24 20 45 8B CF 48 8B 89 80 42 02 00 E8";
     internal const int AnimationsCallAt = 27, ViewAt = 0x24280;
+    // The enhanced formation's ordinary title call (0x1EFFB1) passes the current map to the TextMapGrade builder.
+    private const string FormationTitleCallPattern =
+        "41 8B D6 E8 ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 33 D2 48 8B 48 10 48 8B 89 90 00 00 00";
+    private const int FormationTitleCallAt = 3;
+    private const string FormationTitlePattern =
+        "48 89 5C 24 18 48 89 74 24 20 57 48 83 EC 30 48 8B 05 ?? ?? ?? ?? 33 DB 8B FA 48 8B F1";
+    private const int VolcanoMap = 119, BerveniaMap = 75, SecondBerveniaFight = 0x2EB, ScenarioVariable = 0x27;
     /// <summary>The map view: its map (-1 with none loaded), its animations (a kind, a state, then 0x24 bytes of
     /// clocks) and the kinds its map's rows gave them (8 bytes an animation, the kind first).</summary>
     internal const int ViewMap = 0x18, Animations = 0x20, AnimationBytes = 0x17BDC, AnimationCount = 0x20,
@@ -73,6 +80,8 @@ internal static unsafe class MapMovements
 
     private static Log? _log;
     private static readonly HashSet<long> Noted = [];
+    private static delegate* unmanaged<int, int> _titleVariable;
+    private static delegate* unmanaged<nint, int, void> _formationTitle;
 
     public static string Install(Game game, JsonElement data)
     {
@@ -95,6 +104,20 @@ internal static unsafe class MapMovements
         MarksStub = Turn(marks, (nint)(delegate* unmanaged<nint, int, int, void>)&Marks);
         AnimationsStub = Turn(animations, (nint)(delegate* unmanaged<nint, int, int, int, int, void>)&Animate);
         (MarksCall, AnimationsCall) = (marks, animations);
+        try
+        {
+            var titleCall = game.Image.FindUnique(FormationTitleCallPattern) + FormationTitleCallAt;
+            var title = game.Image.FindUnique(FormationTitlePattern);
+            if (GameImage.Rip(titleCall, 1, 5) != title)
+                throw new InvalidDataException("the formation title call targets a different function");
+            _titleVariable = (delegate* unmanaged<int, int>)EventVariables.Find(game.Image).Get;
+            _formationTitle = (delegate* unmanaged<nint, int, void>)title;
+            Turn(titleCall, (nint)(delegate* unmanaged<nint, int, void>)&FormationTitle);
+        }
+        catch (Exception e)
+        {
+            game.Log.Error($"map movements: could not install the formation title hook for the second Mount Bervenia fight: {e.Message}");
+        }
         var stood = Scenes.Count(p => p.Value != 0);
         return $"the redrawn maps' moving parts in ReMixed's scenes: {stood} of its scenes move a map as the remaster's "
                + $"scene each stands in for, the other {Scenes.Count - stood} as none";
@@ -159,6 +182,18 @@ internal static unsafe class MapMovements
 
     [UnmanagedCallersOnly]
     private static void Marks(nint view, int scenario, int item) => GameMarks(view, Scene(scenario), item);
+
+    [UnmanagedCallersOnly]
+    private static void FormationTitle(nint layout, int map)
+    {
+        // Map 119 lacks a PlaceName key. Only the formation title uses map 75 for this fight.
+        if (map == VolcanoMap && _titleVariable(ScenarioVariable) == SecondBerveniaFight)
+        {
+            map = BerveniaMap;
+            Note("the second Mount Bervenia fight uses map 75's title in the formation UI");
+        }
+        _formationTitle(layout, map);
+    }
 
     [UnmanagedCallersOnly]
     private static void Animate(nint view, int scenario, int part, int item, int direction)

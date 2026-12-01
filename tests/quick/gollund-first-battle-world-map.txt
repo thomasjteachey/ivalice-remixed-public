@@ -24,7 +24,9 @@ send speed 5
 advance opening every=1.5 timeout=300
 wait unit present=1 turn=1 timeout=240
 defeat
-wait log "event scripts loaded in this battle" press=RETURN every=1.5 timeout=240
+# The battle script summary logs during the results, before the queue is set. Stop confirming at the actual
+# queued scenario (event variable block + 4 * 0x55) so the inter-battle prompt can open untouched.
+wait peek +0xD401B4 D7 01 00 00 press=RETURN every=1.5 timeout=240
 expect var 0x55 0x1D7
 send speed off
 wait seconds 20

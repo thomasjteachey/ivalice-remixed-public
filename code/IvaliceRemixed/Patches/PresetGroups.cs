@@ -208,17 +208,33 @@ internal static unsafe class PresetGroups
         _formation = formation;
         Wanted.Clear();
         Active = false;
-        if (_groups == null || _roster == null || Nemesis.GetVariable == null || Nemesis.GetVariable(LeaderRequired) == 0)
+        if (_groups == null || _roster == null || Nemesis.GetVariable == null)
             return false;
-        var first = GroupOf(Nemesis.GetVariable(0x35));
-        var second = Nemesis.GetVariable(0x34) == 2 ? GroupOf(Nemesis.GetVariable(0x36)) : 0;
+        var scenario = Nemesis.GetVariable(0x27);
+        var twoGroups = Nemesis.GetVariable(0x34) == 2;
+        int first, second;
+        if (scenario == 0x375 && RemixedScenarios.MenuBattles.TryGetValue(scenario, out var battle))
+        {
+            // Dangerous Criminals opens formation after its scene. The native handoff can clear the scene's
+            // leader flag before formation setup, so use the required group from its prepared battle record.
+            first = GroupOf(battle.First);
+            second = 0;
+            twoGroups = false;
+        }
+        else
+        {
+            if (Nemesis.GetVariable(LeaderRequired) == 0)
+                return false;
+            first = GroupOf(Nemesis.GetVariable(0x35));
+            second = twoGroups ? GroupOf(Nemesis.GetVariable(0x36)) : 0;
+        }
         if (first == 0 && second == 0)
             return false;
         Active = true;
         Resolve(_groups, first, 0, _roster, Wanted);
-        if (Nemesis.GetVariable(0x34) == 2)
+        if (twoGroups)
             Resolve(_groups, second, 1, _roster, Wanted);
-        _log?.Info($"formation: preset groups {first}" + (Nemesis.GetVariable(0x34) == 2 ? $" and {second}" : "")
+        _log?.Info($"formation: preset groups {first}" + (twoGroups ? $" and {second}" : "")
                    + $", required: {(Wanted.Count == 0 ? "none" : string.Join(", ", Wanted.Select(w => $"roster slot {w.Slot}")))}");
         return true;
     }
