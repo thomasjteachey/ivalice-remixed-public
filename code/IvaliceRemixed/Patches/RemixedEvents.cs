@@ -174,6 +174,14 @@ internal static unsafe class RemixedEvents
             else
                 Note("live battle write-back done");
         });
+        try
+        {
+            ReisCampWalk.Install(game, api);
+        }
+        catch (Exception e)
+        {
+            _log.Error($"remixed events: Reis's camp walk offset couldn't be installed: {e.Message}");
+        }
         _log.Info("remixed events: ReMixed's routines, conditions and tavern given to the Event Instruction Upgrade");
     }
 

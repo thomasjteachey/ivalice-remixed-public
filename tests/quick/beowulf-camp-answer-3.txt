@@ -10,7 +10,7 @@
 # formation stopped on "Spellblade cannot be used with this unit's current weapon" for Beowulf.
 # With the instructions traced (offsets 4 past the built event469.e's), the case waits for the choice (0x21A), checks
 # the answer's own branch ran (the answers type out slowly: 10 s after the menu opens its third answer is half out, and a
-# key while it types only shows the rest), and waits for the scene's world-map word (0xE05). Ramza's errand
+# key while it types only shows the rest), and waits for the scene's world-map word (0xDFA). Ramza's errand
 # byte (roster +0x11E) is 0 unless he's the one taken (2). The offsets move with event469's code: dump it after a build
 # that changes it. The shots: the 4-line answer box once its text is out, the world map's Units screen after the
 # scene, the gate's formation and the gate's scene.
@@ -29,7 +29,7 @@ key DOWN wait=1
 key DOWN wait=1
 key RETURN wait=1
 wait log "step 0x238 op 0x10" timeout=20
-wait log "step 0xE05 op 0xCD" press=RETURN every=1.5 timeout=300
+wait log "step 0xDFA op 0xCD" press=RETURN every=1.5 timeout=300
 show state
 send trace off
 expect peek +0x11A7E2E 02

@@ -16,6 +16,7 @@ key RETURN wait=1
 wait log "step 0x616 op 0x51" timeout=20
 wait log "step 0x64A op 0x10" press=RETURN every=2 timeout=40
 film stairs 50 every=0.5 press=RETURN
-wait log "step 0xE05 op 0xCD" press=RETURN every=1.5 timeout=300
+wait log "Reis camp walk: fading offset \(-9, 0, 15\) over 80 frames" timeout=5
+wait log "step 0xDFA op 0xCD" press=RETURN every=1.5 timeout=300
 shot after-descent
 send trace off

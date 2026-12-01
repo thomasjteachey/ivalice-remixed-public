@@ -6174,13 +6174,17 @@ def high_roster_marks(code: bytes, lengths: bytes) -> list[int]:
 # each frame's change into the sprite's +0x6C-0x70, which its walk steps through too, so the walk never arrives and the
 # event waits for it (WaitWalk) for good: in Beowulf's camp by Lionel (0x09C) Reis walked off past the map and the
 # scene stood still, on two of its three answers (a tester on 0.9.45, 2026-11-28). Vanilla's events never do it; ReMixed's
-# shipped ones do it three times (SPRITE_MOVES_OFF_WALKS). Each is taken off the walk, as vanilla's events would have it:
+# shipped ones do it three times. Option two at Beowulf's camp carries the offset separately during the walk
+# (Patches/ReisCampWalk.cs). The other two sprite moves are taken off their walks:
 # a move back onto the unit's tile (to 0, 0, 0: Reis getting up from the ledge she sat on) goes before the walk, over
 # at most SPRITE_MOVE_BEFORE_WALK frames, and the walk waits for it; a move to an offset (0x0A0's Reis, onto something
 # as she arrives) goes after the walk's WaitWalk, which then waits for it too.
 SPRITE_MOVE, WAIT_SPRITE_MOVE, WALK_TO, WAIT_WALK = 0x3B, 0x6F, 0x28, 0x29
 SPRITE_MOVE_BEFORE_WALK = 0x10
-SPRITE_MOVES_OFF_WALKS = {0x9C: 2, 0xA0: 1}
+SPRITE_MOVES_OFF_WALKS = {0x9C: 1, 0xA0: 1}
+BEOWULF_OPTION_TWO_WALK = bytes.fromhex("28 0f 00 05 09 00 00 07 01")
+BEOWULF_OPTION_TWO_FADE = bytes.fromhex("3b 0f 00 00 00 00 00 00 00 00 01 50 00")
+REIS_CAMP_WALK_OFFSET = bytes.fromhex("cf ce 00 00 00")  # ReisCampWalk.BeginRoutine
 
 
 def sprite_moves_off_walks(code: bytes, lengths: bytes) -> tuple[bytes, int]:
@@ -7772,6 +7776,11 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
         if made != QUEUE_CALLS_DROPPED.get(theirs, 0):
             sys.exit(f"ReMixed's 0x{theirs:X} calls function 6 before {made} world-map word(s), expected "
                      f"{QUEUE_CALLS_DROPPED.get(theirs, 0)} (QUEUE_CALLS_DROPPED)")
+        if theirs == 0x9C:
+            walk_and_fade = BEOWULF_OPTION_TWO_WALK + BEOWULF_OPTION_TWO_FADE
+            if ps1.count(walk_and_fade) != 1:
+                sys.exit("ReMixed's 0x09C doesn't have exactly one option-two walk and sprite fade")
+            ps1 = ps1.replace(walk_and_fade, REIS_CAMP_WALK_OFFSET + BEOWULF_OPTION_TWO_WALK)
         ps1, made = sprite_moves_off_walks(ps1, lengths)
         if made != SPRITE_MOVES_OFF_WALKS.get(theirs, 0):
             sys.exit(f"ReMixed's 0x{theirs:X} starts {made} sprite move(s) on a walking unit, expected "
@@ -10634,7 +10643,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.70"
+RELEASE_VERSION = "0.9.71"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:
