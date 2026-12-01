@@ -71,6 +71,17 @@ internal static unsafe class Autopilot
     private static readonly int*[] _ui = new int*[3];
     private static readonly uint*[] _asked = new uint*[3];
     private static readonly HashSet<int> AskedUi = [];
+    private static volatile bool _missionBack;
+    internal static bool UiBackHooked => _ui[0] != null;
+
+    /// <summary>Use the harness's existing UI hook for a mission's automatic Back press.</summary>
+    internal static void MissionBack(bool pressed)
+    {
+        if (_ui[0] == null)
+            return;
+        _missionBack = pressed;
+        Volatile.Write(ref *_ui[0], pressed ? 0x1B : -1);
+    }
     // The UI's action checks (0x0F0D00, 0x0F0D4C, 0x0F0D98): mov eax, edx; lea rdx, [rax+rax*2]; shl rdx, 4; add rdx,
     // rcx; xor ecx, ecx; lea rax, [rdx+0x552 (0x554, 0x556)]; cmp byte [rax], 0.
     internal const string UiActionPattern = "8B C2 48 8D 14 40 48 C1 E2 04 48 03 D1 33 C9 48 8D 82 {0:X2} 05 00 00 80 38 00";
@@ -436,7 +447,8 @@ internal static unsafe class Autopilot
                     _log.Info($"autopilot: the game asks for button 0x{button:X} action 0x{action & 0xFFFFFFFF:X} (mode {mode})");
             }
         }
-        if (_action >= 0 && (long)(action & 0xFFFFFFFF) == _action)
+        if ((_missionBack && (action & 0xFFFFFFFF) == 0x1B)
+            || (_action >= 0 && (long)(action & 0xFFFFFFFF) == _action))
             return 1;
         return _gameActionTest(pad | _pad, button, action, mode);
     }

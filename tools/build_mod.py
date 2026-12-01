@@ -1792,11 +1792,11 @@ DISPATCH_UI_TEXT = {
     "missions_help": "Select a mission to accept it.",
     # The Missions list's question (asked 2026-11-19: the confirm button, not Start, takes a mission), in its prompt
     # line (the code mod's MissionPrompt), with the remaster's own button icons, as its formation's prompts have them.
-    "missions_accept": "Accept this mission? It begins as you leave town.   <keyicon=ok> Yes   <keyicon=cancel> No",
-    "missions_accepted": "Mission accepted. It begins as you leave town.",
+    "missions_accept": "Accept this mission?   <keyicon=ok> Yes   <keyicon=cancel> No",
+    "missions_accepted": "Mission accepted. Preparing for battle.",
     # The same for the Depths of Murond's postings (VISITS), which are no missions.
-    "visit_accept": "Go there? It begins as you leave town.   <keyicon=ok> Yes   <keyicon=cancel> No",
-    "visit_accepted": "It begins as you leave town.",
+    "visit_accept": "Go there?   <keyicon=ok> Yes   <keyicon=cancel> No",
+    "visit_accepted": "Traveling to the Depths of Murond.",
 }
 # The Tavern's left menu (UIMenuButtonLeft: labels, descriptions, actions): row 3 Rumors and Errands, row 7 the same
 # with Errands locked ("???"). Dispatch Missions replaces Errands, as ReMixed's replaces vanilla's errands: row 3's
@@ -4516,11 +4516,9 @@ MISSIONS[17] = (0xC4, 53, 0x1B5)
 MISSION_RUMORS = 23
 MISSION_TEXTS = 0x5A8  # ReMixed's WORLD/WLDMES.BIN: entry i's posting is message 0x5A8 + i
 MISSION_TITLE = "{}"  # the posting's title in the Tavern's Missions list (it said "Mission: " among the rumors)
-# ReMixed's last line of each posting, and the mod's: its battle starts once the world map is back (the code mod's
-# RemixedScenarios.Accepted), as started under the tavern's screens they stayed drawn over its formation. ReMixed takes
-# a mission with Start; the mod with the confirm button and a Yes/No (MissionPrompt, asked 2026-11-19), as the Deck
-# holds Start to skip scenes.
-MISSION_ACCEPT = ("(Press Start to accept mission.)", "(Select this mission to accept it. It begins as you leave town.)")
+# ReMixed takes a mission with Start; the mod uses confirm and a Yes/No (MissionPrompt), then closes the Tavern
+# automatically before starting it. The Deck holds Start to skip scenes.
+MISSION_ACCEPT = ("(Press Start to accept mission.)", "(Select this mission to begin.)")
 # Entry 1 of ReMixed's list is its dispatch tavern (TAVERN): its posting has no title line (the list names it; the
 # Preparation Menu calls it Dispatch Missions). It's never listed (RemixedScenarios.RumorShown, asked 2026-11-18): the
 # Tavern menu's Dispatch Missions button (TAVERN_MENU_ROWS) opens the native dispatch view instead.
@@ -4591,8 +4589,8 @@ DEPTHS_POSTING = ("Depths of Murond", [
     "monsters, change Boco's job, Morph Reis back and forth while she keeps her stats and skills, or transmigrate "
     "your units back to level 1 with a stat bonus. The Forbidden Tome there changes the game's difficulty.",
     "Selling your Treasures and Lands earns more CP, with a bonus for selling them all at once.",
-    "(Select this to go there. It begins as you leave town.)"])
-VISIT_ACCEPT = ("(Press Start to view event.)", "(Select this to view it. It begins as you leave town.)")
+    "(Select this to go there.)"])
+VISIT_ACCEPT = ("(Press Start to view event.)", "(Select this to go there.)")
 # ReMixed's events read a mission's unlock (flag 0x1A4 + entry, which its story events set) as the story's stage: the
 # Treasure Wheel's gil a chest (500 to 10,000), its loot's least tier, its gold chests (from Shades of the Past's
 # unlock) and its cash-in for JP (from All-Star Melee's), and Be A Beta's loot set. The remaster's story never sets
@@ -10486,7 +10484,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.63"
+RELEASE_VERSION = "0.9.64"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:

@@ -31,8 +31,8 @@ namespace IvaliceRemixed.Patches;
 /// mission's posting shows starts its battle. The mod posts them under the Tavern's Missions (<see cref="Postings"/>:
 /// rows the build adds to the Gossip table, listed by <see cref="RumorShown"/> once the story has reached the point
 /// where ReMixed unlocks each), and the confirm button on one asks whether to accept it (<see cref="MissionPrompt"/>,
-/// asked 2026-11-19 in place of Start, which the Deck holds to skip scenes); its battle starts once the world map is
-/// back to itself (<see cref="Accepted"/>), as the world map starts its story events (<see cref="Begin"/>). In the
+/// asked 2026-11-19 in place of Start, which the Deck holds to skip scenes); confirmation closes the Tavern and town
+/// screens, then starts its battle from the clear world map (<see cref="Accepted"/>, <see cref="Begin"/>). In the
 /// self-playing test mode Start on the world map starts the first mission (<see cref="TestMission"/>).</item>
 /// <item>Text: the remaster's MESSAGE names a line by its Id (a u32), looked up in the scenario text its ScenarioId row
 /// gives the event (nxd/text/scenario/scenarioNNNN.en.pzd, listed in ScionFiles). The build writes ReMixed's lines
@@ -81,10 +81,28 @@ internal static unsafe class RemixedScenarios
     /// the chapter-3 branch waits on). Set by <see cref="RumorRead"/>.</summary>
     internal static readonly List<(int Rumor, int Variable, int Value)> RumorCodes = [];
     private static int _rumorRead = -1;
-    /// <summary>The mission accepted in a tavern (its index in <see cref="Postings"/>), or -1: its battle starts once the
-    /// world map is back to itself (<see cref="MapState"/> at depth 1), as starting it under the tavern's screens left
-    /// them drawn over the battle's formation (seen on the PC, 2026-11-07).</summary>
+    /// <summary>The mission accepted in a tavern (its index in <see cref="Postings"/>), or -1. The native screens
+    /// close before its battle starts, since starting under them left them drawn over formation.</summary>
     internal static volatile int Accepted = -1;
+    private static int _acceptedBackFrame, _acceptedUiBackFrame;
+    private const int AcceptedBackInterval = 45;
+    private const uint BackButton = 0x20;
+
+    /// <summary>Start closing the Tavern as soon as the player confirms a posting.</summary>
+    internal static void CloseForAcceptedMission(int posting)
+    {
+        Accepted = posting;
+        _acceptedBackFrame = WorldFrames - AcceptedBackInterval;
+        _acceptedUiBackFrame = WorldFrames - AcceptedBackInterval;
+    }
+
+    internal static bool AcceptedUiBack()
+    {
+        if (WorldFrames - _acceptedUiBackFrame < AcceptedBackInterval)
+            return false;
+        _acceptedUiBackFrame = WorldFrames;
+        return true;
+    }
     /// <summary>The tavern's rumor list (the bar screen's +0x70), as its last event named it (<see cref="BarListEvent"/>):
     /// the cursor's entry at <see cref="ListCursorAt"/>, the entries (16 bytes each, the rumor first) from the vector at
     /// <see cref="ListEntriesAt"/> (begin, end), as the list's cursor move (0x19FD0C) reads them.</summary>
@@ -792,6 +810,16 @@ internal static unsafe class RemixedScenarios
     [UnmanagedCallersOnly]
     private static void Buttons()
     {
+        // The world map's input hook runs under the Tavern and town screens too. Use their ordinary Back action to
+        // unwind them before starting the mission; jumping straight to formation leaves their UI over the battle.
+        if (Accepted >= 0 && *WorldDepth > 1 && InjectFrames == 0
+            && WorldFrames - _acceptedBackFrame >= AcceptedBackInterval)
+        {
+            InjectHeld = BackButton;
+            InjectFrames = 4;
+            _acceptedBackFrame = WorldFrames;
+        }
+        var missionBack = Accepted >= 0 && InjectFrames > 0 && InjectHeld == BackButton;
         if (InjectFrames > 0 && *_pad1 != null && *_pad2 != null)
         {
             InjectFrames--;
@@ -801,6 +829,7 @@ internal static unsafe class RemixedScenarios
             (*_pad2)[2] &= (byte)~(held >> 8);
             (*_pad2)[3] &= (byte)~held;
         }
+        Autopilot.MissionBack(missionBack);
         GameButtons();
         WorldFrames++;
         // No battle on the world map: its mark goes, so a later battle's setup can't be taken for its resuming.
@@ -867,14 +896,14 @@ internal static unsafe class RemixedScenarios
                 Begin(asked);
                 return;
             }
-            // A posting is accepted in the Tavern's Missions with the confirm button and a Yes/No (MissionPrompt), not
-            // Start (asked 2026-11-19). The map itself, not one of its towns' or menus' screens, with its buttons on (the world's flag 4 holds
-            // them off, as while a screen opens or closes).
+            // Confirmation closes the Tavern and town screens with Back above. Begin once the map is clear.
             var onMap = depth == 1 && state == MapState && (*_flags & 4) == 0;
             var accepted = Accepted;
             if (accepted >= 0 && accepted < Postings.Count && onMap)
             {
                 Accepted = -1;
+                Autopilot.MissionBack(false);
+                InjectFrames = 0;
                 _watch = WatchLines;
                 // As ReMixed's Bonus Content does for whichever entry it starts: the Depths read it (FromTheMenu), and
                 // the missions clear it as they open.

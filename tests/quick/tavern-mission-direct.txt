@@ -1,0 +1,25 @@
+# Confirm a Tavern mission with A, A and reach formation without leaving the menu by hand.
+# Run with --restart --location 2 (Eagrose).
+name Tavern mission direct to formation
+wait world depth=1 state=0 timeout=20
+setvar 0x6E 0x10
+key C wait=0.5
+key RETURN
+wait world depth=2 state=4 timeout=10
+key S wait=0.5
+key RETURN
+wait world depth=2 state=5 timeout=10
+wait seconds 2
+key UP wait=1
+key RETURN
+wait log the Tavern.s Missions chosen timeout=10
+wait seconds 2.5
+shot missions
+key RETURN
+wait log missions: asked whether to accept timeout=10
+shot question
+key RETURN
+wait log missions: Yes to the posting timeout=10
+wait log "scenario 0x[0-9A-F]+ starts as a story event .the world map.s state 0, depth 1." timeout=90
+wait log "formation: screen open" timeout=120
+shot formation

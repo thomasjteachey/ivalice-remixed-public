@@ -7,10 +7,10 @@ namespace IvaliceRemixed.Patches;
 /// question, not Start (asked 2026-11-19: "can't we just press A"; on the Deck Start is the button held to skip
 /// scenes). ReMixed's own list (WORLD 0x8013E4EC) takes a mission with Start while its text is up and asks nothing
 /// more; the port's list shows each posting's text beside it and took Start the same way. Now the confirm button on a
-/// posting asks in the list's prompt line, "Accept this mission? It begins as you leave town. (confirm) Yes (back) No"
-/// (the build's DISPATCH_UI_TEXT, with the remaster's own button icons): the confirm button accepts it
-/// (<see cref="RemixedScenarios.Accepted"/>: its battle starts once the world map is back) and the line says so; the
-/// back button leaves the list as it was. Installed at startup.
+/// posting asks in the list's prompt line, "Accept this mission? (confirm) Yes (back) No"
+/// (the build's DISPATCH_UI_TEXT, with the remaster's own button icons): the confirm button accepts it and closes
+/// the Tavern and town through their normal Back actions before starting its battle; the back button leaves the list
+/// as it was. Installed at startup.
 /// </summary>
 /// <remarks>
 /// The list is the Tavern screen's rumor list (its +0x70, the remaster's GossipMain), whose frame (0x1A0100: rcx the
@@ -29,17 +29,19 @@ internal static unsafe class MissionPrompt
     // mov rbx, rcx; call [rax+0x18]; test al, al; je.
     internal const string ListFramePattern =
         "48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 41 56 48 83 EC 40 48 8B 01 4D 8B F0 8B FA 48 8B D9 FF 50 18 84 C0 0F 84";
+    internal const string UiBackPattern = "8B C2 48 8D 14 40 48 C1 E2 04 48 03 D1 33 C9 48 8D 82 52 05 00 00";
     internal const int Confirm = 0x1A, Back = 0x1B, ListState = 2;
 
     private static Log _log = null!;
     private static delegate* unmanaged<nint, int, int*, void> _listFrame;
     private static delegate* unmanaged<uint, int, uint, byte, byte> _actionPressed;
+    private static delegate* unmanaged<nint, int, byte> _uiBack;
     /// <summary>The posting asked about (its index in <see cref="RemixedScenarios.Postings"/>), or -1, and the world
     /// frame it was asked on.</summary>
     private static int _asking = -1, _askedFrame;
 
     /// <summary>For the offline check.</summary>
-    internal static nint ListFrameAt, ActionPressedAt;
+    internal static nint ListFrameAt, ActionPressedAt, UiBackAt;
     internal static bool Asking => _asking >= 0;
 
     public static void Install(Game game)
@@ -49,17 +51,35 @@ internal static unsafe class MissionPrompt
         _actionPressed = (delegate* unmanaged<uint, int, uint, byte, byte>)ActionPressedAt;
         _listFrame = (delegate* unmanaged<nint, int, int*, void>)game.Hooks.Hook(
             ListFrameAt, (nint)(delegate* unmanaged<nint, int, int*, void>)&OnListFrame, "the Tavern's rumor list's frame");
+        if (UiBackAt != 0)
+            _uiBack = (delegate* unmanaged<nint, int, byte>)game.Hooks.Hook(
+                UiBackAt, (nint)(delegate* unmanaged<nint, int, byte>)&OnUiBack, "the Tavern's UI Back action");
         _log.Info("missions: the confirm button on a posting in the Tavern's Missions asks in its prompt line; Yes accepts");
     }
 
     internal static void Find(GameImage image)
     {
         ListFrameAt = image.FindUnique(ListFramePattern);
+        // The hidden-game harness already owns this UI check; its injection supplies the same Back action there.
+        UiBackAt = Autopilot.UiBackHooked ? 0 : image.FindUnique(UiBackPattern);
         // The test harness's autopilot hooks the action test where its pattern starts; it notes the place first.
         ActionPressedAt = Autopilot.ActionTestAt != 0 ? Autopilot.ActionTestAt : image.FindUnique(Autopilot.ActionTestPattern);
     }
 
     private static bool Pressed(int action) => _actionPressed(0, 0, (uint)action, 0) != 0;
+
+    [UnmanagedCallersOnly]
+    private static byte OnUiBack(nint controls, int action)
+    {
+        var pressed = _uiBack(controls, action);
+        if (pressed != 0 || action != Back || RemixedScenarios.Accepted < 0)
+            return pressed;
+        var depth = *RemixedScenarios.WorldDepth;
+        if (depth <= 1 || depth > 3 || RemixedScenarios.WorldStates[depth - 1] is not
+            (RemixedScenarios.RumorListState or RemixedScenarios.TavernMenuState or 4))
+            return pressed;
+        return RemixedScenarios.AcceptedUiBack() ? (byte)1 : pressed;
+    }
 
     [UnmanagedCallersOnly]
     private static void OnListFrame(nint list, int state, int* next)
@@ -118,11 +138,11 @@ internal static unsafe class MissionPrompt
         var posting = RemixedScenarios.Postings[at];
         if (accept)
         {
-            RemixedScenarios.Accepted = at;
+            RemixedScenarios.CloseForAcceptedMission(at);
             TavernStorage.ShowMissionsPrompt(RemixedScenarios.Visits.Contains(posting.Rumor)
                 ? TavernStorage.MissionsPrompt.VisitAccepted : TavernStorage.MissionsPrompt.Accepted);
             _log.Info($"missions: Yes to the posting of mission scenario 0x{posting.Scenario:X} (rumor {posting.Rumor}): "
-                      + "accepted, to start on the world map");
+                      + "accepted, closing the Tavern to start");
         }
         else
         {
