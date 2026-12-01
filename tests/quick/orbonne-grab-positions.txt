@@ -1,7 +1,7 @@
-# Snapshot Delita's walking/base and sprite offsets immediately after the
-# overlapping SpriteMove/WalkTo and at the grab group. Runtime steps are four
-# bytes beyond event127.e's file offsets.
-name Orbonne grab positions
+# Compare Delita's base and sprite offsets with ReMixed's PS1 event 0x11A.
+# This fixture's Delita uses sprite object 2 (graphic 0x05), which starts at
+# exe+0xD30AC8. Runtime steps are four bytes beyond event127.e's file offsets.
+name Orbonne PS1 duel and grab positions
 wait world depth=1 state=0 timeout=20
 scenario 0x7F
 wait log "loaded event 127" timeout=90
@@ -9,15 +9,23 @@ send speed 5
 wait log "event 127's message (3|11) shown" press=RETURN every=1 timeout=300
 send speed off
 send trace on
-wait log "step 0x4D4 op 0xF1" press=RETURN every=2 timeout=90
-show sprite-positions
+wait log "step 0x4A6 op 0x3B" press=RETURN every=2 timeout=90
+wait log "step 0x4D4 op 0xF1" timeout=30 film=doorway film_every=0.08
 shot after-walk
-# Keep the entire duel at normal speed so the review GIF includes Delita killing Whitney.
-wait log "step 0x867 op 0x10" press=RETURN every=2 timeout=300 film=knight-fight film_every=0.33
+expect peek +0xD30AD2 05
+expect peek +0xD30B14 D2 00 F4 FF B6 00
+expect peek +0xD30B34 F6 FF 00 00 F6 FF
+# Keep the duel at normal speed, then inspect Delita's feet beside Whitney's body.
+wait log "step 0x7D4 op 0x2A" press=RETURN every=2 timeout=300 film=knight-fight film_every=0.18
+shot fallen-knight
+expect peek +0xD30B14 D2 00 F4 FF B6 00
+expect peek +0xD30B34 0E 00 00 00 10 00
+wait log "step 0x867 op 0x10" press=RETURN every=2 timeout=120
 wait log "step 0x922 op 0x2A" press=RETURN every=2 timeout=180 film=approach film_every=0.5
 wait log "step 0x8D2 op 0x2A" press=RETURN every=2 timeout=90
-show sprite-positions
 shot grab-group
+expect peek +0xD30B14 D2 00 F4 FF B6 00
+expect peek +0xD30B34 14 00 00 00 1E 00
 film grab-move 4 every=0.33
 send trace off
 wait log "loaded event 117" press=RETURN every=1.5 film=exit film_every=0.5 timeout=240

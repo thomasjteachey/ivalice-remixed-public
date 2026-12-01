@@ -3783,16 +3783,14 @@ SIDE_CHAPTER_A_GUEST = [
      + bytes([0xB0, 0x01, 0x00]) + (_GUEST_ADDRESS & 0xFFFF).to_bytes(2, "little")),
     (bytes.fromhex("ae 00 00 12 00"), bytes([0xAE, 0x00, 0x00, SIDE_CHAPTER_A_GUEST_SLOT, 0x00]))]  # its +1
 EVENT_CODE_PATCHES.setdefault(0x11A, []).extend(SIDE_CHAPTER_A_GUEST)
-# In 0x11A's grab, Delita's base stays two tiles left of Ovelia's. The two PS1 SpriteMoves take his X offset to 20,
-# leaving their enhanced sprites visibly apart (orbonne-grab-positions). Bring only those two moves 20 units nearer;
-# the fight, the walk to (7, 6), and the exit movements keep their original staging.
-ORBONNE_GRAB_MOVES = [
-    (bytes.fromhex("3b 05 00 14 00 00 00 1e 00 00 00 0f 00"),
-     bytes.fromhex("3b 05 00 28 00 00 00 1e 00 00 00 0f 00")),
-    (bytes.fromhex("3b 05 00 14 00 00 00 1e 00 00 00 04 00"),
-     bytes.fromhex("3b 05 00 28 00 00 00 1e 00 00 00 04 00")),
-]
-EVENT_CODE_PATCHES[0x11A].extend(ORBONNE_GRAB_MOVES)
+# On PS1 Delita's doorway step moves his base to (210, -12, 182) while the offset goes to (-10, 0, -10).
+# In the remaster the two motions share sprite state. Let the walk establish the base before setting the offset.
+ORBONNE_DOOR_OFFSET = bytes.fromhex("3b 05 00 f6 ff 00 00 f6 ff 00 00 0f 00")
+ORBONNE_DOOR_WAIT = bytes.fromhex("29 05 00")
+ORBONNE_DOOR_WALK = bytes.fromhex("28 05 00 07 06 00 00 10 01 79 05 00 22 00") + ORBONNE_DOOR_WAIT
+ORBONNE_DOOR_OFFSET_INSTANT = ORBONNE_DOOR_OFFSET[:-2] + b"\x00\x00"
+EVENT_CODE_PATCHES[0x11A].extend([(ORBONNE_DOOR_OFFSET, b""),
+                                (ORBONNE_DOOR_WAIT, ORBONNE_DOOR_WAIT + ORBONNE_DOOR_OFFSET_INSTANT)])
 
 
 def question_box(code: bytes, lengths: bytes, question: tuple[int, int, int] | None) -> bytes:
@@ -7743,8 +7741,9 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
             sys.exit("ReMixed's Treasure Wheel doesn't take its cash-in on Select as the build expects (EVENT_CODE_PATCHES)")
         if theirs == 0x11A and any(ps1.count(new) != 1 or ps1.count(old) for old, new in SIDE_CHAPTER_A_GUEST):
             sys.exit("ReMixed's 0x11A doesn't move 1-A's Agrias as the build expects (SIDE_CHAPTER_A_GUEST)")
-        if theirs == 0x11A and any(ps1.count(new) != 1 or ps1.count(old) for old, new in ORBONNE_GRAB_MOVES):
-            sys.exit("ReMixed's 0x11A doesn't stage Delita's grab as expected (ORBONNE_GRAB_MOVES)")
+        if theirs == 0x11A and (ps1.count(ORBONNE_DOOR_WALK + ORBONNE_DOOR_OFFSET_INSTANT) != 1
+                                   or ORBONNE_DOOR_OFFSET in ps1):
+            sys.exit("ReMixed's 0x11A doesn't stage Delita's doorway step as expected")
         made = ps1.count(AFTER_BATTLE_HOME) - raw_code.count(AFTER_BATTLE_HOME)
         live_made = (ps1.count(AFTER_BATTLE_RETURN_HOME) - raw_code.count(AFTER_BATTLE_RETURN_HOME)
                      + ps1.count(AFTER_BATTLE_DEFERRED_HOME) - raw_code.count(AFTER_BATTLE_DEFERRED_HOME))
@@ -10635,7 +10634,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.68"
+RELEASE_VERSION = "0.9.69"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:
