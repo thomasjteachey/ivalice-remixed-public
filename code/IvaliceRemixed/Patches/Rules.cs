@@ -783,7 +783,7 @@ internal static unsafe class Rules
             try
             {
                 CommandPanel.Install(game);
-                enabled.Add("the battle menu's Abilities panel scrolls to its fifth and sixth commands");
+                enabled.Add("the battle menu's Abilities panel displays five commands and scrolls to a sixth");
             }
             catch (Exception e)
             {

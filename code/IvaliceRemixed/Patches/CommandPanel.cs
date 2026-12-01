@@ -3,31 +3,24 @@ using System.Runtime.InteropServices;
 namespace IvaliceRemixed.Patches;
 
 /// <summary>
-/// The battle menu's Abilities panel scrolls, so a unit with five or six commands (Two Spells' extra White and Black
-/// Magic; the game's own Equip Change after Defend) sees every one (dashboard bug 46: rows 4–5 were selectable but
-/// blank, and the cursor wrapped to Attack without the panel moving).
+/// The battle menu's Abilities panel shows five commands at once and scrolls when there is a sixth.
 /// </summary>
 /// <remarks>
-/// <para>The command list (0x30E010, up to six) is the game's own; the remaster draws it in a four-button widget,
-/// "RadioButton01"–"04" (its object at the battle UI's <c>[[[+0x3CD9DA8]+0x10]+0x40]+0x48</c>). The menu's list step
-/// (0x2EB174, and its copy 0x2371F8) hands each row's text id (0xB000 + skillset) and flag to 0xE4BDC, which keeps
-/// them for rows 0–3 only, at the widget's +0xA4 (8 bytes a row); the widget's titles come from those four slots
-/// (0x1560D0, from the UI binding 0xE8728), and the menu's cursor (the menu at +0x1B0, rows up to +0x17E) goes to the
-/// widget through its window callback (0xE7C90 and the show callback, both to 0x156730: highlight button n, n at
-/// +0x15EC). So rows 4–5 had no slot, no title, no highlight.</para>
-/// <para>Here 0xE4BDC's rows all go to a mirror of six, and the slots hold a window of four: when the cursor set
-/// (0x156730) gets a row outside it, the window moves (the least it can), the four slots are filled from the mirror
-/// and the titles redone, and the widget gets the cursor's place in the window. +0x15EC is the logical row again
-/// after that, as the menu loop reads it so (the opened skillset's subtitle, from the command list at that row); the
-/// one reader that wants the button (0x156B40, the list's title) gets the window's place for its call. The help box
-/// over the command (the menu loop 0x2E38E4 and its copy 0x22CBE4, three places each) read the slot at the logical
-/// row, behind a "row below 4" test: those reads go to a stub that reads the mirror (rows 0–5), the test gone. With
-/// four commands or fewer nothing changes: the window stays at the top and the mirror is the slots.</para>
+/// The native list (0x30E010) holds six commands. Its widget has four stock buttons and four data slots.
+/// The mirror holds all six IDs and flags, including for the help box reads in 0x2E38E4/0x22CBE4.
+/// On longer lists we clone the fourth button into the space beneath it and register it with the native
+/// mouse gadget. We fill the stock slots from the visible window and give the fifth button the fourth
+/// slot temporarily when drawing its title and icon. The widget stores the logical cursor row.
 /// </remarks>
 internal static unsafe class CommandPanel
 {
-    public const int Rows = 6, Window = 4;
+    public const int Rows = 6, Window = 5;
+    private const int StockWindow = 4;
     private const int SlotsAt = 0xA4, SlotSize = 8, ButtonAt = 0x15EC;
+    private const int ActionMenuAt = 0x50, MouseGadgetAt = 0x478;
+    private const int GadgetCount = 0x10, GadgetButtons = 0x18;
+    private const int LayoutRoot = 0x110, LayoutManager = 0x1F0;
+    private const int NodeName = 0x8, NodeParent = 0x18, NodeNext = 0x20, NodeX = 0x38, NodeY = 0x3C, NodeVisible = 0x90;
 
     private static Game _game = null!;
     private static byte** _ui;                                              // 0x3CD9DA8
@@ -36,6 +29,14 @@ internal static unsafe class CommandPanel
     private static delegate* unmanaged<byte*, void> _titles;                // 0x1560D0's original
     private static delegate* unmanaged<byte*, int, void> _listTitle;        // 0x156B40's original
     private static delegate* unmanaged<byte*, int, int> _readBack;          // 0xE62B0's original
+    private static delegate* unmanaged<byte*, nint*, byte*> _findNode;
+    private static delegate* unmanaged<byte*, byte*, byte, byte*> _cloneNode;
+    private static delegate* unmanaged<byte*, byte*, byte*, void> _insertNode;
+    private static delegate* unmanaged<byte*, int, int, void> _position;
+    private static delegate* unmanaged<byte*, byte*, byte**, nuint, void> _bindButtons;
+    private static delegate* unmanaged<byte*, int, byte*, int, byte> _canFocus;
+    private static delegate* unmanaged<byte*, byte**, int, int, byte, byte, void> _highlight;
+    private static nint _thirdName, _fourthName;
     private const int PanelWindow = 4, InputModes = 0x2A20, WidgetMode = 1;
     private static int* _mirror;                                            // Rows × (text id, flag), then spare
     private static int _top, _row = -1;
@@ -52,6 +53,16 @@ internal static unsafe class CommandPanel
     {
         _game = game;
         var image = game.Image;
+        var exe = image.ImageStart;
+        _findNode = (delegate* unmanaged<byte*, nint*, byte*>)(exe + 0x3F0794);
+        _cloneNode = (delegate* unmanaged<byte*, byte*, byte, byte*>)(exe + 0x3FAD88);
+        _insertNode = (delegate* unmanaged<byte*, byte*, byte*, void>)(exe + 0x3F0654);
+        _position = (delegate* unmanaged<byte*, int, int, void>)(exe + 0x3EF684);
+        _bindButtons = (delegate* unmanaged<byte*, byte*, byte**, nuint, void>)(exe + 0x2AD68C);
+        _canFocus = (delegate* unmanaged<byte*, int, byte*, int, byte>)(exe + 0xF5828);
+        _highlight = (delegate* unmanaged<byte*, byte**, int, int, byte, byte, void>)(exe + 0xF5B0C);
+        _thirdName = Marshal.StringToCoTaskMemUTF8("RadioButton03");
+        _fourthName = Marshal.StringToCoTaskMemUTF8("RadioButton04");
         // 0xE4BDC (ui, row, text id, flag): the row's slot, for rows below 4.
         var slot = image.FindUnique(
             "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 48 8B 05 ?? ?? ?? ?? 41 8B F9 41 8B F0 48 63 DA 48 8B 48 10 48 8B 49 40");
@@ -144,25 +155,25 @@ internal static unsafe class CommandPanel
     }
 
     /// <summary>The window's top for a cursor row: moved the least that shows the row, within the list.</summary>
-    internal static int WindowTop(int top, int row, int count)
+    internal static int WindowTop(int top, int row, int count, int window = Window)
     {
-        if (count <= Window)
+        if (count <= window)
             return 0;
         if (row >= 0)
         {
             if (row < top) top = row;
-            if (row >= top + Window) top = row - Window + 1;
+            if (row >= top + window) top = row - window + 1;
         }
-        return Math.Clamp(top, 0, count - Window);
+        return Math.Clamp(top, 0, count - window);
     }
 
-    /// <summary>Puts the window for <see cref="_row"/> in the widget's slots. True if a slot changed.</summary>
-    internal static bool Fill(byte* widget)
+    /// <summary>Puts the first four visible rows in the widget's slots. True if the window or a slot changed.</summary>
+    internal static bool Fill(byte* widget, int window = Window)
     {
         var count = Count();
-        var top = WindowTop(_top, _row, count);
-        var changed = false;
-        for (var k = 0; k < Window; k++)
+        var top = WindowTop(_top, _row, count, window);
+        var changed = top != _top;
+        for (var k = 0; k < StockWindow; k++)
         {
             var slot = (int*)(widget + SlotsAt + k * SlotSize);
             int id = 0, flag = 0;
@@ -179,9 +190,85 @@ internal static unsafe class CommandPanel
             }
         }
         if (top != _top)
-            Tracer.Line(_game.Log, $"command panel: rows {top}-{top + Window - 1} of {count} in view");
+            Tracer.Line(_game.Log, $"command panel: rows {top}-{top + window - 1} of {count} in view");
         _top = top;
         return changed;
+    }
+
+    private static int VisibleRows(byte* widget) =>
+        *(nuint*)(widget + MouseGadgetAt + GadgetCount) == Window ? Window : StockWindow;
+
+    private static byte* FindButton(byte* layout, nint name)
+    {
+        var key = stackalloc nint[2] { name, 0 };
+        return _findNode(layout + LayoutRoot, key);
+    }
+
+    private static bool AddFifthButton(byte* widget)
+    {
+        var gadget = widget + MouseGadgetAt;
+        var layout = *(byte**)(widget + ActionMenuAt);
+        if (Count() <= StockWindow || layout == null || *(byte**)(layout + LayoutManager) == null
+            || *(nuint*)(gadget + GadgetCount) != StockWindow)
+            return false;
+        var third = FindButton(layout, _thirdName);
+        var fourth = FindButton(layout, _fourthName);
+        if (third == null || fourth == null || *(byte**)(fourth + NodeParent) == null)
+            return false;
+
+        // The engine clones both the instance node and its radio-button component and owns their lifetimes.
+        var fifth = _cloneNode(*(byte**)(layout + LayoutManager), fourth, 1);
+        if (fifth == null)
+            return false;
+        fifth[NodeVisible] = 0;
+        var x = *(int*)(fourth + NodeX);
+        var y = *(int*)(fourth + NodeY);
+        _position(fifth, x, y + (y - *(int*)(third + NodeY)));
+        _insertNode(*(byte**)(fourth + NodeParent), fifth, fourth);
+        var name = *(byte**)(fifth + NodeName);
+        _bindButtons(gadget, layout, &name, 1);
+        if (VisibleRows(widget) != Window)
+            return false;
+        Tracer.Line(_game.Log, "command panel: fifth button registered");
+        return true;
+    }
+
+    // The two native title routines resolve the fourth button by name. Swap node keys for the duration of a call
+    // to give them the fifth component, including the native icon, localized title and Arithmeticks formatting.
+    private static void SwapNames(byte* fourth, byte* fifth)
+    {
+        var a = (nint*)(fourth + NodeName);
+        var b = (nint*)(fifth + NodeName);
+        (a[0], b[0]) = (b[0], a[0]);
+        (*(uint*)(a + 1), *(uint*)(b + 1)) = (*(uint*)(b + 1), *(uint*)(a + 1));
+    }
+
+    private static void DrawTitles(byte* widget, int window)
+    {
+        _titles(widget);
+        if (window != Window)
+            return;
+        var fourth = FindButton(*(byte**)(widget + ActionMenuAt), _fourthName);
+        var fifth = *(byte**)(fourth + NodeNext);
+        var slot = (long*)(widget + SlotsAt + (StockWindow - 1) * SlotSize);
+        var saved = *slot;
+        var extra = ((long*)_mirror)[_top + StockWindow];
+        if ((int)extra == 0)
+        {
+            fifth[NodeVisible] = 0;
+            return;
+        }
+        SwapNames(fourth, fifth);
+        try
+        {
+            *slot = extra;
+            _titles(widget);
+        }
+        finally
+        {
+            *slot = saved;
+            SwapNames(fourth, fifth);
+        }
     }
 
     /// <summary>0xE4BDC: the row into the mirror (row 0's clear empties it), then the game's slot as before.</summary>
@@ -213,13 +300,28 @@ internal static unsafe class CommandPanel
         var scrolled = false;
         try
         {
-            if (row >= 0 && widget != null && widget == Panel())
+            if (widget != null && widget == Panel())
             {
-                _row = row;
-                if (Fill(widget))
-                    _titles(widget);
-                place = row - _top;
-                scrolled = true;
+                var added = row >= 0 && AddFifthButton(widget);
+                var window = VisibleRows(widget);
+                if (row >= 0)
+                {
+                    _row = row;
+                    if (Fill(widget, window) || added)
+                        DrawTitles(widget, window);
+                    place = row - _top;
+                    scrolled = true;
+                }
+                if (window == Window)
+                {
+                    if (_canFocus(widget + 0x30, 0xC, null, 0) != 0)
+                    {
+                        *(int*)(widget + ButtonAt) = row;
+                        _highlight(flag == 0 ? *(byte**)(widget + 0x18) : null,
+                            (byte**)(widget + MouseGadgetAt + GadgetButtons), Window, place, 0, 1);
+                    }
+                    return;
+                }
             }
         }
         catch (Exception e)
@@ -238,7 +340,13 @@ internal static unsafe class CommandPanel
         try
         {
             if (widget != null && widget == Panel())
-                Fill(widget);
+            {
+                AddFifthButton(widget);
+                var window = VisibleRows(widget);
+                Fill(widget, window);
+                DrawTitles(widget, window);
+                return;
+            }
         }
         catch (Exception e)
         {
@@ -247,20 +355,37 @@ internal static unsafe class CommandPanel
         _titles(widget);
     }
 
-    /// <summary>0x156B40 (widget, flag): the button at the cursor's place in the window, not its row.</summary>
+    /// <summary>0x156B40 (widget, flag): the native title reads the button at the cursor's visible position.</summary>
     [UnmanagedCallersOnly]
     private static void ListTitle(byte* widget, int flag)
     {
         var button = (int*)(widget + ButtonAt);
-        var saved = 0;
-        var moved = false;
         try
         {
-            if (widget != null && _top > 0 && widget == Panel() && *button >= _top)
+            if (widget != null && widget == Panel() && *button >= _top)
             {
-                saved = *button;
-                *button = saved - _top;
-                moved = true;
+                var saved = *button;
+                var place = saved - _top;
+                byte* fourth = null, fifth = null;
+                if (place == StockWindow && VisibleRows(widget) == Window)
+                {
+                    fourth = FindButton(*(byte**)(widget + ActionMenuAt), _fourthName);
+                    fifth = *(byte**)(fourth + NodeNext);
+                    SwapNames(fourth, fifth);
+                    place--;
+                }
+                try
+                {
+                    *button = place;
+                    _listTitle(widget, flag);
+                }
+                finally
+                {
+                    *button = saved;
+                    if (fifth != null)
+                        SwapNames(fourth, fifth);
+                }
+                return;
             }
         }
         catch (Exception e)
@@ -268,14 +393,10 @@ internal static unsafe class CommandPanel
             Failed("the list's title", e);
         }
         _listTitle(widget, flag);
-        if (moved)
-            *button = saved;
     }
 
     /// <summary>
-    /// 0xE62B0 (menus, window): the Abilities panel's highlighted button is its place in the window, and the menu takes
-    /// what this returns as its row (each frame: a scrolled panel's button 3 for row 4 moved the cursor up to 3, and on
-    /// down to Attack, as the window followed). The window's top goes back on.
+    /// 0xE62B0 (menus, window): the mouse gadget reports a physical button. The menu loop expects a logical row.
     /// </summary>
     [UnmanagedCallersOnly]
     private static int ReadBack(byte* menus, int window)
@@ -283,7 +404,14 @@ internal static unsafe class CommandPanel
         var place = _readBack(menus, window);
         try
         {
-            return ToRow(place, window, window == PanelWindow ? *(int*)(menus + InputModes + window * 4) : 0);
+            var mode = window == PanelWindow ? *(int*)(menus + InputModes + window * 4) : 0;
+            if (mode == WidgetMode && place == StockWindow)
+            {
+                var widget = Panel();
+                if (widget == null || VisibleRows(widget) != Window)
+                    return place;
+            }
+            return ToRow(place, window, mode);
         }
         catch (Exception e)
         {

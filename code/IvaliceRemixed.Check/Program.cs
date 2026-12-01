@@ -9550,10 +9550,10 @@ internal static unsafe class SelfTest
         var ebx = Read(CommandPanel.EbxStub, true);
         Check($"the stubs read rows -1 0 3 4 5 6 0x7FFF as {edi} (edi) and {ebx} (ebx)",
               edi == "0 B001 B00A B00B B002 0 0" && ebx == edi);
-        // The window: moved the least that shows the cursor, within the list; none for four rows or fewer.
+        // The window: moved the least that shows the cursor, within the list; no scrolling for five rows or fewer.
         var tops = string.Join(" ", new[] { (0, 3, 6), (0, 4, 6), (0, 5, 6), (2, 4, 6), (2, 1, 6), (2, 0, 6), (2, 5, 4), (1, 4, 5), (2, -1, 5) }
             .Select(t => CommandPanel.WindowTop(t.Item1, t.Item2, t.Item3)));
-        Check($"the window's tops: {tops}", tops == "0 1 2 2 1 0 0 1 1");
+        Check($"the window's tops: {tops}", tops == "0 0 1 1 1 0 0 0 0");
         // The slots of a made-up widget for the cursor on row 5 of 6, then on row 0, then a list of three.
         var widget = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(0x1600);
         string Slots() => string.Join(" ", Enumerable.Range(0, 4).Select(k => $"{*(int*)(widget + 0xA4 + 8 * k):X}/{*(int*)(widget + 0xA8 + 8 * k)}"));
@@ -9571,13 +9571,13 @@ internal static unsafe class SelfTest
         CommandPanel.Fill(widget);
         var three = Slots();
         Check($"the slots for row 5 of 6: {low} (changed {changed}, then {again}); for row 0: {high}; for a list of 3: {three}, top {CommandPanel.Top}",
-              low == "B028/0 B00A/0 B00B/4 B002/0" && changed && !again && high == "B001/0 B00E/0 B028/0 B00A/0"
+              low == "B00E/0 B028/0 B00A/0 B00B/4" && changed && !again && high == "B001/0 B00E/0 B028/0 B00A/0"
               && three == "B001/0 B00E/0 B028/0 0/0" && CommandPanel.Top == 0);
         // The widget's reported cursor (its button) back as the row: only the panel's window (4) in the widget mode (1).
         CommandPanel.SetCursor(4, 1);
-        var reads = string.Join(" ", new[] { CommandPanel.ToRow(3, 4, 1), CommandPanel.ToRow(0, 4, 1), CommandPanel.ToRow(-1, 4, 1),
+        var reads = string.Join(" ", new[] { CommandPanel.ToRow(4, 4, 1), CommandPanel.ToRow(0, 4, 1), CommandPanel.ToRow(-1, 4, 1),
                                              CommandPanel.ToRow(3, 4, 0), CommandPanel.ToRow(3, 10, 1) });
-        Check($"the panel's button read back as its row, window top 1: {reads}", reads == "4 1 -1 3 3");
+        Check($"the panel's button read back as its row, window top 1: {reads}", reads == "5 1 -1 3 3");
         System.Runtime.InteropServices.NativeMemory.Free(widget);
         saved.CopyTo(new Span<int>(CommandPanel.Mirror, saved.Length));
         CommandPanel.SetCursor(-1, 0);

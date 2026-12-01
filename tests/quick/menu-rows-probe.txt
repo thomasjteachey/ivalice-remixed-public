@@ -1,11 +1,6 @@
-# A probe for bug 46: the battle menu's Abilities panel with more than four commands. One party unit with Holy Sword
-# (0x28) as its secondary; first the game's own five commands (Defend and Equip Change from support byte +0x9B, bits
-# 0x40 and 0x20), then with Two Spells (+0x99 bit 0x20) too, seven commands cut to six. A frame for each row, then
-# Black Magic (the fifth) opened and Evasive Stance (Defend, the sixth) taken. Before the fix (seen on the laptop,
-# 2026-11-29) the panel drew four commands: it's a four-button widget (RadioButton01-04, its text slots at the battle
-# UI's +0xA4, filled by 0xE4BDC for rows 0-3 only), so the fifth and sixth showed as a blank row and the cursor wrapped
-# without scrolling. Now (Patches/CommandPanel.cs) the panel scrolls: rows 1-4 in view for the fifth, rows 2-5 for the
-# sixth, back to the top on the wrap.
+# One party unit with Holy Sword (0x28) as its secondary, plus Defend and Equip Change from support byte +0x9B.
+# All five commands should fit. With Two Spells enabled, the cap is six commands and the panel only scrolls at
+# the end of the list. Capture each cursor position, open Black Magicks (fifth) and take Defend (sixth).
 #   python -I tools/quick_test.py --restart --location 24 --stop tests/quick/menu-rows-probe.txt
 name The Abilities panel's rows, five and six commands
 send testmode record
@@ -23,6 +18,7 @@ wait seconds 6
 key DOWN wait=1.5
 key RETURN wait=2
 shot five-0
+wait log "command panel: fifth button registered" timeout=5
 key DOWN wait=1.5
 shot five-1
 key DOWN wait=1.5
@@ -31,7 +27,6 @@ key DOWN wait=1.5
 shot five-3
 key DOWN wait=1.5
 shot five-4
-wait log "command panel: rows 1-4 of 5 in view" timeout=5
 key DOWN wait=1.5
 shot five-5
 key ESCAPE wait=1.5
@@ -48,22 +43,20 @@ key DOWN wait=1.5
 shot six-3
 key DOWN wait=1.5
 shot six-4
-key DOWN wait=1.5
-shot six-5
-wait log "command panel: rows 2-5 of 6 in view" timeout=5
-key DOWN wait=1.5
-shot six-6
-key DOWN wait=1.5
-shot six-7
-key UP wait=1.5
-key UP wait=1.5
-key UP wait=1.5
-shot six-black-row
 key RETURN wait=2
 shot six-black-list
 key ESCAPE wait=1.5
 shot six-back
 key DOWN wait=1.5
+shot six-5
+wait log "command panel: rows 1-5 of 6 in view" timeout=5
+key DOWN wait=1.5
+shot six-6
+wait log "command panel: rows 0-4 of 6 in view" timeout=5
+key DOWN wait=1.5
+shot six-7
+key UP wait=1.5
+key UP wait=1.5
 shot six-defend-row
 key RETURN wait=2
 shot six-defended
