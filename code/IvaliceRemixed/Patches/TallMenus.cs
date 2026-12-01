@@ -271,6 +271,8 @@ internal static unsafe class TallMenus
             var ui = UiWindows();
             if (ui == 0)
                 return;
+            if (RemixedText.PortraitlessLines.Contains(line))
+                RemoveEmptyPortrait(ui, box, window, line);
             // (its height the window root's, [3]: three lines, which the frames are drawn for)
             fitted &= text != null && ((float*)box)[3] >= BoxHeight - 1;
             Fit(ui, window, lines, fitted);
@@ -319,6 +321,28 @@ internal static unsafe class TallMenus
         {
             Note($"laying out a box failed: {e.Message}");
         }
+    }
+
+    /// <summary>Keep a scene sprite as the speech target while using the text view and padding for a box
+    /// without a portrait. Preserve the box's centre and the tail's screen position as its width changes.</summary>
+    private static void RemoveEmptyPortrait(nint manager, nint box, int window, int line)
+    {
+        var place = (float*)box;
+        if (*(int*)(box + RecordSide * 4) == 0)
+            return;
+        *(int*)(box + RecordSide * 4) = 0;
+        var messages = *(nint*)(*(nint*)(*_ui + 0x10) + 0x68);
+        var shown = RemixedText.TextPointer(line);
+        if (shown == 0 || messages == 0)
+            return;
+        var width = _width(messages, shown, window, 0, *(byte*)(messages + 0xB8))
+                    + *(int*)(manager + NoPortraitPadding);
+        var shift = (place[RecordWidth] - width) / 2;
+        place[0] += shift;
+        place[RecordWidth] = width;
+        place[RecordTailX] -= shift;
+        if (place[RecordTailX] < 0 || place[RecordTailX] > width)
+            *(int*)(box + RecordTail * 4) = 0;
     }
 
     /// <summary>A box of ReMixed's own events that the game centred (no unit: its Treasure Wheel's) fitted to its text

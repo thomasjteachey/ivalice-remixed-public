@@ -1,7 +1,7 @@
 # ReMixed's choice before the duel with Wiegraf inside Riovanes Castle, accepted (tools/build_mod.py WIEGRAF_DUEL): the
 # remaster's opening (event 285) asks after "Draw your sword"; Down then Enter takes the second answer, and the scene
 # goes on as the remaster's own (its lines and voices: "Not in the mood?" and on), to its duel's conditions with the
-# party off the field. Wiegraf fights alone, and the duel's conditions are still to come: vars 0x7D and 0x7E are 0. 
+# party off the field. Wiegraf fights alone, and the duel's conditions are still to come: vars 0x7D and 0x7E are 0.
 # The harness starts a stock battle as scenario 2, the game's own carrier, with var 0x27 set to 0x11D as its opening
 # plays: that pass of the opening is scenario 2's, after which the game starts scenario 0x11D's battle with its opening
 # again (in the game it plays once). The question is answered the same way both times; the frames and the checks are

@@ -9151,6 +9151,8 @@ internal static unsafe class SelfTest
                 tickBack = k + 10;
         Check($"the countdown's end (0x{TwoSpells.TickAt - image:X}) jumps to a stub that sets state 3 and jumps back after the game's mov",
               *(byte*)TwoSpells.TickAt == 0xE9 && tickBack > 0 && Target((nint)(tickStub + tickBack)) == TwoSpells.TickAt + 10);
+        Check("both turn-start charging notices use the pair-aware status check",
+              TwoSpells.NoticesAt.Length == 2 && TwoSpells.NoticesAt.All(at => *(byte*)at == 0xE9 && *(ushort*)(at + 5) == 0x9090));
 
         // Made-up spells (the live table is built from the game's data, which this copy doesn't have).
         *game.RuleCode.AbilitiesReady = 1;
@@ -9236,6 +9238,26 @@ internal static unsafe class SelfTest
                 unit[Battle.UnitStatuses] |= 0x08;
                 TwoSpells.AfterQueue(ui + 0x178, queued, 1);
             }
+            Fresh(true, true);
+            unit[Battle.UnitStatuses] = 0x09; // Charging and Performing: keep unrelated status bits intact.
+            Check("a normal charge still gives its notice", TwoSpells.StatusForNotice(unit) == 0x09);
+            var noticeStub = GameImage.AllocateCode(256);
+            byte[] noNotice = [0x33, 0xC0, 0x48, 0x83, 0xC4, 0x08, 0xC3]; // xor eax, eax; restore the harness stack; ret
+            byte[] showNotice = [0xB8, 0x01, 0x00, 0x00, 0x00, 0x48, 0x83, 0xC4, 0x08, 0xC3];
+            noNotice.CopyTo(new Span<byte>(noticeStub + 192, noNotice.Length));
+            showNotice.CopyTo(new Span<byte>(noticeStub + 208, showNotice.Length));
+            TwoSpells.WriteChargingNoticeStub(noticeStub, (nint)(noticeStub + 192), (nint)(noticeStub + 208));
+            // The real branch is reached by a jump with 16-aligned rsp. A direct C# call arrives 8 bytes off.
+            var noticeHarness = noticeStub + 224;
+            byte[] noticeCall = [0x48, 0x83, 0xEC, 0x08, 0x48, 0xB8, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xE0];
+            BitConverter.TryWriteBytes(noticeCall.AsSpan(6), (ulong)(nint)noticeStub);
+            noticeCall.CopyTo(new Span<byte>(noticeHarness, noticeCall.Length));
+            var notice = (delegate* unmanaged<byte*, int>)noticeHarness;
+            Check("the native notice branch shows an ordinary charge", notice(unit) == 1);
+            TwoSpells.SetPair(slot, 1);
+            Check("between the two spells only Charging is hidden from the notice", TwoSpells.StatusForNotice(unit) == 0x01);
+            Check("the native notice branch skips the first spell's charge", notice(unit) == 0);
+            TwoSpells.SetPair(slot, 0);
             int Main() => *(ushort*)(queued + 2);
             int Slotted() => TwoSpells.SlotCtOf(slot) == 0xFF ? 0 : TwoSpells.SlotRecordOf(slot)[2] | (TwoSpells.SlotRecordOf(slot)[3] << 8);
 

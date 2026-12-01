@@ -767,6 +767,7 @@ def check() -> list[str]:
             "Riders: the river camp's battle run seats its five, its choice keeps their team pointers, "
             "0x0FB's battle seats its three",
             check_places(), check_primaries(), check_map_reloads(), check_yardrow_battle(), check_yuguo_woods(),
+            check_lich_dialogue_layout(),
             check_extended_statuses(),
             check_bervenia(), check_continued_battles()]
 
@@ -849,11 +850,34 @@ def check_yuguo_woods() -> str:
     victory = [(op, params) for _, op, params in battle[victory_at:closing_at]]
     if any(op == 0x16 for op, _ in victory) or (0x78, b"\x02\x3C") not in victory:
         raise AssertionError("Yuguo's victory should open the results without an earlier button pause")
-    troupe_boxes = [params[1] for _, op, params in instructions(event(0x2F6))
-                   if op == 0x10 and params[6:8] in (b"\x95\0", b"\x97\0")]
+    scene_boxes = [(params[1], int.from_bytes(params[2:6], "little"), params[6])
+                   for _, op, params in instructions(event(0x2F6))
+                   if op == 0x10 and params[6:8] in (b"\x93\0", b"\x95\0", b"\x97\0")]
+    troupe_boxes = [style for style, _, actor in scene_boxes if actor in (0x95, 0x97)]
     if len(troupe_boxes) < 8 or set(troupe_boxes) != {0x19}:
         raise AssertionError(f"the troupe leader and worker's boxes should be portraitless: {troupe_boxes!r}")
-    return "Yuguo Woods: ritual uses Charging, results open without a hidden input wait, troupe boxes are portraitless"
+    portraitless = set(json.loads((ROOT / "mod" / "fftivc.gameplay.ivaliceremixed" / "remixed-slots.json")
+                                  .read_text(encoding="utf-8"))["portraitless"])
+    first = min(line for _, line, _ in scene_boxes) - 1
+    originals = {line for _, line, _ in scene_boxes if line < first + 23}
+    expected = originals | {line + 22 for line in originals} | {first + 44, first + 46}
+    # The long troupe line has extra pages; the current script also names one of them as a MESSAGE.
+    if (len(originals) != 9 or not expected <= portraitless
+            or any(style != 0x19 or line not in portraitless for style, line, _ in scene_boxes)):
+        raise AssertionError(f"Yuguo's nine face-free speakers lost the portraitless layout: {scene_boxes!r}")
+    return "Yuguo Woods: ritual uses Charging, results open without a hidden input wait, both scripts' face-free lines tagged for layout"
+
+
+def check_lich_dialogue_layout() -> str:
+    ramza = [int.from_bytes(params[2:6], "little") for _, op, params in instructions(event(0x1FC))
+             if op == 0x10 and params[6:8] == b"\x02\0"]
+    if len(ramza) != 1:
+        raise AssertionError(f"the Lich opening's Ramza line changed: {ramza!r}")
+    portraitless = set(json.loads((ROOT / "mod" / "fftivc.gameplay.ivaliceremixed" / "remixed-slots.json")
+                                  .read_text(encoding="utf-8"))["portraitless"])
+    if not {ramza[0], ramza[0] + 5} <= portraitless:
+        raise AssertionError("the Lich opening's Ramza line has an empty portrait gap in one script")
+    return "Lich opening: both scripts' Ramza line tagged for portraitless layout"
 
 
 def check_extended_statuses() -> str:

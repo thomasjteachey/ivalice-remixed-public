@@ -6,8 +6,8 @@ namespace IvaliceRemixed.Patches;
 /// <summary>
 /// ReMixed's Two Spells (docs/MECHANICS.md: "Two Spells"; support 0x1D0, the Calculator's innate): the action menu's
 /// extra White and Black Magic commands, the spell limit in those lists, the AI's extra lists, a first spell that
-/// keeps the action, and the second charging slot. Still to come, in the battle menus: Cancel Casting, the charging
-/// notice and the turn order's second entry. Installed by <see cref="Supports"/> when the build lists 0x1D0, which it
+/// keeps the action, and the second charging slot. The generic charging notice is hidden while choosing the second
+/// spell. Still to come, in the battle menus: Cancel Casting and the turn order's second entry. Installed by <see cref="Supports"/> when the build lists 0x1D0, which it
 /// holds back until then: 0x1D0 stays vanilla's Gained EXP Up.
 /// </summary>
 /// <remarks>
@@ -337,7 +337,71 @@ internal static unsafe class TwoSpells
         StartAt = start;
         TickAt = tick;
         InstallHighIds(game);
+        InstallChargingNotices(game);
         Turns = true;
+    }
+
+    /// <summary>
+    /// The remaster has two copies of its turn-start notice. Each reads the unit's status before deciding whether to
+    /// show "The unit is readying ...". Keep that status for every ordinary charge, but hide its Charging bit while
+    /// the first of a pair is waiting for its second spell. The real unit status is never changed.
+    /// </summary>
+    private static void InstallChargingNotices(Game game)
+    {
+        var image = game.Image;
+        var sites = new[]
+        {
+            image.FindUnique("8A 41 61 A8 08 74 57 0F B6 81 A1 01 00 00 42 80 BC 38"),
+            image.FindUnique("8A 41 61 A8 08 74 57 0F B6 81 A1 01 00 00 42 80 BC 28"),
+        };
+        foreach (var site in sites)
+        {
+            const int stubSize = 192;
+            var stub = GameImage.AllocateCodeNear(site, stubSize);
+            WriteChargingNoticeStub(stub, site + 7 + *(sbyte*)(site + 6), site + 7);
+            var jump = new byte[7];
+            Array.Fill(jump, (byte)0x90);
+            jump[0] = 0xE9;
+            BitConverter.TryWriteBytes(jump.AsSpan(1), checked((int)((nint)stub - (site + 5))));
+            GameImage.WriteCode(site, jump);
+        }
+        NoticesAt = sites;
+    }
+
+    /// <summary>The mid-function branch. Both notice functions use the same decision and preserve their live registers.</summary>
+    internal static void WriteChargingNoticeStub(byte* stub, nint skip, nint charge)
+    {
+        const int stubSize = 192;
+        var code = new List<byte>
+        {
+            0x51, 0x52, 0x41, 0x50, 0x41, 0x51, 0x41, 0x52, 0x41, 0x53, // save rcx, rdx, r8-r11
+            0x48, 0x81, 0xEC, 0x80, 0x00, 0x00, 0x00,             // shadow space and xmm0-5, aligned
+        };
+        Stub.SaveXmm(code, 0x20);
+        code.AddRange([0x48, 0xB8]);
+        code.AddRange(BitConverter.GetBytes((ulong)(nint)(delegate* unmanaged<byte*, int>)&NoticeStatus));
+        code.AddRange([0xFF, 0xD0]);
+        Stub.RestoreXmm(code, 0x20);
+        code.AddRange([0x48, 0x81, 0xC4, 0x80, 0x00, 0x00, 0x00,
+                       0x41, 0x5B, 0x41, 0x5A, 0x41, 0x59, 0x41, 0x58, 0x5A, 0x59]);
+        code.AddRange([0xA8, 0x08, 0x75, 0x0E]); // test al, Charging; jump to the game's charging notice
+        AbsoluteJump(code, skip);
+        AbsoluteJump(code, charge);
+        if (code.Count > stubSize)
+            throw new InvalidOperationException("the charging-notice stub is too big");
+        code.ToArray().CopyTo(new Span<byte>(stub, stubSize));
+    }
+
+    [UnmanagedCallersOnly]
+    private static int NoticeStatus(byte* unit) => StatusForNotice(unit);
+
+    internal static int StatusForNotice(byte* unit)
+    {
+        if (unit == null)
+            return 0;
+        var status = unit[Battle.UnitStatuses];
+        var index = IndexOf(unit);
+        return index >= 0 && Pair[index] != 0 ? status & ~Charging : status;
     }
 
     /// <summary>
@@ -396,6 +460,7 @@ internal static unsafe class TwoSpells
 
     internal static nint HighIdsAt { get; private set; }
     internal static nint HighIdsStub { get; private set; }
+    internal static nint[] NoticesAt { get; private set; } = [];
 
     /// <summary>An id from 0x170 in a unit's list: hidden between its two, unless it's Two Shots.</summary>
     [UnmanagedCallersOnly]

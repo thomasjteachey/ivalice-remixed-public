@@ -1612,9 +1612,10 @@ or new art, none of which the offline check can exercise; the rules behind them 
   tag as a UI sprite from 0x8015C540, reached from the info window's draw (0x8013527C, every redraw); the remaster's
   window is its own UI, so the label needs a text or icon of the remaster's there (a UI hook, as Reveal Treasures'
   dialog has). Not started.
-- [ ] Two Spells' menu extras: Cancel Casting between the two spells (a new battle-menu command; the remaster has no
-  Cancel Casting), the second charge in the turn order, and no "charging" notice between them. The spells themselves
-  work without them.
+- [ ] Two Spells' remaining menu extras: Cancel Casting between the two spells (a new battle-menu command; the remaster
+  has no Cancel Casting) and the second charge in the turn order. The spells themselves work without them. The generic
+  "readying" notice is hidden between the two spells while normal charging notices remain (2026-11-30, offline
+  checked; needs an in-game look).
 - [ ] Previews and markers (turn and charge previews settled: the remaster's turn order shows charges): zodiac markers, cycling targets in a preview (three changes in
   the target-selection code), and Move-Find's hidden-item panels highlighted for units with Move-Find Item
   (0x8015C300).

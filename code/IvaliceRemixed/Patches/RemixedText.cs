@@ -37,6 +37,9 @@ internal static unsafe class RemixedText
     /// lines), by Id: on the PS1 the event goes on past them at once, so their boxes go on without a press
     /// (<see cref="TallMenus"/>).</summary>
     internal static readonly HashSet<int> PlainLines = [];
+    /// <summary>Lines spoken by scene sprites without a face. Their speech boxes keep the actor and tail,
+    /// but TallMenus removes the unused portrait side and its padding.</summary>
+    internal static readonly HashSet<int> PortraitlessLines = [];
     /// <summary>Each message of those events as a slot shows it, by (event, message number).</summary>
     internal static readonly Dictionary<(int Event, int Message), string> Parts = [];
     /// <summary>Each line with slots and its twin (the build's copy of it), both ways: the game looks a line's text up
@@ -92,6 +95,9 @@ internal static unsafe class RemixedText
     internal static void Read(string json)
     {
         using var document = JsonDocument.Parse(json);
+        if (document.RootElement.TryGetProperty("portraitless", out var portraitless))
+            foreach (var line in portraitless.EnumerateArray())
+                PortraitlessLines.Add(line.GetInt32());
         foreach (var e in document.RootElement.GetProperty("events").EnumerateArray())
         {
             int number = e.GetProperty("event").GetInt32(), first = e.GetProperty("first").GetInt32();

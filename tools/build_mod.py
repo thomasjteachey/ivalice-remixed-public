@@ -3224,6 +3224,7 @@ EVENT_CODE_PATCHES: dict[int, list[tuple[bytes, bytes]]] = {
     0xF3: [(bytes([0xC4, 0x01, 0xD0, 0x00, 0x00, 0x01]), bytes([0xC1, 0x01, 0xD0, 0x00, 0x00, 0x01]))],
     # The troupe leader (0x95) and worker (0x97) are scene sprites with no face. Give their dialogue
     # the same box style as the portraitless civilian (0x93), retaining the actors and their offsets.
+    # The remaster still reserves a portrait slot for that style; TallMenus removes it for these lines.
     0x116: [(bytes([0x10, 0x10, 0x11, message, 0, actor]) + rest,
              bytes([0x10, 0x10, 0x19, message, 0, actor]) + rest)
             for message, actor, offset in (
@@ -7168,6 +7169,7 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
     texts_written: list[tuple[int, int, list]] = []
     message_bases: list[tuple[int, int, int]] = []
     slot_events: list[dict] = []  # the tavern's text made while its events run (SLOTS_FILE)
+    portraitless_lines: list[int] = []  # speech boxes tied to scene sprites with no face
     entry_slots: dict[int, int] = {}  # ReMixed's battle entry -> the slot it goes in
     slot_from_data: dict[int, bool] = {}  # an entry's slot: whether its campaign guests are made from their data
     guests_from_data = 0  # the Algus campaign's guests made from their data (ALGUS_GUESTS_FROM_DATA)
@@ -7530,6 +7532,18 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
         if lines:
             first = next_line_id
             next_line_id += len(lines)
+            if theirs == 0x116:
+                # 0x95/0x97 (troupe) and 0x93 (civilian) have no face in this scene. The remaster's
+                # 0x19 speech style still leaves their text in a portrait-width layout. ReMixed's
+                # PSP script selects the same messages 22 lines later, and long lines may open pages.
+                originals = (2, 4, 6, 8, 9, 10, 11, 12, 13)
+                for n in (*originals, *(original + 22 for original in originals)):
+                    portraitless_lines.append(first + n - 1)
+                    portraitless_lines.extend(first + page - 1 for page in pages.get(n, []))
+            elif theirs == 0x3F:
+                # Ramza's closing line in the Lich opening uses battle unit 0x02, whose speech
+                # face is absent there (captured on the PC). Both scripts leave a portrait-width gap.
+                portraitless_lines.extend(first + n - 1 for n in (5, 10))
             if next_line_id - 1 > PZD_LAST_ID:
                 sys.exit("no line ids left for ReMixed's text")
             texts_written.append(([ours], first, lines))
@@ -7860,7 +7874,7 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
     if remaster_presets:
         done.append(f"{len(remaster_presets)} of the remaster's scenarios with ReMixed's unit presets for the units its "
                     f"battle data took from ReMixed ({', '.join(f'0x{s:X}' for s in sorted(remaster_presets))})")
-    (MOD_DIR / SLOTS_FILE).write_text(json.dumps({"events": slot_events}, ensure_ascii=False), encoding="utf-8")
+    (MOD_DIR / SLOTS_FILE).write_text(json.dumps({"events": slot_events, "portraitless": portraitless_lines}, ensure_ascii=False), encoding="utf-8")
     done.append(f"{sum(len(e['lines']) for e in slot_events)} line(s) with slots the code mod fills in ({SLOTS_FILE})")
     entries = len(used_entries)
     done.append(f"{guests_from_data} of the Algus campaign's guests made from their battle data (ALGUS_GUESTS_FROM_DATA)")
@@ -10472,7 +10486,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.61"
+RELEASE_VERSION = "0.9.62"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:
