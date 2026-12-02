@@ -146,6 +146,21 @@ internal static unsafe class RemixedScenarios
     internal static bool NewGamePlus(nint manager) =>
         manager != 0 && *(byte*)(manager + ((*(byte*)(manager + FlowBanks) & 1) != 0 ? OtherNewGamePlusAt : NewGamePlusAt)) == 1;
 
+    /// <summary>The cleared byte beside the New Game+ one (the manager's +0x57, or +0xA7 in its other bank; a save's
+    /// summary +0x119): set as the clear save is made (0x20xxxx, flag 0xF), and what the title's New Game+ list asks of
+    /// a slot (0x185D1C; it doesn't ask that the slot isn't a New Game+ itself, so the remaster's own loops too).</summary>
+    internal const int ClearedAt = 0x57, OtherClearedAt = 0xA7;
+
+    /// <summary>The GameFlowManager as the title's New Game+ leaves it when it starts (0x21DE98: flag 0xF off, flag 0x13
+    /// on): not a cleared game any more, and a New Game+. For ReMixed's own New Game+, begun in the Depths of Murond
+    /// with no title screen between (<see cref="DepthsNewGamePlus"/>).</summary>
+    internal static void MarkNewGamePlus(nint manager)
+    {
+        var other = (*(byte*)(manager + FlowBanks) & 1) != 0;
+        *(byte*)(manager + (other ? OtherClearedAt : ClearedAt)) = 0;
+        *(byte*)(manager + (other ? OtherNewGamePlusAt : NewGamePlusAt)) = 1;
+    }
+
     /// <summary>On the world map: a New Game+ has ReMixed's mark of a finished game (<see cref="ClearedFlag"/>), so its
     /// missions are posted and the Wheel's reads find them unlocked. Never cleared here: ReMixed's Depths set it too.</summary>
     private static void SyncNewGamePlus()

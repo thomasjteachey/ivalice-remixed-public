@@ -164,6 +164,18 @@ internal static unsafe class RemixedEvents
                                       () => RemixedScenarios.FlowManagerAt != 0
                                             && RemixedScenarios.NewGamePlus(*(nint*)RemixedScenarios.FlowManagerAt),
                                       jobGrowths);
+        // The Depths' New Game+ in the remaster: its own New Game+ mark, the roster past the PS1's 20, the hidden items.
+        byte* found = null;
+        try
+        {
+            found = MoveFind.LocateFound(game.Image);
+        }
+        catch (Exception e)
+        {
+            _log.Error($"remixed events: the hidden items found aren't located; the Depths' New Game+ leaves them found: {e.Message}");
+        }
+        api.AddRoutine(DepthsNewGamePlus.Routine, () => _log.Info("remixed events: " + DepthsNewGamePlus.Begin(
+            RemixedScenarios.FlowManagerAt == 0 ? 0 : *(nint*)RemixedScenarios.FlowManagerAt, roster, found)));
         api.AddRoutine(LiveBattleWriteBack, () =>
         {
             // What it returns is the joiners it queued for a join screen, which this call doesn't show: none join.

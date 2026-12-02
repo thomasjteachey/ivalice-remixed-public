@@ -326,6 +326,9 @@ its typing at the scene's own speed; `tests/quick/eagrose-hall-doors.txt` and th
 `key K [times=N] [wait=S]`
 posts a key to the game's own window; before each key in a menu, `wait world depth=D state=S` waits for that menu
 (the world map is depth 1, state 0; Esc opens Units at depth 2, state 1), so a key never lands on the wrong screen.
+`wait var N VALUE [timeout=S]` waits for an event variable's value, with no keys sent: `wait var 0x27 1` for a
+hand-off to scenario 1 taken, however long the event's closing fade runs (`tests/quick/depths-new-game-plus.txt`;
+a fixed `wait seconds` there came 5 s short).
 `shot NAME` saves `work/harness/quick/CASE/NAME.png` at that step, for checking by eye, and every case also leaves
 `pass.png` (or `fail.png`) there as it ends. Frames are evidence only: no step reads them or chooses a key by them. Put a
 `shot` where the thing checked is on screen, for example after the line the tested character speaks (`wait log

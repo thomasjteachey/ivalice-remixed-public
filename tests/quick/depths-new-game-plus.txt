@@ -1,0 +1,91 @@
+# The Depths of Murond's Continue+ and New Game+, and that the story loops (asked on Discord, 2026-12-02: "there's no
+# new game ++? I can't just loop it?"; ReMixed's New Game+'s author: "Continue+ and NG+, infinitely"). Both are
+# ReMixed's own, in the Depths' main menu whenever the party came by the story's ending (flag 0x2D0 clear), so they can
+# be taken after every ending.
+#   Continue+ goes back to the world map at Dorter with Orbonne and its road shown and flag 0x9F set again (the
+#   funeral cleared it), which is the whole condition of the final sequence's start at Orbonne (the remaster's event
+#   301): the ending can be played again, and brings the party back to the Depths. Asked of the world map directly.
+#   New Game+ clears the story and hands on to scenario 1 with the party kept. The mod's routine (code
+#   DepthsNewGamePlus, the build's DEPTHS_NEW_GAME_PLUS) does what the event can't reach in the remaster: the
+#   remaster's own New Game+ mark (the GameFlowManager's +0x5B; its cleared byte +0x57 off), the errand byte of a
+#   roster slot past the PS1's 20 (slot 23 here, +0x11E), and the hidden items found (0x11A7680, 0x40 bytes).
+# The Depths' room is started straight from the world map, as the ending's hand-off starts it (no funeral or credits
+# to wait out: tests/quick/depths-from-funeral.txt has those). Run it on a first game, and again on a game that is a
+# New Game+ already (the second time round):
+#   python -I tools/quick_test.py --restart --stop tests/quick/depths-new-game-plus.txt
+#   python -I tools/quick_test.py --restart --new-game-plus --stop tests/quick/depths-new-game-plus.txt
+name The Depths' Continue+ and New Game+: the story loops
+wait world depth=1 state=0 timeout=20
+# The story as its last chapter leaves it (0x074 sets 0x35 and flag 0x9F; the funeral clears 0x9F).
+setvar 0x6E 0x35
+setvar 0x9F 0
+setvar 0x2D0 0
+scenario 0x1B4
+wait log "scenario 0x1B4 sets up" timeout=60
+wait log "loaded event 436" timeout=120
+wait log "event 436's message 8 shown" press=RETURN every=2 timeout=300
+# The menu types its choices out at the game's own speed, and a key while it types is lost.
+wait seconds 12
+shot depths-menu
+key DOWN times=6 wait=0.6
+shot continue-plus
+key RETURN
+wait world depth=1 state=0 timeout=90
+wait seconds 2
+shot world-after-continue
+expect var 0x31 9
+expect var 0x9F 1
+expect var 0x212 1
+expect var 0x23F 1
+expect var 0x6E 0x35
+expect var 0x1BB 1
+# Orbonne's start, asked as Enter on it would (0x343AF8, mask 8): the final sequence's first event, mode 2.
+send poke +0xD493CC 00 00 00 00 00 00 00 00
+expect reply 0x1 call +0x343AF8 18 8
+expect peek +0xD493CC 2D 01 00 00 02 00 00 00
+send poke +0xD493CC 00 00 00 00 00 00 00 00
+# The ending again, as far as the Depths: a party the event's own steps don't reach, and things for it to clear.
+copy roster 0 23 sprites=0x80 job=0x4A name_id=0x150
+send poke +0x11AB416 01
+send poke +0x11A7680 80
+send poke +0x11A76BF 01
+send poke +0x11A76C0 FF
+send poke +0x11A7D10 03
+send poke +0x11A7D12 03
+setvar 0x210 1
+setvar 0x9F 0
+send peek [+0x3CD9DE0]+0x57 8
+scenario 0x1B4
+wait log "scenario 0x1B4 sets up" timeout=60
+# No first-clear bonus to read this time, and the menu's own log line is written once a game: the menu comes up some
+# 7 s after the event loads and types out for as long again. No key before that (an Enter would take Sell Discoveries).
+wait log "loaded event 436" timeout=120
+wait seconds 25
+shot depths-menu-again
+key DOWN times=5 wait=0.6
+shot new-game-plus
+key RETURN
+# "Are you sure?" (Yes, Cancel) types at the game's own speed: an Enter while it types only finishes it.
+wait seconds 8
+shot are-you-sure
+key RETURN
+wait log "the Depths' New Game\+: marked a New Game\+ for the remaster; 1 unit\(s\) past the PS1's 20 slots back from dispatch; 2 map\(s\)' hidden items to find again" timeout=30
+# The event closes with its fade (some 11 s, as after Continue+), then scenario 1 starts.
+wait var 0x27 1 timeout=90
+show state
+expect var 0x6E 0
+expect var 0x210 0
+expect var 0x9F 0
+expect var 0x1BB 1
+expect var 0x1A4 1
+expect peek [+0x3CD9DE0]+0x57 00
+expect peek [+0x3CD9DE0]+0x5B 01
+expect peek +0x11AB416 00
+expect peek +0x11A7680 00
+expect peek +0x11A76BF 00
+expect peek +0x11A76C0 FF
+expect peek +0x11A7D10 01
+expect peek +0x11A7D12 01
+wait seconds 20
+shot orbonne
+show state

@@ -51,14 +51,27 @@ internal static unsafe class MoveFind
     internal static byte* CheckResult { get; private set; }
     internal static byte* PickUpResult { get; private set; }
 
+    private const string PickUpPattern =
+        "48 89 5C 24 10 48 89 6C 24 18 48 89 74 24 20 57 48 83 EC 20 44 8A 41 51 48 8B F9 8A 51 50 8A 49 4F 41 C0 E8 07 E8";
+    private const int PickUpFoundAt = 0x90;
+
+    /// <summary>The save's found bits (<see cref="Found"/>), with or without this rule installed: the Depths' New Game+
+    /// clears them whichever Move-Find is played (<see cref="DepthsNewGamePlus"/>). From the pick-up's lea r9, [the found
+    /// bits], read before anything hooks it.</summary>
+    internal static byte* LocateFound(GameImage image)
+    {
+        if (Found == null)
+            Found = (byte*)GameImage.Rip(image.FindUnique(PickUpPattern) + PickUpFoundAt, 3, 7);
+        return Found;
+    }
+
     public static void Install(Game game)
     {
         _game = game;
         var image = game.Image;
         var check = image.FindUnique(
             "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 41 54 41 55 41 56 41 57 48 83 EC 20 33 FF 44 0F B6 E1 40 8A DF");
-        var pickUp = image.FindUnique(
-            "48 89 5C 24 10 48 89 6C 24 18 48 89 74 24 20 57 48 83 EC 20 44 8A 41 51 48 8B F9 8A 51 50 8A 49 4F 41 C0 E8 07 E8");
+        var pickUp = image.FindUnique(PickUpPattern);
         if (GameImage.Rip(pickUp + 0x25, 1, 5) != check)
             throw new InvalidDataException("the pick-up doesn't call the item check");
         // The check's mov [result], bl at +0x29; its records: mov cl, [r13 + rbp*2 + the records] at +0x74 (r13 the image).
@@ -72,7 +85,7 @@ internal static unsafe class MoveFind
         if (*(int*)(getVar + 1) != MapVar || ((byte*)getVar)[0xC] != 0xE8)
             throw new InvalidDataException("the pick-up doesn't read the map from var 0x33");
         Variable = (delegate* unmanaged<int, int>)GameImage.Rip(getVar + 0xC, 1, 5);
-        Found = (byte*)GameImage.Rip(pickUp + 0x90, 3, 7);
+        Found = (byte*)GameImage.Rip(pickUp + PickUpFoundAt, 3, 7);
         PickUpResult = (byte*)GameImage.Rip(pickUp + 0xC4, 3, 7);
         if (CheckResult - PickUpResult != 8)
             throw new InvalidDataException("the pick-up's and the check's results aren't laid out as this DLL expects");

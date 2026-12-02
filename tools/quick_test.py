@@ -21,7 +21,8 @@ jobs, skillsets, unlocked jobs and job fields (levels, learned abilities, JP); `
 copies roster slot 2's record into slot 3, a party member more (`sprites=0x29 job=0x29 name_id=25 level=0` on the end make
 the copy someone else: in slot 50, the guest Rafa).
 `key K` posts one key to the game's own window (never the desktop's input). `wait log PATTERN press=RETURN every=1`
-confirms through dialogue until a log line comes; `wait world depth=D state=S` waits for a world-map menu.
+confirms through dialogue until a log line comes; `wait world depth=D state=S` waits for a world-map menu, and
+`wait var 0x27 1 timeout=60` for an event variable's value (the scenario: a hand-off taken).
 `send trace on` logs each instruction of a ReMixed event as it's fetched (`wait log "step 0x1FD op 0x10"` waits for
 one), and `show state` prints where the event is (its number, its last instruction).
 A battle unit matches on its listing's fields (index, id, job, team, primary, secondary, battle_id, ...) and on its
@@ -689,8 +690,21 @@ def run_case(path: Path) -> None:
                     except RuntimeError as error:
                         raise CaseFailure(str(error)) from error
                     print(f"PASS {case}: world menu depth {int(options['depth'])}, state {int(options['state'])}")
+                elif kind == "var":
+                    # wait var N VALUE [timeout=S]: until an event variable has that value (var 0x27 the scenario: a
+                    # hand-off taken, however long the event's closing fade runs), no keys sent.
+                    variable, expected = number(args[1]), number(args[2])
+                    timeout = float(next((a.split("=", 1)[1] for a in args[3:] if a.startswith("timeout=")), "20"))
+                    until = time.monotonic() + timeout
+                    with fast_forward(fast):
+                        while (actual := number(harness.send(f"var {variable}").rsplit(" ", 1)[1])) != expected:
+                            if time.monotonic() > until:
+                                raise CaseFailure(f"var 0x{variable:X} not 0x{expected:X} in {timeout:g}s "
+                                                  f"(it's 0x{actual:X})")
+                            time.sleep(0.5)
+                    print(f"PASS {case}: var 0x{variable:X} came to 0x{expected:X}")
                 else:
-                    raise CaseFailure("wait supports unit, entry, log, peek, world, event, or seconds")
+                    raise CaseFailure("wait supports unit, entry, log, peek, var, world, event, or seconds")
             elif command == "fast-forward":
                 pass  # `fast-forward off`: this case's waits at the game's own speed (read before the case runs)
             elif command == "key":

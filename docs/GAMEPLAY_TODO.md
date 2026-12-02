@@ -2079,6 +2079,20 @@ In order:
   Depths' Formation went on to the remaster's own Tchigolith Fenlands scene afterwards instead of back to the
   Depths, as ReMixed's way of queuing the next scene kept ReMixed's numbers (the Treasure Wheel's way back to the
   tavern had the same fault); now it comes back to the Depths. *small*
+- [x] New Game+ and Continue+ from the Depths of Murond, as often as the story is finished (2026-12-02; a tester
+  asked whether New Game+ could be looped, and its author answered that both loop without end on the PS1). They do
+  here too: both are in the Depths' menu every time the ending brings the party there (the tavern's posting has
+  Leave in their place). Continue+ puts the party back on the world map at Dorter with the final sequence ready to
+  start again at Orbonne, and New Game+ starts the story over with the party and its goods kept. Three things the
+  Depths' New Game+ missed in the remaster, fixed: the remaster wasn't told it was a New Game+ (so chapter 1 would
+  have put the starting potions and other consumables back to their starting counts and had the starting recruits
+  join again, the saves weren't marked, and 1-A's knights didn't get their New Game+ levels), a unit in a big
+  party's later slots that was out on an errand stayed away, and hidden items already found stayed found. Seen on
+  the laptop, on a first game and on one that was a New Game+ already: Continue+ back to the world map with the
+  ending's start at Orbonne ready; New Game+, "Are you sure?", Yes, and the opening at Orbonne with those three
+  done (`tests/quick/depths-new-game-plus.txt`). Not seen in the game: chapter 1's join in the second story (read
+  in the remaster's code: it keeps the party's goods once the mark is set, as after its own New Game+). A save
+  that took the Depths' New Game+ on an older build stays unmarked. *small*
 - [x] The Depths of Murond's windows gone before they could be read (a tester on 0.9.64 and 0.9.65): the first-clear
   bonus flashed by, "200 CP" flashed at every change of menu, and the sale's summary showed with its numbers blank.
   ReMixed puts every Depths box where the remaster draws none, so they all went to its narration layer, which closes

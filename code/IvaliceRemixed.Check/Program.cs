@@ -137,6 +137,7 @@ try
         problems += SelfTest.SideChapterRepair(log);
         problems += SelfTest.RepeatJoins(log);
         problems += SelfTest.SideChapterNewGamePlus(log);
+        problems += SelfTest.DepthsNewGamePlusRule(log);
         problems += SelfTest.WorldRoadRules(game, log);
         problems += SelfTest.QuestMarkerRules(game, log);
         problems += SelfTest.EventUnitNumbers(game, log);
@@ -5568,6 +5569,57 @@ internal static unsafe class SelfTest
         return ok ? 0 : 1;
     }
 
+    /// <summary>The Depths of Murond's New Game+ in the remaster (DepthsNewGamePlus.Begin, the routine its event calls
+    /// before handing on to scenario 1): the GameFlowManager is a New Game+'s and no cleared game's, in whichever bank
+    /// is in use; the errand byte comes off the units past the PS1's 20 roster slots (those are the event's own, left
+    /// to it; an empty slot's is left); the 0x40 bytes of hidden items found are cleared, and nothing after them.</summary>
+    public static int DepthsNewGamePlusRule(Log log)
+    {
+        const int size = UnitTables.RosterSize;
+        var manager = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(0xB0);
+        var roster = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(UnitTables.RosterSlots * size);
+        var found = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(DepthsNewGamePlus.FoundBytes + 1);
+        for (var k = 0; k < UnitTables.RosterSlots; k++)
+            roster[k * size + 1] = 0xFF;
+        void Record(int slot, byte errand)
+        {
+            roster[slot * size + 1] = (byte)slot;
+            roster[slot * size + OldGuests.RosterErrand] = errand;
+        }
+        // A first game, cleared (its Regular Ending taken before): the first bank.
+        manager[RemixedScenarios.ClearedAt] = 1;
+        Record(5, 1);                                   // one of the PS1's 20: the event's own write takes it off
+        Record(23, 1);                                  // out on a dispatch mission
+        Record(30, 0);
+        Record(51, 3);                                  // a guest slot
+        roster[40 * size + OldGuests.RosterErrand] = 1; // an empty slot's leftovers
+        found[0] = 0x8C;
+        found[0x3F] = 0x01;
+        found[DepthsNewGamePlus.FoundBytes] = 0xFF;     // past the PS1's 0x40 bytes
+        var before = RemixedScenarios.NewGamePlus((nint)manager);
+        var first = DepthsNewGamePlus.Begin((nint)manager, roster, found);
+        var ok = !before && RemixedScenarios.NewGamePlus((nint)manager) && manager[RemixedScenarios.ClearedAt] == 0
+                 && manager[RemixedScenarios.NewGamePlusAt] == 1 && manager[RemixedScenarios.OtherNewGamePlusAt] == 0
+                 && roster[5 * size + OldGuests.RosterErrand] == 1 && roster[23 * size + OldGuests.RosterErrand] == 0
+                 && roster[51 * size + OldGuests.RosterErrand] == 0 && roster[40 * size + OldGuests.RosterErrand] == 1
+                 && found[0] == 0 && found[0x3F] == 0 && found[DepthsNewGamePlus.FoundBytes] == 0xFF
+                 && first.Contains("2 unit(s)") && first.Contains("3 map(s)");
+        // Taken again at the next ending (the loop), with the manager's other bank in use: still a New Game+.
+        manager[RemixedScenarios.FlowBanks] = 1;
+        manager[RemixedScenarios.OtherClearedAt] = 1;
+        var again = DepthsNewGamePlus.Begin((nint)manager, roster, found);
+        ok &= RemixedScenarios.NewGamePlus((nint)manager) && manager[RemixedScenarios.OtherClearedAt] == 0
+              && manager[RemixedScenarios.OtherNewGamePlusAt] == 1 && again.Contains("0 unit(s)") && again.Contains("0 map(s)");
+        // Without the places (an exe it doesn't know): nothing written, and it says so.
+        var none = DepthsNewGamePlus.Begin(0, null, null);
+        ok &= none.Contains("isn't found") && none.Contains("aren't located");
+        System.Runtime.InteropServices.NativeMemory.Free(found);
+        System.Runtime.InteropServices.NativeMemory.Free(roster);
+        System.Runtime.InteropServices.NativeMemory.Free(manager);
+        log.Info($"self-test: {first}; taken again: {again}{(ok ? "" : ": WRONG")}");
+        return ok ? 0 : 1;
+    }
+
     public static int RepeatJoins(Log log)
     {
         const int size = UnitTables.RosterSize;
@@ -6203,6 +6255,12 @@ internal static unsafe class SelfTest
         Check($"AFTER_BATTLE_RETURN's live write-back routine 0x{RemixedEvents.LiveBattleWriteBack:X} is registered",
               EventHooks.Script?.Natives.ContainsKey(RemixedEvents.LiveBattleWriteBack) == true
               && BattleEnd.WriteBackAt != 0);
+        Check($"the Depths' New Game+ routine 0x{DepthsNewGamePlus.Routine:X} is registered, the hidden items found at "
+              + $"0x{(nint)MoveFind.Found - game.Image.ImageStart:X}, the GameFlowManager's pointer at "
+              + $"0x{RemixedScenarios.FlowManagerAt - game.Image.ImageStart:X}",
+              EventHooks.Script?.Natives.ContainsKey(DepthsNewGamePlus.Routine) == true
+              && (nint)MoveFind.Found - game.Image.ImageStart == 0x11A7680
+              && RemixedScenarios.FlowManagerAt - game.Image.ImageStart == 0x3CD9DE0);
         var rosterFields = string.Join(" ", new[] { 0x0D, 0x0E, 0x14, 0x15, 0x16, 0x17, 0x19, 0x2B, 0x63, 0x64, 0x66, 0x67, 0x6D, 0x6E, 0x7A,
                                                      0x95, 0x96, 0xBD, 0xBE, 0xD0 }
             .Select(o => $"{o:X}:{(Ps1Memory.RosterField(o) is var r and >= 0 ? r.ToString("X") : "-")}"));

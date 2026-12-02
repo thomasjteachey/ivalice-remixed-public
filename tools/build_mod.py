@@ -3681,6 +3681,21 @@ for _event in set(NOTICE_MESSAGES) | {0xA2}:
                                                (NOTICE_BOX_PLACE | box, 0, 440, 1)
                                                for box in SPEECH_BOXES + (3,)})
 EVENT_BOXES[DEPTHS][DEPTHS_INFO_STYLE] = (0x99, 0, 0, 1)  # as the Treasure Wheel's top line
+# The Depths' New Game+ (its main menu's sixth choice when the party came by the story's ending, flag 0x2D0 clear) is
+# ReMixed's own, taken in place: after "Yes" it clears the story's flags (0x80-0x91, 0x93-0xCF but 0xB2, 0x100-0x1A3,
+# 0x1FC-0x31F, 0x360-0x3FF) and variables (0x06-0x26, 0x2B, 0x2D, 0x31-0x60, 0x63, 0x64, 0x66-0x6B, 0x6D-0x6F), the
+# dispatch groups (PS1 0x80057CE8, 0x80057EEC), the errand byte of the PS1's 20 roster slots (+0xD0) and the hidden items
+# found (0x80059414, 0x40 bytes), makes Ramza chapter 1's again (sprite set 1; job 3 to 1, skillset 0x1B to 0x19) and
+# hands on to scenario 1 (0xCD 0x81, DEPTHS_REMASTER_HAND_OFFS). Nothing in it is once only: every ending leads back to
+# the Depths (the funeral's hand-off, REMASTER_FUNERAL), so the story loops as often as it's finished, as on the PS1
+# (asked on Discord, 2026-12-02; ReMixed's New Game+'s author: "Continue+ and NG+, infinitely"). What the event can't
+# reach in the remaster a routine of the mod's does just before the hand-off (NATIVE_CALL 0xD0, the code mod's
+# DepthsNewGamePlus.Begin, after the last of Ramza's writes and its ENDIF): the remaster's own New Game+ mark (without
+# it chapter 1's join set the starting consumables' counts over the party's and had the starting recruits join again),
+# the errand byte of the roster slots past 20, and the remaster's found bits, which the PS1's address doesn't reach.
+DEPTHS_NEW_GAME_PLUS_ROUTINE = 0x000000D0
+DEPTHS_NEW_GAME_PLUS = (bytes.fromhex("c4 03 07 00 02 01 04"),
+                        bytes([0xCF]) + DEPTHS_NEW_GAME_PLUS_ROUTINE.to_bytes(4, "little"))
 # Instructions the port adds to ReMixed's events, by event: (an instruction, what goes after it). 0.9.8 to 0.9.46 put the
 # remaster's display state 8 before the 1-A / chapter-2 question (78 08 ... 78 00), taken for its save prompt; it is
 # its battle's objective banner ("Objective: Defeat all enemies!" over Cid alone in the scene; a tester on 0.9.45, and
@@ -3764,7 +3779,8 @@ EVENT_CODE_INSERTS: dict[int, list[tuple[bytes, bytes]]] = {
     # Deck, 2026-11-28). Once the Wizard has walked to his place (his WalkTo, end animation, WaitWalk and turn), she
     # finishes her walk and is erased: gone off the map's edge before Valmafra's "It is not time."
     0xF7: [(bytes.fromhex("28 92 00 08 09 00 00 08 01 79 92 00 02 00 29 92 00 2d 92 00 04 00 00 00"),
-            bytes.fromhex("29 90 00 46 90 00"))]}
+            bytes.fromhex("29 90 00 46 90 00"))],
+    DEPTHS: [DEPTHS_NEW_GAME_PLUS]}
 # 0x111, 1-A's start in the PSP script (SCRIPT_VERSION_SET), is 0x0EC's code but for the preset it loads: its fixes too.
 for _fixes in (EVENT_CODE_PATCHES, EVENT_CODE_MOVES, QUESTION_BOXES, EVENT_CODE_INSERTS):
     _fixes[0x111] = _fixes[0xEC]
@@ -7163,6 +7179,16 @@ def check_algus_campaign(lengths: bytes, presets: bytes) -> str:
         for mode, to in hands:
             if mode in (0x81, 0x82, 0x83) and to not in allowed and to not in ALGUS_DEAD_HAND_OFFS.get(theirs, ()):
                 wrong.append(f"{name(theirs)} hands on to 0x{to:X} (mode 0x{mode:X}), not a scenario of the mod's")
+        if theirs == DEPTHS:
+            # Its New Game+: one hand-off to scenario 1, the mod's routine the instruction before it.
+            listed = list(instructions(c))
+            starts = [k for k, (op, p) in enumerate(listed) if op == 0xCD and p[0] & 0xF3 == 0x81
+                      and (p[2] << 8) + p[1] in DEPTHS_REMASTER_HAND_OFFS]
+            call = (0xCF, DEPTHS_NEW_GAME_PLUS_ROUTINE.to_bytes(4, "little"))
+            if len(starts) != 1 or starts[0] == 0 or listed[starts[0] - 1] != call:
+                wrong.append(f"{name(theirs)}'s New Game+ doesn't call the mod's routine "
+                             f"0x{DEPTHS_NEW_GAME_PLUS_ROUTINE:X} just before its one hand-off to scenario 1 "
+                             "(DEPTHS_NEW_GAME_PLUS)")
         if theirs in ALGUS_BATTLES:
             loads = [u16(p, 0) for op, p in instructions(c) if op == 0xCE]
             preset = presets[loads[0] * REMIXED_PRESET_BYTES:(loads[0] + 1) * REMIXED_PRESET_BYTES] if loads else None
@@ -10997,7 +11023,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.76"
+RELEASE_VERSION = "0.9.77"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:
