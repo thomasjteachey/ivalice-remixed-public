@@ -64,6 +64,7 @@ internal static unsafe class OldGuests
     internal const byte Monster = 0x82, BocoName = 0x76;
     internal const int EntryName = 2, EntryJob = 0x0A, EntryTeamBits = 0x30;
     internal const byte Mustadio = 0x16, OldMustadio = 0x22;
+    private const byte Beowulf = 0x1F;
     internal const int Lorne = 0x6A, Elias = 0x6B, Whitney = 0x6C, Lavian = 0x78, Alicia = 0x79;
     /// <summary>The roster-state bit 1-A's 0x0F3 gives Elias as he joins (PS1 +0xD0 0x80), which nothing of ReMixed's
     /// reads back and the remaster displays as an errand (Days Remaining: -1); the build leaves the write out.</summary>
@@ -162,7 +163,17 @@ internal static unsafe class OldGuests
             }
             else
             {
-                if (!InGuestSlot(_roster, Rafa)
+                if (scenario is 0x1D7 or 0x1DA or 0x1DD or 0x1E2)
+                {
+                    // The stock colliery entries expect the tavern's guest. New Game+ can have Beowulf in the party
+                    // instead, because the tavern suppresses a duplicate join. A missing record uses the entry's build.
+                    var fromData = LoadFromRoster((byte*)records, _roster, madeFromData, borrowed, savedGuests, Beowulf);
+                    if (borrowed.Count != 0)
+                        _log.Info($"old guests: scenario 0x{scenario:X}: Beowulf loaded from party slot {borrowed[0].Slot}");
+                    else if (fromData != 0)
+                        _log.Info($"old guests: scenario 0x{scenario:X}: Beowulf loaded from battle data");
+                }
+                else if (!InGuestSlot(_roster, Rafa)
                     && FreeGuestSlot(_roster, borrowed) >= 0
                     && (partyRafa = UniqueSlot(_roster, Rafa)) >= 0)
                 {

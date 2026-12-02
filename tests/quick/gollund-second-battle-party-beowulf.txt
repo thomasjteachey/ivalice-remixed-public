@@ -1,0 +1,15 @@
+# New Game+ can have Beowulf in the party when the colliery encounters expect him as a guest.
+name Gollund's second battle with Beowulf in the party
+wait world depth=1 state=0 timeout=20
+copy roster 0 5 sprites=0x1F job=0x1F name_id=31 level=27 right_hand=0x13
+expect roster name_id=31 slot=5
+scenario 0x1D7
+wait log "formation: screen open" press=RETURN every=2 timeout=180
+formation units=0
+wait peek +0xD400FC D8 01 00 00 press=RETURN every=2 timeout=120
+wait unit present=1 turn=1 press=RETURN every=2 timeout=150
+expect unit battle_id=0x1F name=31 job=0x1F level=27 present=1
+expect unit battle_id=0x1F hp=0 count=0
+expect roster name_id=31 count=1
+expect roster name_id=31 slot=5 level=27
+shot party-beowulf

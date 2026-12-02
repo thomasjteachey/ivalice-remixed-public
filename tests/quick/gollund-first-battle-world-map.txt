@@ -1,42 +1,27 @@
-# Gollund's first colliery battle (ReMixed's 0x091, scenario 0x1D4) ends on the world map, and the second (the
-# remaster's 471) starts from there. A tester on 0.9.45 (2026-11-28) went straight from the first battle into the
-# second with no chance to save. ReMixed's end leaves 0x092 for its event 8, whose default case puts it in var 0x55 and
-# goes to the world map, which asks to save first; the remaster's own 470 leaves 471 in var 0x55 the same way. The
-# port had handed on to 471 directly; now the battle goes back to the world map with var 0x55 = 471 (build_mod.py's
-# world_queue). The harness's save has no Beowulf, so the case puts a guest copy in place 50 first, as
-# gollund-hunters-guest-beowulf.txt does.
-# The world map doesn't idle there: as it loads (files 0x303 and 0x304) its 0x246078 moves var 0x55 into var 0x27 and
-# starts that scenario, and the remaster's EventId row for 471 (ContinuousSortieConfirm:23) puts up its run-of-battles
-# prompt first, where the party can be seen to and the game saved. So nothing is pressed once the battle has ended
-# (on 2026-11-28 Enter every 1.5 s walked into that prompt's Units > Status > Equipment, and `advance world` waited
-# for world-map frames that never came): the check is var 0x55 = 471 as the battle
-# ends (the world map loads some 2 s later) and spent 20 s on, with a shot of the prompt. var 0x27 settles nothing: on
-# the laptop (2026-11-29) it read 0 under a Units screen, as either the prompt or a plain world map would leave it.
-#   python -I tools/quick_test.py --restart tests/quick/gollund-first-battle-world-map.txt
-name Gollund's first colliery battle ends on the world map
+# Gollund's hunters lead to the remaster's Colliery Slope sortie prompt on the world map.
+# The test save starts before this quest, so give it a level-20 guest Beowulf as the tavern would.
+name Gollund's sortie prompt and second-battle guest
 wait world depth=1 state=0 timeout=20
-copy roster 0 50 sprites=0x1F job=0x1F name_id=31
+copy roster 0 50 sprites=0x1F job=0x1F name_id=31 level=20 right_hand=0x13
 scenario 0x1D4
-wait log "formation: screen open" press=RETURN every=1 timeout=150
+wait log "formation: screen open" press=RETURN every=1 timeout=180
 formation units=1
 wait log "loaded event 468" timeout=90
-send speed 5
 advance opening every=1.5 timeout=300
-wait unit present=1 turn=1 timeout=240
+wait unit present=1 turn=1 timeout=120
 defeat
-# The battle script summary logs during the results, before the queue is set. Stop confirming at the actual
-# queued scenario (event variable block + 4 * 0x55) so the inter-battle prompt can open untouched.
+# Stop confirming once the queue is set, so the next key is sent to the sortie prompt.
 wait peek +0xD401B4 D7 01 00 00 press=RETURN every=1.5 timeout=240
-expect var 0x55 0x1D7
-send speed off
-wait seconds 20
+# The hand-off also names Colliery Slope in the map-settings word for scenario 0x1D4.
+wait peek +0xD3FCF8 D7 84 timeout=20
+wait seconds 15
 shot sortie-prompt
-# The world map's between-battles Units screen (0x246078's var-0x55 branch) is up, and the queue waits on it
-# (seen on the laptop, 2026-11-29: var 0x55 still set after 20 s, nothing pressed). Leaving it (Esc, "Return to
-# World Map") should spend it (var 0x55 into var 0x27, the next battle on), as the decompile reads; checked here.
-expect var 0x55 0x1D7
-key ESCAPE
-wait seconds 20
-shot after-units
-expect var 0x55 0
-expect var 0x27 0x1D7
+expect roster slot=50 sprites=0x1F name_id=31 level=20
+wait log "formation: screen open" press=RETURN every=2 timeout=150
+formation units=0
+# The remaster runs its own opening as event 472 (var 0x27).
+wait peek +0xD400FC D8 01 00 00 press=RETURN every=2 timeout=120
+wait unit present=1 turn=1 press=RETURN every=2 timeout=150
+expect unit battle_id=0x1F name=31 job=0x1F level=20 present=1
+expect unit battle_id=0x1F hp=0 count=0
+shot second-battle

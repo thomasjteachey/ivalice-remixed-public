@@ -3117,8 +3117,9 @@ REMIXED_MAP_STATES = {0xA4: 0}
 # chapter 1, 0x05A, hands on to 0x074); its 0x01A, the end of chapter 1 at Zeakden ("I'm sorry, Delita"), is the
 # remaster's 0x05A (the Algus campaign's way out, 0x102's "I can't go on (End Chapter 1)").
 REMASTER_HAND_OFFS = {0x1B: 0x74, 0x1A: 0x5A}
-# ReMixed's second colliery battle (0x092, queued by 0x091's end) is the remaster's 471 (map 29): BEOWULF_QUEST.
-REMASTER_HAND_OFFS |= {0x92: 0x1D7}
+# ReMixed's second colliery battle (0x092) uses the remaster's battle and its continuous sortie prompt.
+GOLLUND_SECOND_BATTLE = 0x1D7
+REMASTER_HAND_OFFS |= {0x92: GOLLUND_SECOND_BATTLE}
 # ReMixed's temple scene after the battle (0x074, the dying Funeral) is the remaster's 456 (map 51): TEMPLE_SECOND_WAVE.
 REMASTER_HAND_OFFS |= {0x74: 0x1C8}
 # A scene can leave the next event in var 0x55 (ZERO, ADD) for the world map to run as it comes back: vanilla's do it
@@ -5851,7 +5852,12 @@ def location_scenario_code(code: bytes, lengths: bytes, unsafe: set[int], empty:
             if target is not None and not queue:
                 ins[1:4] = bytes([0x81, target & 0xFF, target >> 8])
             else:
-                ins = bytearray(queue + bytes([0xCD, *WORLD_MAP_WORD]))
+                # Stock Gollund sets both the queue and the world-map destination. The destination opens the sortie
+                # prompt on the map, and the queue lets a save made there resume the battle sequence.
+                world = WORLD_MAP_WORD
+                if target == GOLLUND_SECOND_BATTLE:
+                    world = (WORLD_MAP_WORD[0], target & 0xFF, target >> 8)
+                ins = bytearray(queue + bytes([0xCD, *world]))
             # Event 8 zeroes the mode as it goes on (ZERO var 0x3A); left at 0x81, 0x007 (the next scene after
             # 0x006's battle) took itself for ReMixed's battle launcher (its first instruction: var 0x3A set, on to
             # its block 0xF0), filled the formation variables from PS1 memory and handed on to the random battles'
@@ -10643,7 +10649,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.71"
+RELEASE_VERSION = "0.9.72"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:

@@ -199,15 +199,14 @@ class WorldQueueTests(unittest.TestCase):
     def set_var(var: int, value: int) -> bytes:
         return bytes([0xAE]) + var.to_bytes(2, "little") + value.to_bytes(2, "little")
 
-    def test_a_battle_queueing_the_next_goes_back_to_the_world_map(self) -> None:
-        # Gollund's first colliery battle (ReMixed's 0x091): event 8's vars say "the world map, then 0x092", and the
-        # world map asks to save before it runs the remaster's 471 (a tester, 2026-11-28: no chance to save there).
+    def test_gollund_queues_the_next_battle_and_opens_the_native_sortie_prompt(self) -> None:
+        # The remaster's closing scene queues the next battle for saves and names it in the world-map hand-off.
         code = (self.set_var(0x3A, 0x80) + bytes([0xBE, 0x3B, 0]) + self.set_var(0x3C, 0x92)
                 + bytes([0xCE, 7, 0, 0xCD, 0, 0, 0, 0xDB]))
         out, target = build_mod.location_scenario_code(code, self.LENGTHS, {7}, 0x1FF, {})
         self.assertEqual(0x1D7, target)
         zero = bytes([0xBE, 0x3A, 0])
-        world = bytes([0xCD, *build_mod.WORLD_MAP_WORD])
+        world = bytes.fromhex("cd 80 d7 01")
         self.assertIn(build_mod.AFTER_BATTLE_HOME + zero + build_mod.world_queue(0x1D7) + world, out)
         self.assertNotIn(bytes([0xCD, 0x81]), out)
         # 471 as the remaster's 470 writes it: 200 + 200 + 71.
