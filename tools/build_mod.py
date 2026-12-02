@@ -2927,6 +2927,10 @@ EVENT_ID_FREE_FROM = 0x36A
 TEMPLE_SECOND_WAVE = {0x73: 0x1C3, 0x10F: 0x1C4}
 REMIXED_SCENARIOS |= TEMPLE_SECOND_WAVE
 REUSED_SCENARIO_NUMBERS |= {0x1C3, 0x1C4}
+# Mullonde's second battle calls event 845 for Orlandeau's scene. Mandalia's split battle already uses
+# that number in saves, so move the stock phase to 852, an empty EventId slot with no script.
+MULLONDE_ORLANDEAU_EVENT, MULLONDE_ORLANDEAU_PHASE = 845, 852
+REUSED_SCENARIO_NUMBERS.add(MULLONDE_ORLANDEAU_EVENT)
 # Luso at Araguay Woods (docs/analysis/story-flow-plan.md, "Luso at Araguay Woods"): ReMixed's 0x01D is the
 # remaster's Araguay Woods (its 121-127: the goblins, the chocobo saved), started the same way (location 32, story
 # 0x10) and ending the same (story 0x11, flag 0x287), with Luso riding the chocobo, rescued with it, and the party's
@@ -6557,6 +6561,17 @@ def drop_reused_texts(db: sqlite3.Connection, owned: set[int]) -> str:
     return f"; the remaster's text taken off {', '.join(dropped)}" if dropped else ""
 
 
+def route_stock_scenario_texts(db: sqlite3.Connection, owned: set[int]) -> str:
+    """Keep the stock dialogue with Mullonde's moved script before assigning Mandalia its text row."""
+    moved = db.execute(
+        'update "ScenarioId" set EventIds = ? where Key = 1813 and EventIds = ?',
+        (json.dumps([MULLONDE_ORLANDEAU_PHASE]), json.dumps([MULLONDE_ORLANDEAU_EVENT])),
+    )
+    if moved.rowcount != 1:
+        sys.exit("Mullonde's Orlandeau scene does not have its expected stock ScenarioId row")
+    return drop_reused_texts(db, owned)
+
+
 def write_scenario_texts(cfg: dict, written: list[tuple[list[int], int, list]]) -> str:
     """ReMixed's scenes' lines as the remaster's Panzer files (one per event: the events that show it, its first line
     Id, its (speaker, text) lines), each under a ScenarioId key the remaster doesn't use, with the ScenarioId rows that
@@ -6607,7 +6622,7 @@ def write_scenario_texts(cfg: dict, written: list[tuple[list[int], int, list]]) 
                         {key: {"DLCFlags": 0, "EventIds": json.dumps(events, separators=(",", ":")),
                                "UnknownC": files[key]}
                          for key, (events, _, _) in texts.items()},
-                        edit=lambda db: drop_reused_texts(db, owned))
+                        edit=lambda db: route_stock_scenario_texts(db, owned))
     # Audit the final table, not only the generated scripts: a line id can be perfectly valid yet draw blank when a
     # second ScenarioId row claims the same event and the runtime loads that other PZD file first.
     db = sqlite3.connect(BUILD_WORK / "scenarioid" / "table.sqlite")
@@ -7015,11 +7030,41 @@ def write_reused_numbers(cfg: dict) -> str:
     a free number's (EVENT_ID_FREE_FROM: no sortie prompt). Their text rows come off in write_scenario_texts
     (drop_reused_texts). Returns a line for the report."""
     db = sqlite3.connect(nxd_sqlite(cfg, "eventid"))
-    columns = [row[1] for row in db.execute('pragma table_info("EventId")')]
-    free = dict(zip(columns, db.execute('select * from "EventId" where Key = ?', (EVENT_ID_FREE_FROM,)).fetchone()))
+    db.row_factory = sqlite3.Row
+    free = dict(db.execute('select * from "EventId" where Key = ?', (EVENT_ID_FREE_FROM,)).fetchone())
+    stock = dict(db.execute('select * from "EventId" where Key = ?', (MULLONDE_ORLANDEAU_EVENT,)).fetchone())
+    target = db.execute('select Unknown4 from "EventId" where Key = ?', (MULLONDE_ORLANDEAU_PHASE,)).fetchone()
     db.close()
+    if stock["Unknown4"] != 447 or target is None or target[0] != -1:
+        sys.exit("Mullonde's Orlandeau scene or its reserved slot has unexpected EventId metadata")
     free.pop("Key")
-    return replace_nxd_rows(cfg, "eventid", "EventId", {n: [free] for n in sorted(REUSED_SCENARIO_NUMBERS)})
+    stock.pop("Key")
+    rows = {n: [free] for n in sorted(REUSED_SCENARIO_NUMBERS)}
+    rows[MULLONDE_ORLANDEAU_PHASE] = [stock]
+    return replace_nxd_rows(cfg, "eventid", "EventId", rows)
+
+
+def write_mullonde_orlandeau_phase(cfg: dict) -> str:
+    """Move Mullonde's in-battle dialogue together with the native condition that calls it."""
+    if MULLONDE_ORLANDEAU_PHASE in scenario_number_owners() or any(
+        path.stem == f"event{MULLONDE_ORLANDEAU_PHASE:03d}" for path in stock_event_paths(cfg)
+    ):
+        sys.exit("Mullonde's new Meliadoul event number is already in use")
+
+    def route(db: sqlite3.Connection) -> str:
+        calls = db.execute('select Key, Key2, UnkType4, Unknown10 from "EnhancedBattleEvent" '
+                           'where UnkType4 in (25, 28) and Unknown10 in (?, ?)',
+                           (MULLONDE_ORLANDEAU_EVENT, MULLONDE_ORLANDEAU_PHASE)).fetchall()
+        if calls != [(0x85, 11, 25, MULLONDE_ORLANDEAU_EVENT)]:
+            sys.exit(f"Mullonde's Orlandeau scene has unexpected stock condition callers: {calls}")
+        db.execute('update "EnhancedBattleEvent" set Unknown10 = ? '
+                   'where Key = 133 and Key2 = 11 and UnkType4 = 25 and Unknown10 = ?',
+                   (MULLONDE_ORLANDEAU_PHASE, MULLONDE_ORLANDEAU_EVENT))
+        return f"; Mullonde's Orlandeau scene now calls event {MULLONDE_ORLANDEAU_PHASE}"
+
+    out = MOD_DIR / "FFTIVC" / "data" / "enhanced" / "script" / "enhanced"
+    (out / f"event{MULLONDE_ORLANDEAU_PHASE:03d}.e").write_bytes(remaster_event(cfg, MULLONDE_ORLANDEAU_EVENT))
+    return add_nxd_rows(cfg, "enhancedbattleevent", "EnhancedBattleEvent", {}, edit=route)
 
 
 def update_root_nxl(cfg: dict) -> str:
@@ -10649,7 +10694,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.72"
+RELEASE_VERSION = "0.9.73"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:
@@ -11058,6 +11103,7 @@ def main() -> None:
         print(f"  {'Button bar':24} " + build_job_menu_guide(cfg, reveal_hint_text))
         print(f"  {'Dispatch Missions':24} " + write_dispatch_text(cfg, test_evt))
         print(f"  {'World-map starts':24} " + write_world_starts(cfg))
+        print(f"  {'Mullonde battle phase':24} " + write_mullonde_orlandeau_phase(cfg))
         print(f"  {'Remaster sprite sets':24} " + write_remaster_sprite_sets(cfg))
         print(f"  {'Battle unit overrides':24} " + write_entry_overrides(cfg))
         print(f"  {'Algus campaign (offline)':24} "

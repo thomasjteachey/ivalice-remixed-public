@@ -1,0 +1,42 @@
+# Use the Mullonde save fixture (--location 16 --new-game-plus). Deploy Ramza and Orlandeau into the
+# second battle. Folmarv at half HP triggers Orlandeau's scene, and his retreat queues the temple battle.
+name Mullonde's Orlandeau scene and temple handoff
+wait world depth=1 state=0 timeout=20
+setvar 0x6E 0x34
+send stage 0 1810
+copy roster 0 1 sprites=0x0D job=0x0D name_id=13 right_hand=0x13
+send testmode auto
+scenario 0x1BE
+# Native continuous-sortie formation keeps its preview up before the placement UI accepts input.
+wait seconds 65
+key RETURN wait=3
+key ESCAPE wait=2
+wait log "formation: screen open" press=F every=3 timeout=50
+formation units=2
+wait log "loading event 447" timeout=25
+expect peek +0xD3F6D0 54 03
+wait unit sprites=0x0D present=1 press=RETURN every=1 timeout=125
+wait unit present=1 turn=1 press=RETURN every=1 timeout=110
+# Give the chapter 1 fixture the actor IDs and HP needed for the chapter 4 conditions.
+poke unit sprites=0x0D present=1 offset=0x30 hex=e803e803
+poke unit battle_id=0x01 present=1 offset=0x30 hex=e803e803
+poke unit battle_id=0x01 present=1 offset=0x00 hex=03
+poke unit battle_id=0x01 present=1 offset=0x191 hex=03
+poke unit sprites=0x0D present=1 offset=0x191 hex=0d
+poke unit sprites=0x0D present=1 offset=0x40 hex=63
+setvar 0x7E 1
+poke unit battle_id=0x24 present=1 offset=0x30 hex=6400c800
+wait log "loading event 852" press=RETURN every=1 timeout=150
+wait seconds 4
+shot orlandeau
+wait peek +0xD4025C 01 00 00 00 press=RETURN every=1 timeout=75
+expect unit battle_id=0x80 present=1 count=0
+poke unit battle_id=0x24 present=1 offset=0x30 hex=0100
+wait log "loading event 450" press=RETURN every=1 timeout=65
+# Stop confirming as soon as the temple is queued. Escape leaves the between-battles Units screen.
+wait peek +0xD401B4 C3 01 00 00 press=RETURN every=1 timeout=135
+wait seconds 20
+expect var 0x55 0x1C3
+key ESCAPE
+wait log "scenario 0x1C3 takes ReMixed's battle conditions 0x72" press=RETURN every=1 timeout=105
+shot temple-handoff
