@@ -36,6 +36,12 @@ internal static unsafe class LevelScaling
     private static int _failed;
     private static nint* _formation; // task 6's function and state when P was set, and how often P was set
     private static readonly List<(int Index, byte Level)> Scaled = []; // this battle's units built with P (resolved level)
+    /// <summary>The last battle's units that scaled with P, as <see cref="AfterFormation"/> found them: index, level byte
+    /// and name id (+0x1FC). "Change Formation and Retry" (the System Menu's or the Game Over screen's) brings the battle
+    /// back as it was first set up, enemies built with the roster's P, without building a unit again, so
+    /// <see cref="Scaled"/> is empty then (seen on the PC, 2026-12-02: the Lich's battle retried at 92–99 with the
+    /// deployed units at 8).</summary>
+    private static readonly List<(int Index, byte Level, int Name)> Remembered = [];
     private static bool _deployedChecked;
     /// <summary>Set by a ReMixed event that turns the re-run off for its battle (var 0x70 0xFEFE); used up by the next
     /// <see cref="AfterFormation"/>.</summary>
@@ -299,7 +305,27 @@ internal static unsafe class LevelScaling
         }
         (int Index, byte Level)[] scaled;
         lock (Scaled)
+        {
             scaled = [.. Scaled];
+            if (count == 0)
+            {
+                // Not a battle with the party on the field (the offline check's made-up turns): nothing to remember.
+            }
+            else if (scaled.Length > 0)
+            {
+                Remembered.Clear();
+                foreach (var (index, level) in scaled)
+                    if (index is >= 0 and < Battle.UnitCount)
+                        Remembered.Add((index, level, *(int*)(units + index * Battle.UnitSize + Nemesis.NameId)));
+            }
+            else if (Remembered.Count > 0)
+            {
+                scaled = Retried(units, Remembered);
+                if (scaled.Length > 0)
+                    Tracer.Line(_game.Log, $"level scaling: no unit was built for this battle (a retry through the formation "
+                                           + $"brings it back as first set up): {scaled.Length} of its units scaled with P then");
+            }
+        }
         int roster = *_partyLevel, party = Math.Max(Math.Min(deployed, MaxLevel), (int)*_floor);
         if (count == 0 || scaled.Length == 0 || party >= roster && !test)
         {
@@ -334,6 +360,23 @@ internal static unsafe class LevelScaling
     /// 6) is up (seen on the Deck); a battle resumed from a save is set up again without it, and its units are then the
     /// saved ones. With P never set it can't tell, and says yes.</summary>
     internal static bool FromFormation(nint* snapshot) => snapshot == null || snapshot[2] == 0 || snapshot[1] != 0;
+
+    /// <summary>The <paramref name="remembered"/> units (the last battle's that scaled with P) still in their places in
+    /// <paramref name="units"/>: an enemy (team +0x1EE &amp; 0x30) on the field with the same name id (+0x1FC), as a
+    /// retry through the formation brings them back. Each with its level byte from then.</summary>
+    internal static (int Index, byte Level)[] Retried(byte* units, IReadOnlyList<(int Index, byte Level, int Name)> remembered)
+    {
+        var found = new List<(int Index, byte Level)>();
+        foreach (var (index, level, name) in remembered)
+        {
+            if (index is < 0 or >= Battle.UnitCount)
+                continue;
+            var unit = units + index * Battle.UnitSize;
+            if (unit[1] != 0xFF && (unit[Battle.UnitTeam] & 0x30) != 0 && *(int*)(unit + Nemesis.NameId) == name)
+                found.Add((index, level));
+        }
+        return [.. found];
+    }
 
     /// <summary>A resolved level with the party level <paramref name="party"/>, as the unit build has it (0x2763FF): 0 or
     /// 0xFE from P − P/8 to P, 100 and up P plus the excess, capped at 99.</summary>

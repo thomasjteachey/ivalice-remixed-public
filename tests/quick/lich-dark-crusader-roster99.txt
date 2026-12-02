@@ -1,0 +1,53 @@
+# Enemies after "Change Formation and Retry" (a tester, 2026-12-02: the Lich's Dark Crusaders came back at level 95+
+# each time, the party low and the roster's best at 99). The Lich's battle at Zeklaus (0x1FC) with a level-99 unit left
+# in the roster and two low units deployed, "Fixed or minimum levels" on "up to party level": the enemies are built
+# from the roster's level as the formation opens and brought down to the deployed units' at the first countdown. The
+# retries bring the battle back as first set up, enemies at the roster's level, building no unit; the level scaling
+# takes the last battle's scaling units again (seen on the PC before the fix: 92-99 at the party's first turn).
+#   python -I tools/quick_test.py --restart --stop tests/quick/lich-dark-crusader-roster99.txt
+name Lich's battle retried through the formation with a level-99 roster unit
+wait world depth=1 state=0 timeout=20
+copy roster 1 10 level=99
+send option FixedLevels IfPartyLevelIsHigher
+send testmode record
+scenario 0x1FC
+wait log "formation: screen open" press=RETURN every=2 timeout=180
+formation units=1
+wait unit battle_id=0x5B timeout=60
+send units
+wait log "level scaling: P" timeout=120
+send units
+# Retry from Start of Battle (Tab, Retry, its second choice): the first turn again, levels already redone
+wait unit player=1 present=1 turn=1 press=RETURN every=2 timeout=240
+wait seconds 12
+key TAB wait=2
+key DOWN wait=2
+key RETURN wait=2.5
+key DOWN wait=2
+key RETURN wait=2
+wait log "a battle resumed from a save is scenario 0x1FC again" timeout=120
+wait unit player=1 present=1 turn=1 press=RETURN every=2 timeout=240
+send units
+# Change Formation and Retry (Tab, Retry, its first choice), twice: before the fix the second retry in a row left the
+# enemies at the roster's level ("0 units scaled; nothing to redo")
+wait seconds 12
+key TAB wait=2
+key DOWN wait=2
+key RETURN wait=2.5
+key RETURN wait=2
+wait log "formation: screen open" timeout=180
+formation units=1
+wait log "level scaling: " timeout=120
+wait unit player=1 present=1 turn=1 press=RETURN every=2 timeout=240
+send units
+wait seconds 12
+key TAB wait=2
+key DOWN wait=2
+key RETURN wait=2.5
+key RETURN wait=2
+wait log "formation: screen open" timeout=180
+formation units=1
+wait log "level scaling: " timeout=120
+wait unit player=1 present=1 turn=1 press=RETURN every=2 timeout=240
+send units
+shot retried

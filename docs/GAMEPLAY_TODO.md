@@ -5,7 +5,7 @@ is, and what it waits on. The technical details (what ReMixed's code does, where
 [MECHANICS.md](MECHANICS.md) and [REMASTER.md](REMASTER.md); data held back is in
 [the build report](generated/mod-build.md).
 
-**Progress: 91% of gameplay** (106 done, 14 open: 10 small, 4 medium, 0 large). Worked out from this list by
+**Progress: 91% of gameplay** (107 done, 14 open: 10 small, 4 medium, 0 large). Worked out from this list by
 `python -I tools/todo_progress.py`, open items weighted by size (small 1, medium 3, large 15) and done ones at 2 each,
 and updated with every change to the list. Everything outside the story and display ports is ported or settled
 (the formulas ReMixed rewrote in place were the last, 2026-11-12; ReMixed's own battles writing their units back,
@@ -547,6 +547,16 @@ Everything else ReMixed's gameplay changes is ported or settled (Done), or waits
 or the story port (below). The formulas ReMixed rewrote in place were ported on 2026-11-12 (Done; to see in a
 battle, Testing).
 
+- [x] Enemies came back far above the party after a retry (a tester, 2026-12-02, chapter 4 New Game+ with the party
+  reset to low levels and "Fixed or minimum levels" on "up to party level": the Lich's Dark Crusaders started at the
+  party's level, but after each wipe they were level 95+). Enemies are first built from the whole roster's best level
+  and brought down to the deployed units' at the battle's first countdown. "Change Formation and Retry" (from the
+  System Menu or the Game Over screen) brings the battle back as it was first built, and when it came after a "Retry
+  from Start of Battle" the mod had lost track of which enemies to bring down, so they stayed at the roster's level.
+  Now it remembers them. Self-tested offline, and seen on the PC (2026-12-02) with a level-99 unit left in the roster
+  and two units of level 8 and 7 deployed: before, the enemies were 92–99 at the party's first turn; now 7–8 after
+  Retry from Start and after two formation retries in a row (`tests/quick/lich-dark-crusader-roster99.txt`). A
+  Dark Crusader's own revival keeps its level (seen the same day). *small*
 - [x] Agrias stuck as a guest for good after side chapter 1-A, and the levelled one gone (a player, 2026-11-29: "at
   Lionel, instead of losing guest Agrias, I lost unit Agrias. And now after running the mission where you unlock her,
   she is now stuck as a guest character"). A save from before 0.9.44 had two Agrias in chapter 2 (the item on the

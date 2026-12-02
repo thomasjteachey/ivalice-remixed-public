@@ -6508,6 +6508,25 @@ internal static unsafe class SelfTest
                      + $"{LevelScaling.LevelFor(30, 40, Low)}";
         Check($"scaling from P 40 gives 35-40, from 8 gives 7, 105 gives P + 5 (45, capped at 99), a fixed 30 stays: {levels}",
               levels == "35-40, 7, 45, 99, 30");
+        // A retry through the formation (Change Formation and Retry) builds no unit: the last battle's scaling units
+        // are taken again where an enemy on the field still has its name id.
+        var field = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed((nuint)(Battle.UnitCount * Battle.UnitSize));
+        void Place(int index, byte id, byte team, int name)
+        {
+            var u = field + index * Battle.UnitSize;
+            u[1] = id;
+            u[Battle.UnitTeam] = team;
+            *(int*)(u + Nemesis.NameId) = name;
+        }
+        Place(3, 3, 0x00, 0x101); // the player's
+        Place(4, 4, 0x90, 0x365); // the same enemy
+        Place(5, 5, 0x90, 0x111); // another name: not the same battle's
+        Place(6, 0xFF, 0x90, 0x222); // not on the field
+        var retried = LevelScaling.Retried(field, [(3, 0xFE, 0x101), (4, 0xFE, 0x365), (5, 0xFE, 0x37F), (6, 0, 0x222)]);
+        System.Runtime.InteropServices.NativeMemory.Free(field);
+        var taken = string.Join(", ", retried.Select(r => $"{r.Index}:{r.Level}"));
+        Check($"a retry through the formation takes the last battle's scaling enemy still in its place: {taken}",
+              taken == "4:254");
         var unit = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(0x200);
         var real = LevelScaling.Recalculate;
         LevelScaling.Recalculate = &FakeRecalculate;
