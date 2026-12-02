@@ -6521,12 +6521,41 @@ internal static unsafe class SelfTest
         Place(3, 3, 0x00, 0x101); // the player's
         Place(4, 4, 0x90, 0x365); // the same enemy
         Place(5, 5, 0x90, 0x111); // another name: not the same battle's
-        Place(6, 0xFF, 0x90, 0x222); // not on the field
-        var retried = LevelScaling.Retried(field, [(3, 0xFE, 0x101), (4, 0xFE, 0x365), (5, 0xFE, 0x37F), (6, 0, 0x222)]);
-        System.Runtime.InteropServices.NativeMemory.Free(field);
+        Place(6, 0xFF, 0x10, 0x222); // the same enemy, kept off the field for an event to bring on
+        Place(7, 7, 0x90, 0x2A0); // the same enemy
+        var retried = LevelScaling.Retried(field, [(3, 0xFE, 0x101), (4, 0xFE, 0x365), (5, 0xFE, 0x37F), (6, 0, 0x222), (7, 0xFE, 0x2A0)]);
         var taken = string.Join(", ", retried.Select(r => $"{r.Index}:{r.Level}"));
-        Check($"a retry through the formation takes the last battle's scaling enemy still in its place: {taken}",
-              taken == "4:254");
+        Check($"a retry through the formation takes the last battle's scaling enemies still in their places, on the field or not yet: {taken}",
+              taken == "4:254, 6:0, 7:254");
+        // Another battle, with one enemy that happens to have a remembered one's place and name: not a retry.
+        var chance = LevelScaling.Retried(field, [(4, 0xFE, 0x365), (5, 0xFE, 0x37F), (8, 0xFE, 0x300), (9, 0xFE, 0x301)]);
+        Check($"one chance match among the last battle's four isn't a retry: {chance.Length} taken", chance.Length == 0);
+        // The redo: the enemies get the deployed units' level, one waiting off the field too; the player's unit and a
+        // list entry outside the battle are left; only the enemy on the field changes the setup's level sum.
+        void Stats(int index, byte level)
+        {
+            var u = field + index * Battle.UnitSize;
+            u[2] = 0xFF;     // not from the roster
+            u[6] = 0x80;     // a man
+            u[Battle.UnitLv] = level;
+            for (var k = 0x8A; k <= 0x93; k++)
+                u[k] = 12;   // growths
+        }
+        Stats(3, 20);
+        Stats(4, 92);
+        Stats(6, 97);
+        ushort sum = 300;
+        byte max = 92;
+        var realRecalculate = LevelScaling.Recalculate;
+        LevelScaling.Recalculate = &FakeRecalculate;
+        var redone = LevelScaling.Redo(field, [(3, 0xFE), (4, 0xFE), (6, 0), (40, 0xFE)], 40, Low, &sum, &max);
+        LevelScaling.Recalculate = realRecalculate;
+        _recalculated = 0;
+        var levelsAfter = $"{field[3 * Battle.UnitSize + Battle.UnitLv]}, {field[4 * Battle.UnitSize + Battle.UnitLv]}, "
+                          + $"{field[6 * Battle.UnitSize + Battle.UnitLv]}; sum {sum}, highest {max}; {string.Join(", ", redone)}";
+        System.Runtime.InteropServices.NativeMemory.Free(field);
+        Check($"the redo brings an enemy waiting off the field down with the rest: {levelsAfter}",
+              levelsAfter == "20, 35, 35; sum 243, highest 92; unit 4 92 \u2192 35, unit 6 (not on the field yet) 97 \u2192 35");
         var unit = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(0x200);
         var real = LevelScaling.Recalculate;
         LevelScaling.Recalculate = &FakeRecalculate;

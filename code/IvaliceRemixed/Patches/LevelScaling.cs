@@ -333,26 +333,48 @@ internal static unsafe class LevelScaling
                                    + $"{roster}; {scaled.Length} units scaled; nothing to redo");
             return;
         }
-        var changes = new List<string>();
-        foreach (var (index, level) in scaled)
-        {
-            var unit = units + index * Battle.UnitSize;
-            if (unit[1] == 0xFF || (unit[Battle.UnitTeam] & 0x30) == 0)
-                continue;
-            var before = unit[Battle.UnitLv];
-            var after = LevelFor(level, party, Random.Shared.Next);
-            Rebuild(unit, after);
-            if (_levelSum != null)
-            {
-                *_levelSum = (ushort)Math.Max(0, *_levelSum + after - before);
-                if (after > *_levelMax)
-                    *_levelMax = (byte)after;
-            }
-            changes.Add($"unit {index} {before} → {after}");
-        }
+        var changes = Redo(units, scaled, party, Random.Shared.Next, _levelSum, _levelMax);
         *_partyLevel = (byte)party;
         Tracer.Line(_game.Log, $"level scaling: P {roster} (the roster's) → {party} (the {count} deployed units'"
                                + $"{(test ? ", the test mode redoes it every battle" : "")}): {string.Join(", ", changes)}");
+    }
+
+    /// <summary>
+    /// Each enemy (team +0x1EE &amp; 0x30) among <paramref name="scaled"/> (index and level byte) gets a level from
+    /// <paramref name="party"/> and is rebuilt at it; the changes, for the log. One the battle's data keeps off the
+    /// field until an event brings it on (+1 is 0xFF: reinforcements, a summoned unit, a boss's next form) is redone
+    /// too: the setup (0x27128C) builds every record with the roster's P before it takes those off the field, and no
+    /// unit is built again when the event adds it. Seen on the laptop, 2026-12-02, in the final battle with a level-99
+    /// unit left in the roster and "Fixed or minimum levels" on: Ultima's first form and her four demons are on the
+    /// field by the first countdown (the opening brings them on) and came down, her second form (the event in the
+    /// middle of the battle) stayed at 94 with the deployed units at 8. ReMixed's re-run of the whole setup covers
+    /// them the same way. The setup's level sum and highest count only the enemies on the field, so only those change
+    /// <paramref name="sum"/> and <paramref name="max"/>.
+    /// </summary>
+    internal static List<string> Redo(byte* units, IReadOnlyList<(int Index, byte Level)> scaled, int party,
+                                      Func<int, int> roll, ushort* sum, byte* max)
+    {
+        var changes = new List<string>();
+        foreach (var (index, level) in scaled)
+        {
+            if (index is < 0 or >= Battle.UnitCount)
+                continue;
+            var unit = units + index * Battle.UnitSize;
+            if ((unit[Battle.UnitTeam] & 0x30) == 0)
+                continue;
+            var waiting = unit[1] == 0xFF;
+            var before = unit[Battle.UnitLv];
+            var after = LevelFor(level, party, roll);
+            Rebuild(unit, after);
+            if (!waiting && sum != null && max != null)
+            {
+                *sum = (ushort)Math.Max(0, *sum + after - before);
+                if (after > *max)
+                    *max = (byte)after;
+            }
+            changes.Add($"unit {index}{(waiting ? " (not on the field yet)" : "")} {before} → {after}");
+        }
+        return changes;
     }
 
     /// <summary>Whether the battle came through the formation screen, by the snapshot the party level's stub takes as P
@@ -362,8 +384,9 @@ internal static unsafe class LevelScaling
     internal static bool FromFormation(nint* snapshot) => snapshot == null || snapshot[2] == 0 || snapshot[1] != 0;
 
     /// <summary>The <paramref name="remembered"/> units (the last battle's that scaled with P) still in their places in
-    /// <paramref name="units"/>: an enemy (team +0x1EE &amp; 0x30) on the field with the same name id (+0x1FC), as a
-    /// retry through the formation brings them back. Each with its level byte from then.</summary>
+    /// <paramref name="units"/>: an enemy (team +0x1EE &amp; 0x30) with the same name id (+0x1FC), on the field or kept
+    /// off it for an event to bring on (<see cref="Redo"/>), as a retry through the formation brings them back. Each
+    /// with its level byte from then; none unless more than half of them are still there.</summary>
     internal static (int Index, byte Level)[] Retried(byte* units, IReadOnlyList<(int Index, byte Level, int Name)> remembered)
     {
         var found = new List<(int Index, byte Level)>();
@@ -372,10 +395,12 @@ internal static unsafe class LevelScaling
             if (index is < 0 or >= Battle.UnitCount)
                 continue;
             var unit = units + index * Battle.UnitSize;
-            if (unit[1] != 0xFF && (unit[Battle.UnitTeam] & 0x30) != 0 && *(int*)(unit + Nemesis.NameId) == name)
+            if ((unit[Battle.UnitTeam] & 0x30) != 0 && *(int*)(unit + Nemesis.NameId) == name)
                 found.Add((index, level));
         }
-        return [.. found];
+        // Another battle with no scaling unit of its own comes here with the last one's list too: a chance enemy in
+        // the same place with the same name isn't a retry, most of the list still there is.
+        return found.Count * 2 > remembered.Count ? [.. found] : [];
     }
 
     /// <summary>A resolved level with the party level <paramref name="party"/>, as the unit build has it (0x2763FF): 0 or

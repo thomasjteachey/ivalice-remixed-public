@@ -1,0 +1,31 @@
+# Enemies a battle keeps off the field for an event to bring on (a tester, 2026-12-02: the final battle's four Ultima
+# Demons at level 87-97 with the party at 74 and under, and "really hope Ultima doesn't have a 99 under that ??").
+# The remaster's final battle (scenario 0x143, battle entry 0x1B9; started as final-battle-altima.txt does) with a
+# level-99 unit left in the roster, one low unit deployed and "Fixed or minimum levels" on "up to party level". Its
+# data has only Ajora on the field: Ultima's first form (job 0x41, fixed 56), her second (0x49, fixed 66) and the four
+# Ultima Demons (0x9A, fixed 30-39) wait off it. All are built from the roster's level as the formation opens (87-99
+# here: the first `send units`). The opening brings the first form and the demons on, so the level scaling's redo at
+# the first countdown took them; the second form, which comes on in the middle of the battle, it skipped (94 on the
+# laptop, 2026-12-02, with the deployed units at 8). Now it takes the waiting ones too, and the game's log says
+# "(not on the field yet)" for each (work/laptop/logs or the PC's Reloaded-II log: "level scaling: P 99").
+# About 6 minutes. Run with
+#   python -I tools/quick_test.py --restart tests/quick/final-battle-summoned-levels.txt
+name Final battle: Ultima and her demons come down to the deployed unit's level
+wait world depth=1 state=0 timeout=20
+copy roster 1 10 level=99
+send option FixedLevels IfPartyLevelIsHigher
+send speed 5
+scenario 0x143 event=0x143
+wait log "reveal treasures: map 55" press=RETURN every=1 timeout=150
+formation units=1
+wait log "loaded event 323" timeout=120
+setvar 0x27 0x143
+send units
+wait unit job=0x41 present=1 timeout=600 press=RETURN every=1
+wait unit job=0x41 turn=1 timeout=600 press=RETURN every=1.5
+send units
+# under level 16 each (the deployed unit is level 8): the four demons, Ultima, and her second form still off the field
+expect unit job=0x9A level&0xF0=0 count=4
+expect unit job=0x41 level&0xF0=0
+expect unit job=0x49 level&0xF0=0
+shot first-form-turn

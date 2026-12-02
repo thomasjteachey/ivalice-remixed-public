@@ -547,6 +547,23 @@ Everything else ReMixed's gameplay changes is ported or settled (Done), or waits
 or the story port (below). The formulas ReMixed rewrote in place were ported on 2026-11-12 (Done; to see in a
 battle, Testing).
 
+- [x] Enemies who join a battle after it starts stayed far above the party (a tester, 2026-12-02, with a level-99
+  unit left in the roster, the party at 74 and under and "Fixed or minimum levels" on "up to party level": the final
+  battle's four Ultima Demons at 87-97, and "really hope Ultima doesn't have a 99 under that ??"). A battle builds
+  every enemy in its data when it is set up, from the roster's best level, then keeps some off the field for an event
+  to bring on: reinforcements, a summoned unit, a boss's next form. The step that brings enemies down to the deployed
+  units' level, at the battle's first countdown, took only the enemies on the field, so one brought on later kept the
+  roster's level. Now it takes the waiting ones too, as ReMixed's own re-run of the setup does. So does the list kept
+  for a retry through the formation, which is now used only when most of the last battle's enemies are still in
+  place, so another battle can't take a chance look-alike. It covers every battle: 172 enemies in 51 battles' data
+  start off the field, 66 of them scaling with no setting needed. Self-tested offline, and seen on the laptop
+  (2026-12-02, `tests/quick/final-battle-summoned-levels.txt`) with a level-99 unit left in the roster and the
+  deployed units at 8 and 7: every enemy was built at 87-99; Ultima's first form and her demons, which the opening
+  brings on before the first countdown, came down as they did before (7-8); her second form, which comes on in the
+  middle of the battle, stayed at 94 before and is 8 now. The Lich's retries still come back at the party's level
+  (`lich-dark-crusader-roster99.txt`, the same run). The tester's demons at 87-97 are not this: on a first try they
+  come down. They are what the retry bug below left (fixed in 0.9.74: a "Change Formation and Retry" before it could
+  leave every enemy at the roster's level). To ask him: which build, and whether he had retried the battle. *small*
 - [x] Enemies came back far above the party after a retry (a tester, 2026-12-02, chapter 4 New Game+ with the party
   reset to low levels and "Fixed or minimum levels" on "up to party level": the Lich's Dark Crusaders started at the
   party's level, but after each wipe they were level 95+). Enemies are first built from the whole roster's best level
