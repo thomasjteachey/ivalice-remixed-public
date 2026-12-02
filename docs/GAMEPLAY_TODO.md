@@ -5,7 +5,7 @@ is, and what it waits on. The technical details (what ReMixed's code does, where
 [MECHANICS.md](MECHANICS.md) and [REMASTER.md](REMASTER.md); data held back is in
 [the build report](generated/mod-build.md).
 
-**Progress: 91% of gameplay** (107 done, 14 open: 10 small, 4 medium, 0 large). Worked out from this list by
+**Progress: 90% of gameplay** (107 done, 15 open: 10 small, 5 medium, 0 large). Worked out from this list by
 `python -I tools/todo_progress.py`, open items weighted by size (small 1, medium 3, large 15) and done ones at 2 each,
 and updated with every change to the list. Everything outside the story and display ports is ported or settled
 (the formulas ReMixed rewrote in place were the last, 2026-11-12; ReMixed's own battles writing their units back,
@@ -787,7 +787,26 @@ battle, Testing).
   window 3, which it never opens (taken out in a test build, the box still came); not the objective row (a pause-menu
   value). Still to find: which of the remaster's screens it is (the battle-title UI with TextPlaceTitle and
   TextBattleMapTitle, 0x14F264, is a lead) and why 0x2EB's has no text, and whether other scene-to-battle hand-offs
-  (0x34A, 0x34B, 0x2EA) show it too. *medium*
+  (0x34A, 0x34B, 0x2EA) show it too. A likely reason for the empty text (found 2026-12-02 with the Fort Zeakden name
+  card, below): ReMixed's volcano map has no name in the remaster's tables, and its battle now gets Mount Bervenia's
+  wherever the game asks for that map's name; whether this box asks that way isn't known yet. *medium*
+- [x] "Gollund" on the name card at the start of Dangerous Criminals (the squatters at Fort Zeakden, a tester on
+  0.9.73). The remaster names a battle by its map, and ReMixed fights this one on Gollund's town map under snow. The
+  Algus campaign's two Hokuten battles at Fort Zeakden use the same map and said "Gollund" too. On the PS1 these
+  battles show no name card at all; the place is the world map's Fort Zeakden. Now the three are named Ziekden
+  Fortress (the remaster's spelling of the place) wherever the game asks for the battle's place name (the
+  formation's card, the battle's System Menu), and Mount Bervenia's two fights on ReMixed's volcano map get Mount
+  Bervenia the same way (before, only the formation's card had it). The build checks every ReMixed battle against
+  the place it's fought at and stops on a new one that borrows another place's map, so this can't come back unseen.
+  Self-tested offline. Seen in the hidden PC game (2026-12-02, `tests/quick/dangerous-criminals-place-name.txt`):
+  Dangerous Criminals' card fades in as "Ziekden Fortress". The System Menu wasn't framed. *small*
+- [ ] A name for the battles on maps the remaster never named, or named for something else: the Beoulve residence
+  fight at Eagrose and the Secret Arena's four (the Depths of Murond's welcome, the Depths, the Treasure Wheel, Mirror
+  Match) show an empty name; the Trebalt Tunnel shows "(Unused?) Lesalia Castle Perimeter", Lesalia's castle gate
+  "(Unused?) Lesalia Castle - Inner Court", side chapter 1-A's start in Lesalia's main street "(Unused?) Lesalia
+  Thoroughfare", and Lionel's banished fort "(Unused?) Abandoned Watchtower". ReMixed gives each a title of its own on the PS1 (its map titles), which the
+  remaster's place names have no text for; each needs new text or a nearby place's name. The build lists them and
+  keeps the list from growing. *medium*
 - [x] Two knights turning blue as the dark Agrias fades at the end of Mount Bervenia's second fight (a tester on
   0.9.53, New Game+). ReMixed's own slip, which the port carried: her fall (0x0F7's LABEL 17) shows each copy still
   standing, tints it blue and erases it, as a copy's own fall does, skipping one whose fall has set its flag. It tests
@@ -2043,6 +2062,15 @@ In order:
   Depths' Formation went on to the remaster's own Tchigolith Fenlands scene afterwards instead of back to the
   Depths, as ReMixed's way of queuing the next scene kept ReMixed's numbers (the Treasure Wheel's way back to the
   tavern had the same fault); now it comes back to the Depths. *small*
+- [x] The Depths of Murond's windows gone before they could be read (a tester on 0.9.64 and 0.9.65): the first-clear
+  bonus flashed by, "200 CP" flashed at every change of menu, and the sale's summary showed with its numbers blank.
+  ReMixed puts every Depths box where the remaster draws none, so they all went to its narration layer, which closes
+  as soon as the text has typed. Fixed (2026-12-02): its notices (the first-clear bonus, the Forbidden Tome's modes,
+  "Can't Morph right now.", the level and CP notices, "Success!") are framed boxes at the top that wait for a press,
+  and the CP box, the chosen unit's box, the sale's summary and the Morph and Transmigration descriptions stay above
+  their menu until it's answered, as on the PS1. The summary reads "CP: 200 to 230" (an arrow on the PS1), and a menu
+  under a box of more than three lines now goes below it instead of under its last lines. Seen in the hidden PC game
+  (`tests/quick/depths-notices.txt`). Left as it was: the zodiac chart beside Change Zodiac Sign. *small*
 - [x] The Argath campaign's guests from a new game (2026-11-12): its battles and scenes take Delita (and Algus in two
   scenes, Alma in the final battle) as guests the story saved, which from a new game nobody had saved, so the second
   battle had an empty unit where Delita stands and crashed as it began (the regression pass). On the PS1 ReMixed makes

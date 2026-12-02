@@ -434,8 +434,9 @@ def battle_units() -> tuple[int, list[dict]]:
                       r"graphic 0x([0-9A-F]+) palette 0x([0-9A-F]+) battle id 0x([0-9A-F]+) name 0x([0-9A-F]+)",
                       line)
         if u:
-            # The sprite drawing it (newer DLLs): the palette it's drawn in and the unit's own (+4), -1 without.
-            s = re.search(r"sprite \d+ graphic 0x[0-9A-F]+ palette (\d+) \(unit \+4 (\d+)\)", line)
+            # The sprite drawing it (newer DLLs): the palette it's drawn in and the unit's own (+4), -1 without; and
+            # whether it's shown (1, or 0 while erased or added hidden; -1 without, or from an older DLL).
+            s = re.search(r"sprite \d+ graphic 0x[0-9A-F]+ palette (\d+) \(unit \+4 (\d+)\)(?: shown (\d+))?", line)
             found.append({"index": int(u.group(1)), "sprites": int(u.group(2), 16), "id": int(u.group(3), 16),
                           "job": int(u.group(4), 16), "team": int(u.group(5), 16),
                           "primary": int(u.group(6), 16), "secondary": int(u.group(7), 16),
@@ -444,6 +445,7 @@ def battle_units() -> tuple[int, list[dict]]:
                           "name": int(u.group(12), 16),
                           "sprite_palette": int(s.group(1)) if s else -1,
                           "palette_byte": int(s.group(2)) if s else -1,
+                          "shown": int(s.group(3)) if s and s.group(3) else -1,
                           "line": line[line.index("unit "):]})
     return base, found
 

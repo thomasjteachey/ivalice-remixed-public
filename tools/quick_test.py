@@ -25,8 +25,9 @@ confirms through dialogue until a log line comes; `wait world depth=D state=S` w
 `send trace on` logs each instruction of a ReMixed event as it's fetched (`wait log "step 0x1FD op 0x10"` waits for
 one), and `show state` prints where the event is (its number, its last instruction).
 A battle unit matches on its listing's fields (index, id, job, team, primary, secondary, battle_id, ...) and on its
-live ones (turn, moved, acted, ability, charge, statuses, hp, right_hand; player and present, 1 or 0):
-`wait unit player=1 present=1 turn=1 timeout=300` waits for a party unit's turn; `FIELD&MASK=V` compares only the
+live ones (turn, moved, acted, ability, charge, statuses, hp, right_hand; player and present, 1 or 0; shown, its
+sprite drawn, 1, or 0 while erased or added hidden): `wait unit player=1 present=1 turn=1 timeout=300` waits for a
+party unit's turn; `FIELD&MASK=V` compares only the
 mask's bits (`dark_knight_learned&0xA00000=0xA00000`: those two abilities learned, whatever the rest). `poke unit FIELD=VALUE... offset=0x13 hex=08` writes bytes into every matching unit (`or=`
 ORs them in), to set a unit up for a test: a skillset, a learned ability, a weapon. `ride [foe] [skillset=0xB0]` links the
 first party unit on the field as a rider to the next party unit (with `foe`, the first enemy) as its mount, the

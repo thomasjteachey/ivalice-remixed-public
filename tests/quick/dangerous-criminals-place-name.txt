@@ -1,0 +1,21 @@
+# Dangerous Criminals' name card (a tester on 0.9.73: "Gollund"). Its battle (ReMixed's 0x104, the port's 0x375) is
+# the squatters at Fort Zeakden, entered at location 15, on Gollund's town map (27) under snow; the remaster names a
+# battle by its map, so the formation's opening card said "Gollund" (and the System Menu, from the same lookup). The
+# build's PLACE_NAMES gives it Ziekden Fortress (PlaceName 14900, map 49's), which the code mod puts in place of the
+# map's 12700 while the scenario runs (MapMovements.PlaceTitle). The scene is skipped (`scenario 0x375 noted`: the
+# battle set up as after it), with the party and flags dangerous-criminals.txt gives it. Framed: the formation's card
+# as it fades in (`card-NNNN`, tenths of a second after the name is asked for, which is just before the card shows;
+# full at card-0030). The battle's System Menu asks the same function for its place name, but isn't framed here: at a
+# first turn given by CT (poke +0x41) the turn flag comes before the command menu, and ReMixed's opening event 886
+# runs then, so Tab landed on neither (2026-12-02).
+#   python -I tools/quick_test.py --start --stop tests/quick/dangerous-criminals-place-name.txt
+name Dangerous Criminals' place name: Ziekden Fortress
+wait world depth=1 state=0 timeout=30
+copy roster 0 3 sprites=0x1E job=0x1E name_id=0x1E right_hand=0x13
+copy roster 0 7 sprites=0x35 job=0x49 name_id=0x36
+setvar 0x2ED 1
+scenario 0x375 noted
+wait log "scenario 0x375 sets its battle up after event 0x[0-9A-F]+'s scene" timeout=60
+wait log "scenario 0x375 names its place \(PlaceName 14900\), not its map's \(12700\)" timeout=120
+film card 5 every=0.5
+wait log "formation: screen open" press=RETURN every=2 timeout=120

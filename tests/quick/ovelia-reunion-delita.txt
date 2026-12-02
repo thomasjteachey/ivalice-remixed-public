@@ -1,0 +1,63 @@
+# Agrias meets Ovelia again at Zeltennia (ReMixed's 0x09B, the mod's 0x353, map 45), played directly: Delita comes on
+# at his line. His battle data stands him at (4, 0), present and drawn (presence 0x88), and the scene adds him in
+# AddUnit's hidden mode, which leaves a drawn unit drawn; on the PS1 that tile is outside the 4:3 frame, and he first
+# shows at its right edge as he walks in after "Delita's Voice: You're fond of this place, aren't you, Ovelia?". The
+# remaster's wider view showed him there from the start, darkened by the scene for his fade-in, "a silhouette walking
+# in place for nearly a dozen lines" (a tester on 0.9.73). The build now erases him as his AddUnit completes
+# (build_mod.hidden_adds_erased), and his Draw shows him at his entrance. Agrias (0x34, off the field in the data) comes
+# on after the first line. `shown` is the unit's sprite +0xE (1 drawn, 0 erased or added hidden).
+# The scene keeps the remaster's text (event 851's lines aren't the mod's), so there's no "message N shown" log line; it
+# waits on the upgrade's trace of event851.e's instructions instead (a step is the built file's offset + 4):
+#   0x35C Familiar Voice "My lady."             0x3EB Draw Agrias        0x46B Agrias "Forgive me for being so late."
+#   0x648 Agrias "I'm sorry, Your Majesty..."   0x6E0 Ovelia "I... I see."   0x701 Delita's Voice   0x73C Draw Delita
+#   0x7AB Ovelia "Delita..."
+# The case sets the speed itself: x5 between its shots (it auto-advances the text), the game's own from Agrias's answer
+# on, where each line waits for a press as a player has it, so his line stays up until the case closes it.
+# Its shots go beside the PS1's (tools/deck/psx/step.py wm "scenario 9B; film ov9b 6000 60 - CIRCLE 100": frames 1500,
+# 2160, 3780, 4620 and 5040; agrias-arrives and agrias-answers land a line after theirs, x5 having moved on). Run with
+# --restart --location 2 (Eagrose), as hokuten-ovelia-rumor.txt starts the same scene.
+#   python -I tools/quick_test.py --restart --location 2 tests/quick/ovelia-reunion-delita.txt
+name Agrias and Ovelia at Zeltennia: Delita comes on at his line
+wait world depth=1 state=0 timeout=20
+setvar 0x6E 0x34
+setvar 0x210 1
+copy roster 0 3 sprites=0x1E job=0x1E name_id=0x1E right_hand=0x13
+send trace on
+send speed 5
+scenario 0x353
+wait log "step 0x35C op 0x10" timeout=120
+send speed off
+wait seconds 3
+expect unit battle_id=0x06 shown=0
+expect unit battle_id=0x34 shown=0
+shot familiar-voice
+send speed 5
+wait log "step 0x46B op 0x10" press=RETURN every=3 timeout=120
+send speed off
+wait seconds 4
+expect unit battle_id=0x34 shown=1
+expect unit battle_id=0x06 shown=0
+shot agrias-arrives
+send speed 5
+wait log "step 0x648 op 0x10" press=RETURN every=3 timeout=180
+send speed off
+wait seconds 5
+expect unit battle_id=0x06 shown=0
+shot agrias-answers
+wait log "step 0x6E0 op 0x10" press=RETURN every=3 timeout=120
+wait seconds 5
+key RETURN
+wait log "step 0x701 op 0x10" timeout=20
+expect unit battle_id=0x06 shown=0
+wait seconds 5
+shot delitas-voice
+expect unit battle_id=0x06 shown=0
+wait log "step 0x73C op 0x44" press=RETURN every=2 timeout=30
+wait log "step 0x7AB op 0x10" timeout=60
+wait seconds 2
+expect unit battle_id=0x06 shown=1
+shot delita-arrives
+send trace off
+send speed 5
+advance world every=3 timeout=900
+expect var 0xB1 1

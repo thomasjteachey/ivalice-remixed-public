@@ -547,7 +547,8 @@ internal static unsafe class Autopilot
     private const int Sprites = 16, SpriteSize = 0x548;
 
     /// <summary>" sprite N palette P" for the sprite drawing a battle unit (the palette it's drawn in, which the
-    /// sprite's maker limits: RemixedSprites.PaletteLimitPattern; the unit's own +4 beside it), or "".</summary>
+    /// sprite's maker limits: RemixedSprites.PaletteLimitPattern; the unit's own +4 beside it), and whether it's shown
+    /// (+0xE: Draw's 0x2731E8 sets it, Erase's 0x27322C and AddUnit's hidden mode leave it 0), or "".</summary>
     private static string SpriteOf(byte* sprites, byte* unit)
     {
         if (sprites == null)
@@ -556,7 +557,8 @@ internal static unsafe class Autopilot
         {
             var sprite = sprites + s * SpriteSize;
             if (*(int*)(sprite - 8) != 0 && *(byte**)(sprite + 0x148) == unit)
-                return $" sprite {s} graphic 0x{sprite[0xA]:X2} palette {sprite[0xB]} (unit +4 {unit[4]})";
+                return $" sprite {s} graphic 0x{sprite[0xA]:X2} palette {sprite[0xB]} (unit +4 {unit[4]})" +
+                       $" shown {*(ushort*)(sprite + 0xE)}";
         }
         return "";
     }

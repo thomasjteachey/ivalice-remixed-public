@@ -38,13 +38,12 @@ internal static unsafe class MapMovements
     internal const string AnimationsCallPattern =
         "48 8B 0D ?? ?? ?? ?? 44 8D 47 FB 8B D0 89 5C 24 20 45 8B CF 48 8B 89 80 42 02 00 E8";
     internal const int AnimationsCallAt = 27, ViewAt = 0x24280;
-    // The enhanced formation's ordinary title call (0x1EFFB1) passes the current map to the TextMapGrade builder.
-    private const string FormationTitleCallPattern =
-        "41 8B D6 E8 ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 33 D2 48 8B 48 10 48 8B 89 90 00 00 00";
-    private const int FormationTitleCallAt = 3;
-    private const string FormationTitlePattern =
-        "48 89 5C 24 18 48 89 74 24 20 57 48 83 EC 30 48 8B 05 ?? ?? ?? ?? 33 DB 8B FA 48 8B F1";
-    private const int VolcanoMap = 119, BerveniaMap = 75, SecondBerveniaFight = 0x2EB, ScenarioVariable = 0x27;
+    /// <summary>0xFB44C (a PlaceName key) -> its text (the row's +0xC; a key of 0 or none found gives an empty one). The
+    /// formation's opening title (0x148D24, the map's name over the objective) and the battle's System Menu (0x102BDC)
+    /// call it with their map's key, the Map NXD row's +8.</summary>
+    internal const string PlaceTitlePattern =
+        "40 53 48 83 EC 20 48 8B 05 ?? ?? ?? ?? 8B D9 48 85 C0 75 20 48 8B 0D ?? ?? ?? ?? 48 85 C9 74 60 8D 50 55";
+    private const int ScenarioVariable = 0x27;
     /// <summary>The map view: its map (-1 with none loaded), its animations (a kind, a state, then 0x24 bytes of
     /// clocks) and the kinds its map's rows gave them (8 bytes an animation, the kind first).</summary>
     internal const int ViewMap = 0x18, Animations = 0x20, AnimationBytes = 0x17BDC, AnimationCount = 0x20,
@@ -78,10 +77,19 @@ internal static unsafe class MapMovements
     internal static delegate* unmanaged<nint, int, int, void> GameMarks { get; private set; }
     internal static delegate* unmanaged<nint, int, int, int, int, void> GameAnimations { get; private set; }
 
+    /// <summary>The place a battle's name card shows (the build's PLACE_NAMES): the port's scenario -> its map's own
+    /// PlaceName key and the key shown in its place while the scenario runs. ReMixed sets some battles on another
+    /// place's map (the squatters at Fort Zeakden on Gollund's town), and some on maps of its own with no name.</summary>
+    internal static readonly Dictionary<int, (int MapKey, int Shown)> Places = [];
+    private static readonly HashSet<int> PlaceMapKeys = [];
+
+    /// <summary>For the offline check: 0xFB44C, hooked, and the original's trampoline.</summary>
+    internal static nint PlaceTitleFunction { get; private set; }
+    internal static delegate* unmanaged<int, byte*> GamePlaceTitle { get; private set; }
+
     private static Log? _log;
     private static readonly HashSet<long> Noted = [];
-    private static delegate* unmanaged<int, int> _titleVariable;
-    private static delegate* unmanaged<nint, int, void> _formationTitle;
+    private static int** _variables;
 
     public static string Install(Game game, JsonElement data)
     {
@@ -104,24 +112,37 @@ internal static unsafe class MapMovements
         MarksStub = Turn(marks, (nint)(delegate* unmanaged<nint, int, int, void>)&Marks);
         AnimationsStub = Turn(animations, (nint)(delegate* unmanaged<nint, int, int, int, int, void>)&Animate);
         (MarksCall, AnimationsCall) = (marks, animations);
+        Places.Clear();
+        PlaceMapKeys.Clear();
+        if (data.TryGetProperty("places", out var places))
+            foreach (var row in places.EnumerateArray())
+            {
+                Places[row[0].GetInt32()] = (row[1].GetInt32(), row[2].GetInt32());
+                PlaceMapKeys.Add(row[1].GetInt32());
+            }
+        var named = "";
         try
         {
-            var titleCall = game.Image.FindUnique(FormationTitleCallPattern) + FormationTitleCallAt;
-            var title = game.Image.FindUnique(FormationTitlePattern);
-            if (GameImage.Rip(titleCall, 1, 5) != title)
-                throw new InvalidDataException("the formation title call targets a different function");
-            _titleVariable = (delegate* unmanaged<int, int>)EventVariables.Find(game.Image).Get;
-            _formationTitle = (delegate* unmanaged<nint, int, void>)title;
-            Turn(titleCall, (nint)(delegate* unmanaged<nint, int, void>)&FormationTitle);
+            _variables = EventVariables.Words(EventVariables.Find(game.Image).Set);
+            PlaceTitleFunction = game.Image.FindUnique(PlaceTitlePattern);
+            GamePlaceTitle = (delegate* unmanaged<int, byte*>)game.Hooks.Hook(
+                PlaceTitleFunction, (nint)(delegate* unmanaged<int, byte*>)&PlaceTitle, "the place names' texts");
+            named = $"; {Places.Count} scenario number(s) named as their place, not their map's";
         }
         catch (Exception e)
         {
-            game.Log.Error($"map movements: could not install the formation title hook for the second Mount Bervenia fight: {e.Message}");
+            game.Log.Error($"map movements: could not install the place names (battles on another place's map keep "
+                           + $"the map's name): {e.Message}");
         }
         var stood = Scenes.Count(p => p.Value != 0);
         return $"the redrawn maps' moving parts in ReMixed's scenes: {stood} of its scenes move a map as the remaster's "
-               + $"scene each stands in for, the other {Scenes.Count - stood} as none";
+               + $"scene each stands in for, the other {Scenes.Count - stood} as none{named}";
     }
+
+    /// <summary>The PlaceName key to show for a key asked for while a scenario runs: the place's for its map's own
+    /// key, when the scenario is one of <see cref="Places"/>; else the key asked for.</summary>
+    internal static int PlaceKey(int scenario, int key) =>
+        Places.TryGetValue(scenario, out var place) && place.MapKey == key ? place.Shown : key;
 
     /// <summary>Gives ReMixed's events the remaster's 0xCD as a routine (<see cref="Routine"/>).</summary>
     internal static void AddRoutine(EventInstructionUpgrade.Interfaces.IEventInstructions api) =>
@@ -184,15 +205,24 @@ internal static unsafe class MapMovements
     private static void Marks(nint view, int scenario, int item) => GameMarks(view, Scene(scenario), item);
 
     [UnmanagedCallersOnly]
-    private static void FormationTitle(nint layout, int map)
+    private static byte* PlaceTitle(int key)
     {
-        // Map 119 lacks a PlaceName key. Only the formation title uses map 75 for this fight.
-        if (map == VolcanoMap && _titleVariable(ScenarioVariable) == SecondBerveniaFight)
+        // Only a key some scenario's map has is looked at: the variables are read for those alone.
+        if (PlaceMapKeys.Contains(key) && _variables != null && *_variables != null)
         {
-            map = BerveniaMap;
-            Note("the second Mount Bervenia fight uses map 75's title in the formation UI");
+            var scenario = (*_variables)[ScenarioVariable];
+            var shown = PlaceKey(scenario, key);
+            if (shown != key)
+            {
+                bool first;
+                lock (Noted)
+                    first = Noted.Count < 64 && Noted.Add((1L << 62) | ((long)scenario << 32) | (uint)key);
+                if (first)
+                    Note($"scenario 0x{scenario:X} names its place (PlaceName {shown}), not its map's ({key})");
+                key = shown;
+            }
         }
-        _formationTitle(layout, map);
+        return GamePlaceTitle(key);
     }
 
     [UnmanagedCallersOnly]

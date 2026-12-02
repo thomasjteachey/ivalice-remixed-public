@@ -133,6 +133,66 @@ class SceneEndTests(unittest.TestCase):
         self.assertEqual((out, made), (walk + wait + move + bytes([0x6F, 0x0F, 0, 0xDB]), 1))
 
 
+class HiddenAddsTests(unittest.TestCase):
+    """Units the battle setup draws that an event adds hidden for a later entrance (hidden_adds_erased): Delita at
+    Zeltennia (0x09B), the gate's archers (0x09D)."""
+
+    def lengths(self) -> bytes:
+        lengths = bytearray(256)
+        for op, size in ((0x45, 3), (0x44, 2), (0x46, 2), (0x5F, 6), (0x32, 7), (0x10, 13), (0x48, 0), (0x49, 0),
+                         (0x4A, 0), (0x4B, 0), (0x3D, 2), (0x0E, 1), (0xDB, 0)):
+            lengths[op] = size
+        return bytes(lengths)
+
+    @staticmethod
+    def unit(battle_id: int, presence: int) -> bytes:
+        unit = bytearray(build_mod.UNIT_SIZE)
+        unit[0], unit[build_mod.ENTD_PRESENCE], unit[build_mod.ENTD_BATTLE_ID] = 0x1E, presence, battle_id
+        return bytes(unit)
+
+    def test_the_setup_draws_units_present_without_the_hidden_bit(self) -> None:
+        units = (self.unit(0x0C, 0x88) + self.unit(0x06, 0x88) + self.unit(0x34, 0x00) + self.unit(0x81, 0xD0)
+                 + self.unit(0x07, 0x40) + bytes(build_mod.UNIT_SIZE * 11))
+        self.assertEqual(build_mod.drawn_at_setup(units), {0x0C, 0x06, 0x07})
+
+    def test_a_lone_add_is_erased_after_its_wait(self) -> None:
+        # 0x09B's opening: Agrias (0x34, off the field) and Delita (0x06, drawn by the setup), each added hidden and
+        # waited for, warped and darkened; their Draws come with their entrances.
+        add = bytes([0x45, 0x34, 0, 1, 0x48, 0x45, 0x06, 0, 1, 0x48])
+        rest = bytes([0x5F, 0x06, 0, 4, 0, 0, 2, 0x32, 0x06, 0, 4, 0xE1, 0xE1, 0xE1, 0, 0x44, 0x34, 0,
+                      0x10] + [0] * 13 + [0x44, 0x06, 0, 0xDB])
+        out, erased = build_mod.hidden_adds_erased(add + rest, self.lengths(), {0x0C, 0x06})
+        self.assertEqual(erased, [0x06])
+        self.assertEqual(out, add + bytes([0x46, 0x06, 0]) + rest)
+
+    def test_a_group_is_erased_after_its_end(self) -> None:
+        group = bytes([0x49, 0x45, 0x80, 0, 1, 0x45, 0x81, 0, 1, 0x4A])
+        rest = bytes([0x5F, 0x80, 0, 8, 8, 0, 1, 0x44, 0x80, 0, 0x44, 0x81, 0, 0xDB])
+        out, erased = build_mod.hidden_adds_erased(group + rest, self.lengths(), {0x80, 0x81})
+        self.assertEqual(erased, [0x80, 0x81])
+        self.assertEqual(out, group + bytes([0x46, 0x80, 0, 0x46, 0x81, 0]) + rest)
+        waited = group + bytes([0x4B])
+        out, _ = build_mod.hidden_adds_erased(waited + rest, self.lengths(), {0x80, 0x81})
+        self.assertEqual(out, waited + bytes([0x46, 0x80, 0, 0x46, 0x81, 0]) + rest)
+
+    def test_units_left_as_they_are(self) -> None:
+        # Added in the visible mode; hidden by the setup (not in drawn); never drawn after; erased by the event first.
+        for code, drawn in ((bytes([0x45, 0x06, 0, 0, 0x48, 0x44, 0x06, 0, 0xDB]), {0x06}),
+                            (bytes([0x45, 0x06, 0, 1, 0x48, 0x44, 0x06, 0, 0xDB]), set()),
+                            (bytes([0x45, 0x06, 0, 1, 0x48, 0xDB]), {0x06}),
+                            (bytes([0x45, 0x06, 0, 1, 0x48, 0x46, 0x06, 0, 0x44, 0x06, 0, 0xDB]), {0x06})):
+            self.assertEqual(build_mod.hidden_adds_erased(code, self.lengths(), drawn), (code, []))
+
+    def test_only_a_units_first_staging_counts(self) -> None:
+        # 0x0FB removes a unit, then adds it hidden again for a later entrance: it isn't as the setup made it.
+        code = bytes([0x3D, 0x99, 0, 0x45, 0x99, 0, 1, 0x48, 0x44, 0x99, 0, 0xDB])
+        self.assertEqual(build_mod.hidden_adds_erased(code, self.lengths(), {0x99}), (code, []))
+
+    def test_a_draw_after_a_label_is_another_phase(self) -> None:
+        code = bytes([0x45, 0x06, 0, 1, 0x48, 0x0E, 0x02, 0x44, 0x06, 0, 0xDB])
+        self.assertEqual(build_mod.hidden_adds_erased(code, self.lengths(), {0x06}), (code, []))
+
+
 class MapMovementTests(unittest.TestCase):
     """The redrawn maps' moving parts in ReMixed's scenes (MAP_MOVEMENT_SCENES): made-up events on made-up maps."""
     LENGTHS = bytes(256)[:0x55] + bytes([2]) + bytes(256)[0x56:]  # only 0x55 has parameters (two bytes)
@@ -288,6 +348,62 @@ class EventGraphicRoutingTests(unittest.TestCase):
         code = bytes([0xAE, 1, 0, alias, 0, 0xE6, 1, 1, 0x58, 1, 0, 0, 0xDB])
         with self.assertRaises(SystemExit):
             build_mod.route_event_graphics(code, self.lengths())
+
+
+class DepthsBoxesTests(unittest.TestCase):
+    """The Depths of Murond's boxes (build_mod.depths_boxes): ReMixed's place-6 boxes, which the remaster drew in its
+    frameless layer, in the top speech window, and that window closed after each wait."""
+
+    @staticmethod
+    def lengths() -> bytes:
+        lengths = bytearray(256)
+        lengths[0x10], lengths[0xE5], lengths[0x51] = 14, 2, 5
+        return bytes(lengths)
+
+    @staticmethod
+    def message(style: int, number: int) -> bytes:
+        return bytes([0x10, 0x10, style]) + number.to_bytes(2, "little") + bytes([1, 0, 9]) + bytes(7)
+
+    def event(self, *parts: bytes) -> bytes:
+        notices = b"".join(self.message(0x63, n) + build_mod.WAIT_FOR_MESSAGES
+                           for n in sorted(build_mod.DEPTHS_NOTICES - {7}))
+        info = b"".join(self.message(0x61, n) for n in sorted(build_mod.DEPTHS_INFO - {20}))
+        return (self.message(0x03, 7) + build_mod.WAIT_FOR_MESSAGES + notices + info + b"".join(parts)
+                + bytes([0xDB]))
+
+    def test_the_sale_shows_its_summary_beside_its_question_until_answered(self) -> None:
+        sale = self.message(0x61, 20) + self.message(0x62, 21) + build_mod.WAIT_FOR_MESSAGES
+        out, notices, info, closes = build_mod.depths_boxes(self.event(sale), self.lengths())
+        self.assertEqual((len(build_mod.DEPTHS_NOTICES), len(build_mod.DEPTHS_INFO), notices + 1),
+                         (notices, info, closes))
+        self.assertIn(self.message(build_mod.DEPTHS_INFO_STYLE, 20) + self.message(0x62, 21)
+                      + build_mod.WAIT_FOR_MESSAGES + build_mod.DEPTHS_CLOSE, out)
+        # The notices move to box 1, their place kept (the first-clear bonus's narration 0, the others' 6).
+        self.assertIn(self.message(0x01, 7) + build_mod.WAIT_FOR_MESSAGES + build_mod.DEPTHS_CLOSE, out)
+        self.assertIn(self.message(0x61, 40) + build_mod.WAIT_FOR_MESSAGES + build_mod.DEPTHS_CLOSE, out)
+
+    def test_a_close_already_there_is_not_doubled(self) -> None:
+        sale = (self.message(0x61, 20) + self.message(0x62, 21) + build_mod.WAIT_FOR_MESSAGES
+                + build_mod.DEPTHS_CLOSE)
+        out, _, _, closes = build_mod.depths_boxes(self.event(sale), self.lengths())
+        self.assertEqual(1, out.count(build_mod.WAIT_FOR_MESSAGES + build_mod.DEPTHS_CLOSE + bytes([0xDB])))
+        self.assertEqual(len(build_mod.DEPTHS_NOTICES), closes)
+
+    def test_a_missing_box_stops_the_build(self) -> None:
+        code = self.event().replace(self.message(0x61, 18), b"")
+        with self.assertRaises(SystemExit):
+            build_mod.depths_boxes(code, self.lengths())
+
+    def test_the_depths_menus_keep_their_info_box_open(self) -> None:
+        # An info box in box 1, then a menu in box 2: no close of box 1 between them for the Depths.
+        code = self.message(0x61, 20) + self.message(0x62, 21) + build_mod.WAIT_FOR_MESSAGES + bytes([0xDB])
+        sizes = {20: 60, 21: 40}
+        switched_out, _, _, switched = build_mod.fitted_boxes(code, self.lengths(), sizes, {}, close_at_end=False)
+        kept_out, _, _, kept = build_mod.fitted_boxes(code, self.lengths(), sizes, {}, close_at_end=False,
+                                                      switch_speakers=False)
+        self.assertEqual((1, 0), (switched, kept))
+        self.assertEqual(code, kept_out)
+        self.assertNotEqual(code, switched_out)
 
 
 if __name__ == "__main__":

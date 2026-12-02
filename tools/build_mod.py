@@ -2275,7 +2275,7 @@ def parallel_speakers(lines: list[tuple[str, str]], psx: list[tuple[str, str]]) 
 
 def fitted_boxes(code: bytes, lengths: bytes, sizes: dict[int, int],
                  pages: dict[int, list[int]], menus: set[int] | frozenset[int] = frozenset(),
-                 close_at_end: bool = True, leads: dict[int, int] | None = None
+                 close_at_end: bool = True, leads: dict[int, int] | None = None, switch_speakers: bool = True
                  ) -> tuple[bytes, int, int, int]:
     """ReMixed's event code (the PS1 layout) with its swaps to longer lines made boxes of their own (see CLOSE_BOX) and
     its long lines' later pages shown after their first (PAGE_CHARS). ReMixed kept both speakers' boxes open and
@@ -2283,6 +2283,8 @@ def fitted_boxes(code: bytes, lengths: bytes, sizes: dict[int, int],
     producing an empty box beside the next speaker; close the inactive speech box and reopen the active one instead.
     It can also keep a scene at its final END on a black screen while any message window remains logically open, so
     close every box the event opened before each END (closing an inactive box is a no-op in the remaster).
+    switch_speakers is false for an event whose boxes 1 and 2 aren't two speakers' (the Depths of Murond: an info box
+    beside a menu, DEPTHS_INFO), where the close would take the info box away as its menu opens.
     Returns the numbers of resized swaps, later pages and speech-box switches. sizes: each message's length (its
     line's characters), by number; menus, the messages that are lists of answers (a swap to or from one opens its box
     again). Acknowledged notices can page in box 3 as well. For numbers written in as ReMixed runs, message_numbers
@@ -2350,7 +2352,7 @@ def fitted_boxes(code: bytes, lengths: bytes, sizes: dict[int, int],
         if op == 0x10 and len(ins) == 15:
             message = numbers[start] if start in numbers else u16(ins, 3)
             kind = ins[2] & 0x0F
-            if kind in SPEECH_BOXES and active_speech is not None and active_speech != kind:
+            if switch_speakers and kind in SPEECH_BOXES and active_speech is not None and active_speech != kind:
                 out += close(active_speech)
                 switched += 1
             if message in leads and not pending and pageable(ins):  # the lead in the box, then the answers
@@ -2381,7 +2383,7 @@ def fitted_boxes(code: bytes, lengths: bytes, sizes: dict[int, int],
             opener, size = openers[ins[1]]
             message = numbers[start] if start in numbers else u16(ins, 2)
             menu_swap = message is not None and (message in menus) != menu_open.get(ins[1], False)
-            speech_switch = ins[1] in SPEECH_BOXES and active_speech != ins[1]
+            speech_switch = switch_speakers and ins[1] in SPEECH_BOXES and active_speech != ins[1]
             resize = message is not None and (menu_swap or size is not None and sizes.get(message, 0) > size)
             led = message in leads and not pending
             if speech_switch or resize or led:
@@ -3646,13 +3648,39 @@ NOTICE_STYLE_PLACE = 0xF0
 # the Argath campaign's ending, 0x103's 12, and its credits, 0x0A2) needs a timed hold instead, as 0x0A4 has.
 # The credits use credit_cards and hold_credit_cards. Gareth's dream (0x0F9) opens on the Voice's line, style 9
 # as the Stone's are (bug 37).
-NOTICE_MESSAGES = {0xA4: {19}, 0xEC: {26, 28}, 0x111: {26, 28}, 0x10E: {2, 4, 8, 11}, 0x0FD: {18}, 0xF9: {2},
-                   0xA3: {7}}
+# The Depths of Murond (0x0A3) is listed apart: DEPTHS_NOTICES, below.
+NOTICE_MESSAGES = {0xA4: {19}, 0xEC: {26, 28}, 0x111: {26, 28}, 0x10E: {2, 4, 8, 11}, 0x0FD: {18}, 0xF9: {2}}
 NOTICE_BOX_PLACE = 0x98
+# The Depths of Murond's boxes (0x0A3). ReMixed places all of them at place 6 (styles 0x60-0x63), which the remaster
+# doesn't draw: eiu_events.message_style makes them place 0, the frameless narration layer, which is done as soon as
+# its text has typed out. So nothing in the Depths stayed up (a tester, 0.9.64 and again on 0.9.65: "I can barely
+# register most of these windows before they are gone", and "200 pts" flashing at every change of menu). On the PS1
+# (work/psx/run/shots dep-*, d2-*, z1-z7, 2026-12-02) they're framed boxes of two sorts:
+# - Notices the event waits on with a press (its E5 1 after them): the first-clear bonus ("1st time completion bonus:
+#   +200 CP", 7; there a timed line of about 120 frames over the fade-in, a press here, as 0.9.65 made it), the
+#   Forbidden Tome's modes (12, 14, 16), "Can't Morph right now." (32), "Must be at least Lv N to transmigrate." (39),
+#   "Insufficient CP." (40), "You already have this!" (41) and "Success!" (42). They're NOTICE_MESSAGES moved to box 1,
+#   the top speech window, which centres them (box 3's notices go to the screen's top left corner).
+# - Boxes shown beside a menu, which wait for nothing of their own: the CP box ("『200 CP』", 18) over every menu, the
+#   chosen unit's (17), the discovery sale's summary (20), Morph's (30) and Transmigration's (37) descriptions. They go
+#   in the top speech window too (DEPTHS_INFO_STYLE: centred, no tail; the menu then goes under it, TallMenus) as
+#   frameless lines of the code mod's (SLOTS_FILE's "plain"), so the event's wait is the menu's alone, and they stay up
+#   until it's answered.
+# The menus' boxes are the bottom window's (DYNAMIC_MENU_PLACEHOLDERS: TAVERN_MENU_STYLE), so after each wait the top
+# box closes (DEPTHS_CLOSE): the next menu shows its own again, as the PS1 draws its CP box again with each menu. The
+# zodiac chart (36), shown on the PS1 to the menu's left and as tall, is left as it was: the top window would push the
+# 14-row menu under it off the screen.
+DEPTHS = 0xA3
+DEPTHS_NOTICES = {7, 12, 14, 16, 32, 39, 40, 41, 42}
+DEPTHS_INFO = {17, 18, 20, 30, 37}
+DEPTHS_INFO_STYLE = 0xE1
+DEPTHS_CLOSE = bytes([0x51, 1]) + CLOSE_BOX.to_bytes(2, "little") + bytes(2)
+NOTICE_MESSAGES[DEPTHS] = DEPTHS_NOTICES
 for _event in set(NOTICE_MESSAGES) | {0xA2}:
     EVENT_BOXES.setdefault(_event, {}).update({NOTICE_STYLE_PLACE | box:
                                                (NOTICE_BOX_PLACE | box, 0, 440, 1)
                                                for box in SPEECH_BOXES + (3,)})
+EVENT_BOXES[DEPTHS][DEPTHS_INFO_STYLE] = (0x99, 0, 0, 1)  # as the Treasure Wheel's top line
 # Instructions the port adds to ReMixed's events, by event: (an instruction, what goes after it). 0.9.8 to 0.9.46 put the
 # remaster's display state 8 before the 1-A / chapter-2 question (78 08 ... 78 00), taken for its save prompt; it is
 # its battle's objective banner ("Objective: Defeat all enemies!" over Cid alone in the scene; a tester on 0.9.45, and
@@ -3661,10 +3689,6 @@ for _event in set(NOTICE_MESSAGES) | {0xA2}:
 # (its LABEL 04) fades out first as the chapter's own opening does at its end: RemoveDarkScreen (0x77), its fade (0x3E
 # 02 ... 80) and a wait (0xF1 0x80).
 EVENT_CODE_INSERTS: dict[int, list[tuple[bytes, bytes]]] = {
-    # The gate's two archers are loaded early in AddUnit's hidden mode, but the remaster draws a black silhouette
-    # on their shared starting tile. Erase them explicitly alongside the other staged enemies; their own Draws
-    # still reveal them as Aliste calls them in.
-    0x9D: [(bytes.fromhex("5f 81 00 08 08 00 01"), bytes.fromhex("46 80 00 46 81 00"))],
     0xEC: [SIDE_CHAPTER_A_ROOM,
            (bytes([0x0E, 0x04]), bytes([0x77, 0x3E, 0x02, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0x80, 0x00,
                                         0xF1, 0x80, 0x00])),
@@ -3857,6 +3881,31 @@ def closed_by_event(code: bytes, lengths: bytes, at: int, box: int) -> bool:
         if ins[0] == 0x51 and len(ins) == 6 and ins[1] == box:
             return u16(ins, 2) == CLOSE_BOX
     return False
+
+
+def depths_boxes(code: bytes, lengths: bytes) -> tuple[bytes, int, int, int]:
+    """The Depths of Murond's boxes in the top speech window (DEPTHS_NOTICES, DEPTHS_INFO), and that box closed after
+    each of the event's waits for its boxes (DEPTHS_CLOSE). Returns the code and the numbers of notices, info boxes
+    and closes."""
+    out, at, notices, info, closes = bytearray(), 0, set(), set(), 0
+    while at < len(code):
+        ins = bytearray(code[at:at + 1 + lengths[code[at]]])
+        at += len(ins)
+        message = u16(ins, 3) if ins[0] == 0x10 and len(ins) == 15 else -1
+        if message in DEPTHS_NOTICES:
+            ins[2] = ins[2] & 0xF0 | 1
+            notices.add(message)
+        elif message in DEPTHS_INFO:
+            ins[2] = DEPTHS_INFO_STYLE
+            info.add(message)
+        out += ins
+        if bytes(ins) == WAIT_FOR_MESSAGES and not code.startswith(DEPTHS_CLOSE, at):
+            out += DEPTHS_CLOSE
+            closes += 1
+    if notices != DEPTHS_NOTICES or info != DEPTHS_INFO:
+        missing = sorted((DEPTHS_NOTICES - notices) | (DEPTHS_INFO - info))
+        sys.exit(f"the Depths of Murond's boxes {missing} aren't where the build expects them (DEPTHS_NOTICES)")
+    return bytes(out), len(notices), len(info), closes
 
 
 def notice_boxes(code: bytes, lengths: bytes, messages: set[int] | None) -> tuple[bytes, int]:
@@ -4124,8 +4173,156 @@ def map_movement_data(cfg: dict, test_evt: bytes, battle_new: bytes) -> dict:
         remaster_maps[u16(record, 0)] = record[2]
     lengths = battle_new[EVENT_LENGTHS - BATTLE_BASE:EVENT_LENGTHS - BATTLE_BASE + 256]
     rows = map_movement_rows(lambda n: remixed_event_code(test_evt, battle_new, n), lengths, records, remaster_maps)
+    places, line = place_name_rows(cfg, lambda n: remixed_event_code(test_evt, battle_new, n), lengths, records, exe)
+    print(f"  {'Place names':24} " + line)
     return {"scenes": rows,
-            "listed": [[scene, sorted(objects)] for scene, objects in sorted(REMASTER_MAP_MOVEMENTS.items())]}
+            "listed": [[scene, sorted(objects)] for scene, objects in sorted(REMASTER_MAP_MOVEMENTS.items())],
+            "places": places}
+
+
+# The place a battle's name card shows. The remaster names a battle by its map: the formation's opening title (the map's
+# name over "Objective", 0x148D24) and the battle's System Menu (0x102BDC) take the map's row of the Map NXD, whose +8
+# is a PlaceName key, and 0xFB44C turns that key into its text. ReMixed sets some of its battles on another place's
+# map, and the card named the map's place: "Gollund" for the squatters at Fort Zeakden (a tester on 0.9.73), whose
+# battle is on Gollund's town map under snow. ReMixed on the PS1 shows no title for these: its titles are per map
+# (EVENT/MAPTITLE.BIN, entry map - 1: 26 "Goland Coal City"), and only its events' ShowMapTitle (0x91, which takes no
+# map) shows one, which none of them runs (0x104 filmed on the PC: work/psx/run/shots m104-*, from the scene's fade-in
+# to the formation); the place it gives them is the world map's node they start at. The code mod
+# (MapMovements.PlaceTitle) gives the key here in place of the map's own while the scenario (var 0x27) is one of these:
+# ReMixed's scenario -> the PlaceName key shown (its scene's and its battle's numbers alike: BATTLE_SPLITS).
+ZIEKDEN_FORTRESS, MOUNT_BERVENIA = 14900, 17400  # PlaceName: map 49's name, and map 75's
+PLACE_NAMES = {
+    # Fort Zeakden on snowbound copies of Gollund's maps, all entered at location 15: the Algus campaign's Hokuten
+    # storming the Corpse Brigade's hideout (0x0FF the colliery floor, map 30; 0x100 the town, map 27), and Dangerous
+    # Criminals, the squatters at Fort Zeakden (0x104, the town; reported 2026-12-02).
+    0x0FF: ZIEKDEN_FORTRESS, 0x100: ZIEKDEN_FORTRESS, 0x104: ZIEKDEN_FORTRESS,
+    # Mount Bervenia's second fight on ReMixed's volcano (map 119, no name: the card was empty). Until 2026-12-02 only
+    # its battle's formation title (0x2EB) had Mount Bervenia's, by a special case in the code mod; now the scene's
+    # and battle's numbers and the scene after it (0x117) through this table.
+    0x0F8: MOUNT_BERVENIA, 0x117: MOUNT_BERVENIA}
+# Flagged by the check below and left as they are: ReMixed's scenario -> why.
+PLACE_NAMES_KEPT = {
+    0x0A4: "the remaster's generic Tavern (a tavern at Gariland)",
+    0x0F6: "the remaster's generic Church (a church at Riovanes)",
+    0x0F9: "Gareth's dream, a scene: no battle, so no card"}
+# Flagged and still without a name: on maps the remaster has no name for (an empty card) or a placeholder of its own
+# ("(Unused?) ..."), and ReMixed's titles for them (MAPTITLE.BIN) have no text in the remaster's PlaceName. Each needs
+# a name decided, and some new PlaceName text. ReMixed's scenario -> what's known.
+PLACE_NAMES_OPEN = {
+    0x013: "map 104 at Eagrose (ReMixed's title: the Beoulve residence)",
+    0x09C: "map 115 at Lionel (ReMixed's title: Banished fort)",
+    0x0A2: "map 116, the Depths of Murond's welcome (ReMixed's title: Secret Arena)",
+    0x0A3: "map 116, the Depths of Murond (Secret Arena)",
+    0x0C3: "map 116, the Treasure Wheel (Secret Arena)",
+    0x0C4: "map 116, Mirror Match (Secret Arena)",
+    0x0ED: "map 99, side chapter 1-A's start (ReMixed's title: Main street of Lesalia)",
+    0x0F2: "map 97 at Lesalia (ReMixed's title: Inside castle gate in Lesalia)",
+    0x0FD: "map 98, ReMixed's tunnel (its 118; ReMixed's title: Trebalt Tunnel)"}
+# The port's scenario -> (ReMixed's, its map as the mod's record has it): write_remixed_scenarios fills it.
+SCENARIO_MAPS: dict[int, tuple[int, int]] = {}
+
+
+def place_name_rows(cfg: dict, event_code, lengths: bytes, records: dict[int, bytes],
+                    exe: bytes) -> tuple[list[list[int]], str]:
+    """The code mod's place names (PLACE_NAMES): [the port's scenario, its map's PlaceName key, the key shown], and a line
+    for the report. Also the offline check of every one of ReMixed's scenarios: the name its map gives (Map NXD +8 ->
+    PlaceName, English), the world-map locations it starts from (REMIXED_WORLD_STARTS, then on through hand-offs: a
+    record's own, a 0xCD, SET var 0x27, and event 8's vars), and the locations whose own starts the remaster plays on
+    that map. A scenario is flagged when its map's name is empty or a placeholder, or when it starts only where the
+    remaster never uses its map (a borrowed map); a flagged scenario not in PLACE_NAMES, PLACE_NAMES_KEPT or
+    PLACE_NAMES_OPEN stops the build, as does an entry of those tables that isn't flagged."""
+    map_keys = {key: place for key, place in
+                sqlite3.connect(nxd_sqlite(cfg, "map")).execute("select Key, Unknown8 from Map")}
+    names = dict(sqlite3.connect(nxd_sqlite(cfg, "placename.en", "0004.en.pac"))
+                 .execute('select Key, Title from "PlaceName-en"'))
+    # The remaster's maps: its scenario records (+2 the map, +0x12 its own hand-off) and its world-map starts (Type 25).
+    table, remaster_maps, remaster_next = 0x8ECAB0 - 0x1C00, {}, {}
+    for k in range(0x377):
+        record = exe[table + SCENARIO_SIZE * k:table + SCENARIO_SIZE * (k + 1)]
+        if not u16(record, 0):
+            break
+        remaster_maps[u16(record, 0)] = record[2]
+        if record[RECORD_NEXT_MODE] & 0xF3 in (0x81, 0x82, 0x83):
+            remaster_next[u16(record, 0)] = u16(record, RECORD_NEXT)
+    homes: dict[int, set[int]] = collections.defaultdict(set)  # a map -> where the remaster plays it
+    starts = sqlite3.connect(nxd_sqlite(cfg, "enhancedworldevent", work_name="place-names-world"))
+    for location, values in starts.execute('select Key, Unknown8 from "EnhancedWorldEvent" where Type = 25'):
+        scenario, seen = json.loads(values)[0], set()
+        while scenario in remaster_maps and scenario not in seen:
+            seen.add(scenario)
+            if remaster_maps[scenario]:
+                homes[remaster_maps[scenario]].add(location)
+            scenario = remaster_next.get(scenario)
+    # Where ReMixed's scenarios start, and where each hands on to.
+    entered: dict[int, set[int]] = collections.defaultdict(set)
+    for location, _, theirs, _ in REMIXED_WORLD_STARTS:
+        entered[theirs].add(location)
+    after: dict[int, set[int]] = collections.defaultdict(set)
+    for theirs in REMIXED_SCENARIOS:
+        record = records.get(theirs, bytes(SCENARIO_SIZE))
+        if record[RECORD_NEXT_MODE] & 0xF3 in (0x81, 0x82, 0x83):
+            after[theirs].add(u16(record, RECORD_NEXT))
+        code, at, event8 = event_code(theirs), 0, {}
+        while at < len(code):
+            op, p = code[at], code[at + 1:at + 1 + lengths[code[at]]]
+            if op == 0xCD and len(p) >= 3 and p[0] & 0xF3 in (0x81, 0x82, 0x83):
+                after[theirs].add((p[2] << 8) + p[1])
+            elif op == 0xAE and len(p) >= 4 and u16(p, 0) == 0x27:
+                after[theirs].add(u16(p, 2))
+            elif op in (0xAE, 0xBE) and len(p) >= 2 and u16(p, 0) in AFTER_BATTLE_VARS:
+                # Event 8's vars, SET or ZERO: mode 0x81 on to the scenario in 0x3B (low) and 0x3C (high), mode 0x80
+                # back to the world map with 0x3C the event it starts next there (world_queue: the Algus campaign's
+                # battles at location 15).
+                event8[u16(p, 0)] = u16(p, 2) if op == 0xAE else 0
+                mode, low, high = (event8.get(var) for var in AFTER_BATTLE_VARS)
+                if None not in (mode, low, high) and mode & 0xF3 == 0x81:
+                    after[theirs].add((high << 8) + low)
+                elif mode is not None and high and mode & 0xF3 == 0x80:
+                    after[theirs].add(high)
+            at += 1 + lengths[op]
+    grown = True
+    while grown:
+        grown = False
+        for theirs, locations in list(entered.items()):
+            for next_one in after.get(theirs, ()):
+                if next_one in REMIXED_SCENARIOS and not locations <= entered[next_one]:
+                    entered[next_one] |= locations
+                    grown = True
+
+    def place(location: int) -> str:
+        return names.get(1010 + 10 * location) or f"location {location}"  # the world map's names: 1010 + 10 x location
+
+    flagged: dict[int, str] = {}
+    for theirs in sorted(REMIXED_SCENARIOS):
+        where = REMIXED_MAP_NUMBERS.get(records[theirs][2], records[theirs][2]) if theirs in records else 0
+        if not where:
+            continue
+        name, home, at = names.get(map_keys.get(where, 0)), homes.get(where, set()), entered.get(theirs, set())
+        if not name or name.startswith("(Unused"):
+            flagged[theirs] = f"map {where} has no name of its own ({name!r})"
+        elif at and home and not at & home:
+            flagged[theirs] = (f"map {where} ({name}) entered at {', '.join(place(a) for a in sorted(at))}, the "
+                               f"remaster's map of {', '.join(place(h) for h in sorted(home))}")
+    decided = set(PLACE_NAMES) | set(PLACE_NAMES_KEPT) | set(PLACE_NAMES_OPEN)
+    if set(flagged) - decided:
+        sys.exit("ReMixed's scenarios whose battle card would name the wrong place or none (give them a name in "
+                 "PLACE_NAMES, or a reason in PLACE_NAMES_KEPT or PLACE_NAMES_OPEN):\n  " + "\n  ".join(
+                     f"0x{t:03X}: {flagged[t]}" for t in sorted(set(flagged) - decided)))
+    if decided - set(flagged):
+        sys.exit("PLACE_NAMES, PLACE_NAMES_KEPT or PLACE_NAMES_OPEN name scenarios the check finds nothing wrong with: "
+                 + ", ".join(f"0x{t:03X}" for t in sorted(decided - set(flagged))))
+    rows = []
+    for ours, (theirs, where) in sorted(SCENARIO_MAPS.items()):
+        if theirs in PLACE_NAMES:
+            if PLACE_NAMES[theirs] not in names or not names[PLACE_NAMES[theirs]]:
+                sys.exit(f"PLACE_NAMES gives 0x{theirs:03X} PlaceName key {PLACE_NAMES[theirs]}, which has no text")
+            rows.append([ours, map_keys.get(where, 0), PLACE_NAMES[theirs]])
+    if {theirs for theirs, _ in SCENARIO_MAPS.values()} & set(PLACE_NAMES) != set(PLACE_NAMES):
+        sys.exit("PLACE_NAMES names scenarios the build hasn't written (SCENARIO_MAPS)")
+    shown = ", ".join(f"0x{t:03X} {names[k]}" for t, k in sorted(PLACE_NAMES.items()))
+    return rows, (f"{len(rows)} scenario number(s) shown as their place ({shown}); {len(PLACE_NAMES_KEPT)} kept; "
+                  f"{len(PLACE_NAMES_OPEN)} still without a name of their own ("
+                  + ", ".join(f"0x{t:03X}" for t in sorted(PLACE_NAMES_OPEN)) + ")")
 
 
 def insert_code(code: bytes, lengths: bytes, inserts: list[tuple[bytes, bytes]] | None) -> bytes:
@@ -4774,12 +4971,16 @@ def mission_unlock_reads(code: bytes, lengths: bytes) -> list[tuple[bytes, bytes
 # the mod posts the missions in the taverns.
 # A slip in ReMixed's own text, put right: Grogh Heights' second scene in the PSP script (0x113, Agrias's knight on
 # the Lionsguard) has "the title title of Lionsguard", over a line break (a tester on 0.9.45).
+# The Depths of Murond's sale and Transmigration's help put a glyph between two numbers (D9 BB: "CP: 200 > 230", "a
+# full level 99 > 1 cycle") that the remaster's text has nothing for, so the two ran together over a double space. It
+# reads "to" there (the glyph shows in other events too, so it isn't one of REMIXED_TEXT_PAIRS).
 LINE_CHANGES = {0xA4: {"Check out \"Bonus Content\" in the Brave Story if you're thinking about giving them a try!":
                        "Look over the Missions in any tavern if you're thinking about giving them a try!",
                        "New Bonus Content unlocked! Check it out in the Brave Story.":
                        "Rendezvous missions are now posted under Missions in taverns."},
                 WHEEL: {"Start: Cash In": "<keyicon=select> Cash In"},  # its cash-in on Select (EVENT_CODE_PATCHES)
-                0x113: {"to falsely claim the title title of Lionsguard": "to falsely claim the title of Lionsguard"}}
+                0x113: {"to falsely claim the title title of Lionsguard": "to falsely claim the title of Lionsguard"},
+                DEPTHS: {"</color>  <color=61>": "</color> to <color=61>", "level 99  1 cycle": "level 99 to 1 cycle"}}
 
 
 def changed_line(event: int, text: str) -> str:
@@ -5992,9 +6193,10 @@ def second_group_conditions(code: bytes, lengths: bytes) -> list[tuple[int, str]
         at += 1 + lengths[op]
     return []
 
-def nxd_sqlite(cfg: dict, file: str, pack_name: str = "0004.pac") -> Path:
-    """The game's nxd/<file>.nxd (extracted once) as a fresh SQLite file in this build's BUILD_WORK."""
-    work = BUILD_WORK / file
+def nxd_sqlite(cfg: dict, file: str, pack_name: str = "0004.pac", work_name: str | None = None) -> Path:
+    """The game's nxd/<file>.nxd (extracted once) as a fresh SQLite file in this build's BUILD_WORK (in work_name, for a
+    reader that mustn't replace the copy another step edits)."""
+    work = BUILD_WORK / (work_name or file)
     base = unpack_once(cfg, pack_name, f"nxd/{file}.nxd")
     shutil.rmtree(work, ignore_errors=True)
     (work / "in").mkdir(parents=True)
@@ -6231,6 +6433,87 @@ def sprite_moves_off_walks(code: bytes, lengths: bytes) -> tuple[bytes, int]:
     if later:
         sys.exit("a sprite move taken off a walk found no WaitWalk after it (SPRITE_MOVES_OFF_WALKS)")
     return bytes(out), made
+
+
+# A unit kept for a later entrance: ReMixed adds it in AddUnit's hidden mode (0x45 unit 00 01) and shows it with Draw
+# (0x44) as it comes on. That hides only a unit the battle's setup left hidden or off the field. The setup (the
+# remaster's 0x27128C) makes each unit of the entry by its presence byte (+0x18 & 0xC0): 0xC0 present and hidden, 0x80
+# present and drawn, 0x40 drawn or absent at random, 0 absent; and AddUnit leaves a unit that's already there as it is,
+# drawn or not (the remaster's runner, 0x23C6C0; the PS1's, BATTLE.BIN 0x80145754, the same). Vanilla's scenes give such
+# units 0xC0. Some of ReMixed's give 0x80: on the PS1 the unit stands outside the 4:3 frame until its entrance, and the
+# remaster's wider view shows it there, black where the scene has darkened it for its fade-in (ColorUnit). Delita at
+# Zeltennia (0x09B, presence 0x88 at (4, 0)) stood at the frame's edge "walking in place for nearly a dozen lines" before
+# his entrance after "You're fond of this place, aren't you, Ovelia?" (a tester on 0.9.73; on the PS1 he first shows at
+# the right edge there); the gate's two archers (0x09D, 0x90) were a black silhouette on their tile until Aliste called
+# them in. So a unit ReMixed's battle data has the setup draw (0x80, or 0x40) that an event adds hidden and draws later,
+# without erasing it first, is erased as its AddUnit completes: after a lone AddUnit's WaitAddUnit, or after its
+# group's AddUnitEnd (and WaitAddUnitEnd). Its Draw shows it at its entrance, as the PS1's frame does. Only a unit's
+# first staging in the event counts (AddUnit, Draw, Erase, RemoveUnit, BlueRemoveUnit, TeleportIn or TeleportOut): one
+# the event has already removed, added or drawn isn't as the setup made it (0x0FB adds two of its units hidden again
+# after removing them). Its Draw must come in the same run of code, before a label, GoTo or the end: a label may begin
+# another phase (a battle's opening and its closing scene share an event). Units drawn by a group selector, or never
+# drawn, are left as they are, and so are units whose presence the build sets (0x0F8's, from ReMixed's Preparation
+# Menu flags: UNIT_FLAGS). The counts by ReMixed's event are checked (HIDDEN_ADDS_ERASED) so a change is seen.
+ADD_UNIT, DRAW, ERASE, REMOVE_UNIT, BLUE_REMOVE_UNIT, TELEPORT_OUT, TELEPORT_IN = 0x45, 0x44, 0x46, 0x3D, 0x99, 0x94, 0x98
+WAIT_ADD_UNIT, ADD_UNIT_START, ADD_UNIT_END, WAIT_ADD_UNIT_END = 0x48, 0x49, 0x4A, 0x4B
+STAGING = {ADD_UNIT, DRAW, ERASE, REMOVE_UNIT, BLUE_REMOVE_UNIT, TELEPORT_OUT, TELEPORT_IN}
+RUN_ENDS = {0x0D, 0x0E, 0x0F, 0xDB}  # GoTo, a label (another phase may start there), ExitTo, the end
+ENTD_PRESENCE, PRESENT_HIDDEN = 0x18, 0xC0
+HIDDEN_ADDS_ERASED = {0x00B: 3, 0x00D: 1, 0x09B: 1, 0x09D: 2, 0x112: 1}
+
+
+def drawn_at_setup(units: bytes) -> set[int]:
+    """The battle ids of an entry's units (16 ENTD records) that its setup may draw: presence 0x80, or 0x40."""
+    drawn = set()
+    for u in range(len(units) // UNIT_SIZE):
+        unit = units[u * UNIT_SIZE:(u + 1) * UNIT_SIZE]
+        if unit[0] and unit[ENTD_PRESENCE] & PRESENT_HIDDEN in (0x80, 0x40):
+            drawn.add(unit[ENTD_BATTLE_ID])
+    return drawn
+
+
+def hidden_adds_erased(code: bytes, lengths: bytes, drawn: set[int]) -> tuple[bytes, list[int]]:
+    """Event code (the PS1 layout) with each unit of drawn that it first stages by adding it hidden, and draws later,
+    erased as its add completes; and those units, in order."""
+    found = []
+    at = 0
+    while at < len(code):
+        ins = code[at:at + 1 + lengths[code[at]]]
+        found.append(ins)
+        at += len(ins)
+
+    def staged(k: int, unit: int) -> bool:  # drawn later in the same run of code, and not erased before that
+        for ins in found[k + 1:]:
+            if ins[0] in RUN_ENDS:
+                return False
+            if ins[0] in (DRAW, ERASE) and ins[1:3] == bytes([unit, 0]):
+                return ins[0] == DRAW
+        return False
+
+    out, erased, waiting, grouped, touched = bytearray(), [], [], False, set()
+    for k, ins in enumerate(found):
+        out += ins
+        following = found[k + 1][0] if k + 1 < len(found) else None
+        if ins[0] == ADD_UNIT_START:
+            grouped = True
+        elif (ins[0] == ADD_UNIT and len(ins) >= 4 and ins[3] and ins[2] == 0 and ins[1] in drawn
+              and ins[1] not in touched and staged(k, ins[1])):
+            waiting.append(ins[1])
+        if ins[0] in STAGING and len(ins) >= 3 and ins[2] == 0:
+            touched.add(ins[1])
+        if ins[0] == ADD_UNIT_END:
+            grouped = False
+        done = (ins[0] == ADD_UNIT and not grouped and following != WAIT_ADD_UNIT
+                or ins[0] == WAIT_ADD_UNIT and not grouped
+                or ins[0] == ADD_UNIT_END and following != WAIT_ADD_UNIT_END
+                or ins[0] == WAIT_ADD_UNIT_END)
+        if done and waiting:
+            out += b"".join(bytes([ERASE, unit, 0]) for unit in waiting)
+            erased += waiting
+            waiting = []
+    if waiting:
+        sys.exit("a unit added hidden to erase found no end to its AddUnit (HIDDEN_ADDS_ERASED)")
+    return bytes(out), erased
 
 
 # ReMixed's way to the world map with the next event queued: var 0x55 set, then CallFunction 6 (0x43 06), then the
@@ -7340,7 +7623,7 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
     twin_named = 0  # PSP-script lines named from their PSX twins (script_twins)
     remounted = 0  # battles whose run seats ReMixed's riders on their mounts (seat_riders)
     self_patches: dict[int, int] = {}  # event -> PATCH_NEXTs into a SET of their own variable left out
-    messages_audited = dynamic_messages = message_closes = midscene_joins = postbattle_erases = 0
+    messages_audited = dynamic_messages = message_closes = midscene_joins = postbattle_erases = hidden_adds = 0
     write_backs: dict[int, int] = {}  # event -> ordinary exit hand-offs using display state 7 (AFTER_BATTLE_HOME)
     live_write_backs: dict[int, int] = {}  # event -> same-map returns using the synchronous native roster writer
     script = MOD_DIR / "FFTIVC" / "data" / "enhanced" / "script" / "enhanced"
@@ -7437,6 +7720,7 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
             idle |= {own_preset} if source in idle else set()
         record[2] = REMIXED_MAP_NUMBERS.get(record[2], record[2])
         record[3] = REMIXED_MAP_STATES.get(theirs, record[3])
+        SCENARIO_MAPS[ours] = (theirs, record[2])
         preset_number = u16(record, 0x16)
         if preset_number < REMIXED_PRESETS:
             SCENARIO_OBJECTIVES[ours] = scenario_objective(
@@ -7445,9 +7729,11 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
         entry = u16(record, 7)
         saves_guest = False  # a unit the write-back saves for a later scene (ENTD_JOINS and ENTD_SAVES)
         battle_ids: set[int] = set()  # its units' battle ids (seat_riders)
+        drawn_units: set[int] = set()  # its units' battle ids that its setup draws (hidden_adds_erased)
         sprite_sets: dict[int, int] = {}  # its units' sprite sets by battle id (mismatched_speakers)
         if entry:
             units = bytearray(entd[entry * entry_bytes:(entry + 1) * entry_bytes])
+            drawn_units = drawn_at_setup(units)  # as ReMixed has them, before the build's own changes
             battle_ids = {units[u * UNIT_SIZE + ENTD_BATTLE_ID] for u in range(UNITS_PER_EVENT) if units[u * UNIT_SIZE]}
             for u in range(UNITS_PER_EVENT):
                 if units[u * UNIT_SIZE]:
@@ -7637,7 +7923,9 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
                 # Nameless PSP lines borrow their PSX twins' speaker. Use the remaster's name in either script.
                 lines = [(speaker.replace("Balmafula", "Valmafra"), text) for speaker, text in lines]
             for was, now in LINE_CHANGES.get(theirs, {}).items():
-                if not any(was in text for _, text in lines):
+                # a slotted event's change may be to its numbers, which only its slots' copy (changed_line) shows
+                slotted = [remixed_line(m, slots=True, markup=True)[1] for m in messages] if theirs in SLOTTED else []
+                if not any(was in text for text in [text for _, text in lines] + slotted):
                     raise SystemExit(f"event 0x{theirs:X} has no line with {was!r} (LINE_CHANGES)")
                 lines = [(speaker, text.replace(was, now)) for speaker, text in lines]
             for n, text in SIZING_LINES.get(theirs, {}).items():
@@ -7652,6 +7940,8 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
             whole = set(range(1, len(lines) + 1)) if theirs in KIND_EVENTS or theirs == TRAINING_EVENT else menus
             if theirs in TIMED_NOTICES:
                 whole = whole | NOTICE_MESSAGES[theirs]  # the notice dismisses itself after its allotted time
+            if theirs == DEPTHS:  # whole in one box each: pages would wait between them, and lose their slots' numbers
+                whole = whole | DEPTHS_NOTICES | DEPTHS_INFO
             lines, pages = paged_lines(lines, whole, len(messages))
             if theirs not in SLOTTED:
                 lines, made = twin_speakers(lines, script_twins(raw_code, lengths), pages)
@@ -7729,7 +8019,8 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
                                     "lines": {str(n): t for n, t in templated.items()},
                                     "twins": {str(n): t for n, t in twins.items()},
                                     "layout": laid_out,
-                                    "plain": frameless_messages(raw_code, lengths),
+                                    "plain": sorted(set(frameless_messages(raw_code, lengths))
+                                                   | (DEPTHS_INFO if theirs == DEPTHS else set())),
                                     "parts": {str(n): changed_line(theirs, slot_part(m))
                                               for n, m in enumerate(messages, 1)}})
             elif templated:  # only its speakers' names (NEMESIS_SPEAKER)
@@ -7841,10 +8132,20 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
             self_patches[ours] = made
         patch_next_targets(ps1, lengths, theirs)
         ps1 = question_box(ps1, lengths, QUESTION_BOXES.get(theirs))
+        if theirs == DEPTHS:
+            ps1, *made_depths = depths_boxes(ps1, lengths)
+            done.append("the Depths of Murond: {} notices and {} boxes beside its menus in the top window, closed "
+                        "after its {} waits (DEPTHS_NOTICES)".format(*made_depths))
         ps1, made = notice_boxes(ps1, lengths, NOTICE_MESSAGES.get(theirs))
         notices_closed += made
         ps1 = timed_notice(ps1, TIMED_NOTICES.get(theirs))
         ps1 = insert_code(ps1, lengths, EVENT_CODE_INSERTS.get(theirs))
+        ps1, erased = hidden_adds_erased(ps1, lengths, drawn_units)
+        if len(erased) != HIDDEN_ADDS_ERASED.get(theirs, 0):
+            sys.exit(f"ReMixed's 0x{theirs:X} adds {len(erased)} unit(s) its setup draws in AddUnit's hidden mode before "
+                     f"their entrance ({', '.join(f'0x{u:X}' for u in erased) or 'none'}), expected "
+                     f"{HIDDEN_ADDS_ERASED.get(theirs, 0)} (HIDDEN_ADDS_ERASED)")
+        hidden_adds += len(erased)
         if theirs in MIDSCENE_JOIN_SCREENS:
             ps1 = insert_midscene_join_return(ps1, lengths, MIDSCENE_JOIN_SCREENS[theirs])
         ps1, made = erase_postbattle_cleanup(ps1, POSTBATTLE_CLEANUP.get(theirs))
@@ -7882,7 +8183,8 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
         ps1, made, paged, switched = fitted_boxes(
             ps1, lengths, {n: len(text) for n, (_, text) in enumerate(lines, 1)}, pages,
             menus if theirs not in SLOTTED and theirs not in DYNAMIC_MENU_PLACEHOLDERS else frozenset(),
-            close_at_end=not (theirs in BATTLE_SPLITS and scene is not None), leads=leads
+            close_at_end=not (theirs in BATTLE_SPLITS and scene is not None), leads=leads,
+            switch_speakers=theirs != DEPTHS
         )  # the tavern's menus are its own (TallMenus)
         boxes_reopened += made
         pages_shown += paged
@@ -7949,6 +8251,7 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
                 f"({', '.join(f'0x{e:X}' for e in sorted(self_patches)) or 'none'}; self_patched_sets)")
     done.append(f"{midscene_joins} mid-scene recruit(s) keep ReMixed's join screen (display state 7)")
     done.append(f"{postbattle_erases} post-battle actor removal(s) erase corpse/crystal drawables first")
+    done.append(f"{hidden_adds} unit(s) the setup draws erased until their entrance (hidden_adds_erased)")
     done.append(f"{messages_audited} real MESSAGE/ChangeDialog instruction(s) audited against their text rows "
                 f"({dynamic_messages} runtime-selected, {message_closes} intentional closes)")
     done.append(f"{len(write_backs)} event(s) write their battle's units back as event 8 does, at "
@@ -10694,7 +10997,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.74"
+RELEASE_VERSION = "0.9.75"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:

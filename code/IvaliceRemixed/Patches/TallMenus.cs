@@ -120,6 +120,8 @@ internal static unsafe class TallMenus
     private static delegate* unmanaged<int, byte> _pressedBattle, _pressedWorld;
     // Whether each speech window (0 the top, 1 the bottom) shows one of ReMixed's frameless lines now.
     private static readonly bool[] Plain = new bool[2];
+    // How much higher than three lines each window's frames stand now (Fit; less for a fitted box of fewer).
+    private static readonly int[] Extra = new int[2];
     private static nint* _language;
     private static nint* _ui;
     private static Log _log = null!;
@@ -434,6 +436,7 @@ internal static unsafe class TallMenus
         if (layout == 0)
             return;
         var extra = (fitted ? Math.Max(1, lines) - Lines : Math.Max(0, lines - Lines)) * RowHeight;
+        Extra[window] = extra;
         for (var k = 0; k < Frames.Length; k++)
         {
             var frame = Find(layout + LayoutNodes, Frames[k]);
@@ -480,7 +483,9 @@ internal static unsafe class TallMenus
 
     /// <summary>A menu with no unit under the top window's box, its middle where ReMixed's tavern centres its menus on
     /// the PS1 (each at the same x whatever its width, a little left of the screen's middle: work/psx/run/shots
-    /// dmf-01800, dmj-00300), kept on the screen.</summary>
+    /// dmf-01800, dmj-00300), kept on the screen. The top window's root stays a box of three lines high while its frames
+    /// stretch to more (<see cref="Fit"/>), so the menu goes under those: the Depths of Murond's sale summary, six lines
+    /// beside its Yes/No, had the question's first two lines under it (seen on the PC, 2026-12-02).</summary>
     private static void PlaceUnderTop(nint manager, float* place, int lines)
     {
         var top = *(nint*)(manager + Roots + TopWindow);
@@ -488,7 +493,8 @@ internal static unsafe class TallMenus
             return;
         var height = BoxHeight + Math.Max(0, lines - Lines) * RowHeight;
         place[0] = Math.Max(LeftLimit, MenuMiddle - place[RecordWidth] / 2);
-        place[1] = Math.Min(*(int*)(top + Position + 4) + *(int*)(top + Size + 4) + UnderTopY, BottomLimit - height);
+        place[1] = Math.Min(*(int*)(top + Position + 4) + *(int*)(top + Size + 4) + Math.Max(0, Extra[0]) + UnderTopY,
+                            BottomLimit - height);
     }
 
     /// <summary>The cursor beside a row from the third on: the side's second anchor moved to it and given the cursor,

@@ -1,0 +1,78 @@
+# The Depths of Murond's boxes stay up until they're read (a tester on 0.9.64 and again on 0.9.65: the first-clear
+# bonus flashed by, then "200 pts" flashed at every change of menu, and the Depths' windows were gone before they could
+# be read). ReMixed put them at a place the remaster doesn't draw, so they went to its frameless layer, done as soon as
+# typed; now its notices wait for a press and its CP, unit, sale, Morph and Transmigration boxes stay beside their menu
+# until it's answered (tools/build_mod.py DEPTHS_NOTICES). PS1 reference frames: work/psx/run/shots d2-*, z1-z7.
+# Straight into the Completion Points room from the world map (scenario 0x1B4; flag 0x2D0 set, as from the Tavern's
+# posting), no CP and the first clear not counted yet (var 0x6C 0), a treasure and a land found (0x320, 0x350) for the
+# sale. The steps are the trace's offsets (a MESSAGE's, op 0x10; 4 past event436.e's): 0x13FE the first-clear bonus,
+# 0x1456 the hub's menu, 0x158D the sale's question, 0x160D Spend CP's, 0x096A/0x106D the unit list, 0x0456 a unit's
+# actions, 0x04E9 Transmigration's grades, 0x0FCA "Insufficient CP.". Each shot comes seconds after its box opened, with
+# no key pressed since. The notices' cases wait at the game's own speed: a wait at ×5 that ran past the first notice
+# (the first run's, on the wrong offset) saw it close unpressed after a second. Run with
+#   python -I tools/quick_test.py --restart --stop tests/quick/depths-notices.txt
+name The Depths' first-clear notice waits for a press
+fast-forward off
+wait world depth=1 state=0 timeout=20
+setvar 0x6C 0
+setvar 0x2D0 1
+setvar 0x320 1
+setvar 0x350 1
+send trace on
+scenario 0x1B4
+wait log "step 0x13FE op 0x10" timeout=120
+wait seconds 8
+shot award
+send state
+expect var 0x7E 200
+key RETURN
+name The CP box stays over the hub's menu
+wait log "step 0x1456 op 0x10" timeout=30
+wait seconds 10
+shot hub
+wait seconds 6
+shot hub-later
+name The sale's summary stays beside its question
+key RETURN
+wait log "step 0x158D op 0x10" timeout=30
+wait seconds 14
+shot sale
+wait seconds 6
+shot sale-later
+expect var 0x7E 200
+key RETURN
+wait log "step 0x1456 op 0x10" timeout=30
+expect var 0x7E 230
+wait seconds 10
+shot hub-after-sale
+name Spend CP's menus keep the CP box over them
+key DOWN wait=1
+key RETURN
+wait log "step 0x160D op 0x10" timeout=30
+wait seconds 14
+shot spend-cp
+key RETURN
+wait log "step 0x(96A|106D) op 0x10" timeout=30
+wait seconds 30
+shot unit-list
+key RETURN
+wait log "step 0x456 op 0x10" timeout=30
+wait seconds 10
+shot unit-actions
+name A notice in Transmigration waits for a press
+fast-forward off
+key RETURN
+wait log "step 0x4E9 op 0x10" timeout=30
+wait seconds 16
+shot transmigration
+key DOWN times=5 wait=0.7
+key RETURN
+wait log "step 0xFCA op 0x10" timeout=30
+wait seconds 8
+shot insufficient-cp
+send state
+expect var 0x7E 230
+key RETURN
+wait seconds 6
+shot after-notice
+send trace off

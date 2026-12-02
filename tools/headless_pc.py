@@ -78,7 +78,7 @@ def grab(desktop: int, width: int | None = None, height: int | None = None) -> t
     @ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
     def each(hwnd, _):
         r = wt.RECT()
-        user32.GetWindowRect(hwnd, ctypes.byref(r))
+        user32.GetWindowRect(wt.HWND(hwnd), ctypes.byref(r))  # as a handle: a plain int past 2^31 overflows a C int
         found.append(((r.right - r.left) * (r.bottom - r.top), hwnd, r.right - r.left, r.bottom - r.top))
         return True
     user32.EnumDesktopWindows(desktop, each, 0)
@@ -92,7 +92,7 @@ def grab(desktop: int, width: int | None = None, height: int | None = None) -> t
     dc = gdi32.CreateCompatibleDC(screen)
     bitmap = gdi32.CreateCompatibleBitmap(screen, full_w, full_h)
     gdi32.SelectObject(dc, bitmap)
-    ok = user32.PrintWindow(hwnd, dc, 2)  # PW_RENDERFULLCONTENT
+    ok = user32.PrintWindow(wt.HWND(hwnd), dc, 2)  # PW_RENDERFULLCONTENT
     small = gdi32.CreateCompatibleDC(screen)
     small_bitmap = gdi32.CreateCompatibleBitmap(screen, out_w, out_h)
     gdi32.SelectObject(small, small_bitmap)
@@ -245,7 +245,7 @@ def desktop_pids() -> set[int]:
     @ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
     def each(hwnd, _):
         pid = wt.DWORD()
-        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        user32.GetWindowThreadProcessId(wt.HWND(hwnd), ctypes.byref(pid))  # as a handle, as in grab
         found.add(pid.value)
         return True
     try:
