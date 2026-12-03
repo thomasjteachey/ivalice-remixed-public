@@ -1,0 +1,42 @@
+# A save the ending left on the world map without the Depths' menu (the fault tests/quick/
+# ending-to-depths-from-the-menu-flag.txt covers: until 0.9.77 the credits went back to the world map when the tavern
+# had been used, with Orbonne gone and no New Game+, Continue+ or Regular Ending). Such a save has the story as the
+# funeral leaves it: progress 0x63 with the final sequence's flag (0x9F) off, which the Depths' Continue+ and New Game+
+# both change (RemixedScenarios.EndingLeftOpen). For it the Tavern's Missions list the Depths' two postings whatever
+# is unlocked, and they start as the ending's own visit, flag 0x2D0 off: the menu has New Game+, Continue+ and Regular
+# Ending in place of Leave. Here with flag 0x1BB set (a New Game+, the tester's), so the list is the one
+# depths-posting.txt walks; the offline check has the posting listed without it. Run with --restart --location 2:
+#   python -I tools/quick_test.py --restart --location 2 --stop tests/quick/depths-posting-ending-left-open.txt
+name The Depths' posting with the ending left open: the ending's menu
+wait world depth=1 state=0 timeout=20
+setvar 0x6E 0x63
+setvar 0x9F 0
+setvar 0x1BB 1
+key C wait=0.5
+key RETURN
+wait world depth=2 state=4 timeout=10
+wait seconds 1.5
+key DOWN wait=0.8
+key RETURN
+wait world depth=2 state=5 timeout=10
+wait seconds 2
+key UP wait=1
+key RETURN
+wait log the Tavern.s Missions chosen timeout=10
+wait seconds 2.5
+shot postings
+key DOWN times=18 wait=0.6
+shot depths-posting
+key RETURN
+wait log missions: asked whether to accept timeout=10
+wait seconds 1.5
+shot question
+key RETURN
+wait log missions: Yes to the posting of mission scenario 0x1B4 timeout=10
+wait log "the ending was left open, so scenario 0x1B4 starts as the ending.s own visit" timeout=20
+wait log "scenario 0x1B4 sets up" timeout=60
+expect var 0x2D0 0
+wait log "event 436's message 8 shown" press=RETURN every=2 timeout=300
+# The menu types its choices out at the game's own speed, and a key while it types is lost.
+wait seconds 12
+shot depths-menu

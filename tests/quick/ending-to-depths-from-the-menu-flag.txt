@@ -1,0 +1,31 @@
+# The ending's way to the Depths of Murond's menu with "came from the menu" (flag 0x2D0) left set, as the tavern's
+# scene and a posting leave it. A tester's New Game+ clear (the bug doc, 2026-12-02): "ReMixed credits conclusion kicks
+# me to the world map, but Orbonne is gone", so no New Game+, Continue+ or Regular Ending was offered ("there's no new
+# game ++?"). With the flag set the Depths' welcome (0x1B2) shows its credits unasked and goes back to the world map.
+# ReMixed's own funeral clears it; the remaster's doesn't, and the mod's clear waited for a setup of scenario 0x147,
+# which never comes: the funeral is the setup of scenario 0x146 (its own event, 326, is empty), in which the game loads
+# 0x147's event (327). The mod clears it now as the funeral sets up and as its event loads
+# (RemixedScenarios.FuneralSetup). tests/quick/depths-from-funeral.txt starts 0x147 with its event named and the flag
+# clear, so it never met this. Here the funeral starts as the story reaches it, scenario 0x146 with the game's own
+# choice of event, and plays through the welcome and the credits to the Depths' menu, which must have New Game+,
+# Continue+ and Regular Ending. Run it on a game that is a New Game+ (the tester's), and on a first game:
+#   python -I tools/quick_test.py --restart --new-game-plus --stop tests/quick/ending-to-depths-from-the-menu-flag.txt
+name The ending to the Depths' menu with flag 0x2D0 left set
+wait world depth=1 state=0 timeout=20
+setvar 0x2D0 1
+send speed 5
+scenario 0x146
+wait log "flag 0x2D0 cleared as the funeral" timeout=120
+expect var 0x2D0 0
+wait log "scenario 0x1B2 sets up" press=RETURN every=1.5 timeout=360 film=funeral film_every=20
+wait seconds 4
+shot welcome
+wait log "scenario 0x1B4 sets up" press=RETURN every=1.5 timeout=900 film=credits film_every=30
+wait log "event 436's message 8 shown" press=RETURN every=2 timeout=300
+send speed off
+wait seconds 12
+shot depths-menu
+expect var 0x2D0 0
+expect var 0x6E 0x63
+expect var 0x9F 0
+show state

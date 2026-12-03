@@ -790,7 +790,16 @@ What the port needs (2026-11-06):
   credits) are posted in the Tavern's Missions once flag 0x1BB is set (0x0A3 sets it with 0x1A4, which the remaster's
   event 117 also sets). ReMixed's menu sets flag 0x2D0 for whatever it starts (WORLD 0x8013E5E8), which the Depths
   read as "from the menu" (credits without asking, then the world map; Leave in place of New Game+, Continue+ and
-  Regular Ending); the mod sets it as a posting is taken and clears it as the funeral starts. Seen in the hidden PC
+  Regular Ending); the mod sets it as a posting is taken and clears it as the funeral starts. That clear never ran
+  until 2026-12-02: it waited for a setup of scenario 0x147, but the remaster's funeral is the setup of scenario 0x146
+  (its own event, 326, is empty), in which the game loads 0x147's event (327), var 0x27 0x147 by its end. With the
+  flag left set by the tavern's scene or a Depths posting, a real ending showed the credits unasked and went back to
+  the world map, the story at its end (event 327: var 0x6E 0x63, flags 0x9F, 0x212 and 0x23F off, so Orbonne gone)
+  and no Depths menu (a tester's New Game+ clear). Now cleared as 0x146 sets up and as event 327 loads
+  (RemixedScenarios.FuneralSetup), and a save left that way (progress 0x63 with flag 0x9F off, which Continue+ and
+  New Game+ both change) has the Depths' two postings listed whatever is unlocked, starting with the flag off
+  (EndingLeftOpen; `tests/quick/ending-to-depths-from-the-menu-flag.txt`, `depths-posting-ending-left-open.txt`).
+  The harness's `scenario 0x147 event=0x147` start had hidden it: the flag was clear there. Seen in the hidden PC
   game (2026-11-28) on both ways in, through Regular Ending to the remaster's staff roll (var 0x27 0x12A, var 100 1)
   and through Leave to the world map. Also found there: 0x0A3's Formation (`SET var 0x55, 0xA3`, then `0xCD 80 a3 00`)
   kept ReMixed's numbers, and the remaster's world map runs var 0x55 too (0x247A4C), so it went on to the remaster's

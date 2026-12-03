@@ -2897,6 +2897,9 @@ REGULAR_ENDING = 0x1B8
 # "came from the menu": 0x0A2 shows its credits without asking and goes back to the world map, 0x0A3 lists Leave in
 # place of New Game+, Continue+ and Regular Ending. ReMixed's funeral clears it; the remaster's doesn't, so the code mod
 # clears it as the funeral starts and sets it as a posting is accepted (RemixedScenarios), as ReMixed's menu does.
+# The funeral starts as scenario 0x146's setup with 0x147's event loaded in it, never as a setup of 0x147
+# (RemixedScenarios.FuneralSetup: the clear waited for that one until 0.9.77, so a real ending went back to the world
+# map once the tavern had been used).
 FROM_THE_MENU = 0x2D0
 # Beowulf's quest (docs/analysis/story-flow-plan.md, "Beowulf's quest"): ReMixed tells the remaster's quest (the
 # tavern, the colliery's four battles, the "Warning!" battle, Cancer restoring Reis) with the same flags at the same
@@ -11023,7 +11026,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.77"
+RELEASE_VERSION = "0.9.78"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:

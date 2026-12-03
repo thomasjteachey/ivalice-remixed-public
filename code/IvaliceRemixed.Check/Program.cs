@@ -138,6 +138,7 @@ try
         problems += SelfTest.RepeatJoins(log);
         problems += SelfTest.SideChapterNewGamePlus(log);
         problems += SelfTest.DepthsNewGamePlusRule(log);
+        problems += SelfTest.EndingLeftOpenRule(log);
         problems += SelfTest.WorldRoadRules(game, log);
         problems += SelfTest.QuestMarkerRules(game, log);
         problems += SelfTest.EventUnitNumbers(game, log);
@@ -5617,6 +5618,44 @@ internal static unsafe class SelfTest
         System.Runtime.InteropServices.NativeMemory.Free(roster);
         System.Runtime.InteropServices.NativeMemory.Free(manager);
         log.Info($"self-test: {first}; taken again: {again}{(ok ? "" : ": WRONG")}");
+        return ok ? 0 : 1;
+    }
+
+    /// <summary>The ending's way to the Depths' menu (RemixedScenarios.FuneralSetup): the funeral is the setup of
+    /// scenario 0x146 and the event of 0x147, both taken for it, so "came from the menu" comes off whichever the game
+    /// reaches; and a save the old fault left on the world map after the ending (progress 0x63, the final sequence's
+    /// flag off) has the Depths' two postings listed and started as the ending's own visit, while after Continue+
+    /// (the flag on again), in a new story, and for any other posting nothing changes.</summary>
+    public static int EndingLeftOpenRule(Log log)
+    {
+        const int depths = 0x7F01, mission = 0x7F02;
+        var vars = new Dictionary<int, int>();
+        var read = RemixedScenarios.ReadVariable;
+        RemixedScenarios.ReadVariable = id => vars.GetValueOrDefault(id);
+        RemixedScenarios.Visits.Add(depths);
+        bool Listed(int rumor) => RemixedScenarios.Unlocked((rumor, 0x1B4, RemixedScenarios.NoProgress, RemixedScenarios.ClearedFlag));
+        var ok = RemixedScenarios.FuneralEvent(0x146) && RemixedScenarios.FuneralEvent(0x147)
+                 && !RemixedScenarios.FuneralEvent(0x145) && !RemixedScenarios.FuneralEvent(0x1B2);
+        // Left open: the funeral's progress, the final sequence's flag off, no first visit to the Depths yet.
+        vars[RemixedScenarios.StoryProgress] = RemixedScenarios.EndedProgress;
+        ok &= RemixedScenarios.EndingLeftOpen() && Listed(depths) && !Listed(mission)
+              && RemixedScenarios.PostingFromTheMenu(depths) == 0 && RemixedScenarios.PostingFromTheMenu(mission) == 1;
+        // After Continue+: the flag on again, the Depths visited (its posting unlocked the usual way, with Leave).
+        vars[RemixedScenarios.FinalSequence] = 1;
+        vars[RemixedScenarios.ClearedFlag] = 1;
+        ok &= !RemixedScenarios.EndingLeftOpen() && Listed(depths) && RemixedScenarios.PostingFromTheMenu(depths) == 1;
+        // The story before its end, and a new one.
+        vars.Clear();
+        vars[RemixedScenarios.StoryProgress] = 0x35;
+        ok &= !RemixedScenarios.EndingLeftOpen() && !Listed(depths) && RemixedScenarios.PostingFromTheMenu(depths) == 1;
+        vars.Clear();
+        ok &= !RemixedScenarios.EndingLeftOpen() && !Listed(depths);
+        RemixedScenarios.Visits.Remove(depths);
+        RemixedScenarios.ReadVariable = read;
+        log.Info("self-test: the ending left open: the funeral is scenario 0x146's setup and 0x147's event; with progress "
+                 + $"0x{RemixedScenarios.EndedProgress:X} and flag 0x{RemixedScenarios.FinalSequence:X} off the Depths' postings are "
+                 + $"listed and start without flag 0x{RemixedScenarios.FromTheMenu:X}, not after Continue+ or before the end"
+                 + (ok ? "" : ": WRONG"));
         return ok ? 0 : 1;
     }
 

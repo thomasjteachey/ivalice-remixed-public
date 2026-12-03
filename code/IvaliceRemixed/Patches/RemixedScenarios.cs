@@ -210,6 +210,42 @@ internal static unsafe class RemixedScenarios
     /// <summary>ReMixed's "came from the menu" (flag 0x2D0): its Bonus Content sets it for whichever entry it starts
     /// (WORLD 0x8013E5E8) and its funeral clears it; the Depths read it.</summary>
     internal const int FromTheMenu = 0x2D0;
+    /// <summary>The funeral's setup. The remaster's funeral is one setup of two scenarios: 0x146, whose own event (326)
+    /// is empty, sets the graveyard up, and the game loads <see cref="Funeral"/>'s event (327) in it, with var 0x27
+    /// 0x147 by its end (the scenario end's test). So the scenario setup never sees 0x147, where "came from the menu"
+    /// was to be cleared: with the flag left set (the tavern's scene and a posting set it) the Depths' welcome showed
+    /// its credits unasked and went back to the world map, with no New Game+, Continue+ or Regular Ending, Orbonne
+    /// gone and nothing to do (a tester's New Game+ clear, 2026-12-02: "there's no new game ++?"). It's cleared as the
+    /// funeral sets up and as its event loads (<see cref="FuneralEvent"/>), as ReMixed's own funeral's last lines do.</summary>
+    internal const int FuneralSetup = 0x146;
+    /// <summary>The story as the funeral leaves it (the remaster's event 327, as ReMixed's 0x07C): progress 0x63 and the
+    /// final sequence's flag off (Orbonne and its road hidden with it). The Depths' Continue+ sets the flag again and
+    /// their New Game+ starts the progress over, so the two together on the world map mean the ending was played and
+    /// the Depths' menu never chosen from (<see cref="EndingLeftOpen"/>).</summary>
+    internal const int EndedProgress = 0x63, FinalSequence = 0x9F;
+
+    /// <summary>Whether a scenario or event is the funeral's: its setup (and that scenario's empty event) or the scene.</summary>
+    internal static bool FuneralEvent(int number) => number == FuneralSetup || number == Funeral;
+
+    /// <summary>The ending played, and the party on the world map without a choice made at the Depths' menu: a save
+    /// the fault above left there. For it the tavern lists the Depths' two postings whatever is unlocked
+    /// (<see cref="Unlocked"/>), and they start as the ending's own visit does, "came from the menu" off
+    /// (<see cref="PostingFromTheMenu"/>): the welcome goes on to the Depths, whose menu has New Game+, Continue+ and
+    /// Regular Ending.</summary>
+    internal static bool EndingLeftOpen() =>
+        ReadVariable(StoryProgress) == EndedProgress && ReadVariable(FinalSequence) == 0;
+
+    /// <summary>"Came from the menu" for a posting as it starts: on, as ReMixed's Bonus Content sets it for whichever
+    /// entry it starts, and off for one of the Depths' taken with the ending left open.</summary>
+    internal static int PostingFromTheMenu(int rumor) => Visits.Contains(rumor) && EndingLeftOpen() ? 0 : 1;
+
+    private static void ClearFromTheMenu(string when)
+    {
+        if (!_endingMoved || Nemesis.GetVariable(FromTheMenu) == 0)
+            return;
+        Nemesis.SetVariable(FromTheMenu, 0, 0);
+        _log.Info($"remixed scenarios: flag 0x{FromTheMenu:X} cleared as {when}");
+    }
     // The scenario end's test: call the variable getter (var 0x27); cmp eax, 0x147; jne; mov eax, 0x13.
     internal const string EndingTestPattern = "E8 ?? ?? ?? ?? 3D 47 01 00 00 75 0A B8 13 00 00 00";
     internal static nint EndingTestAt;
@@ -688,15 +724,13 @@ internal static unsafe class RemixedScenarios
             if (NamedHandOffs.Count > 0 && Options.RefreshSettings() is { } changed)
                 _log.Info(changed);
             var argath = Options.Settings.ArgathCampaign;
-            if (Presets.ContainsKey(scenario) || scenario == Funeral)
+            if (Presets.ContainsKey(scenario) || FuneralEvent(scenario))
                 _log.Info($"remixed scenarios: scenario 0x{scenario:X} sets up");
             // The funeral goes on to the Depths of Murond as ReMixed's does, which clears "came from the menu" first:
-            // the Depths offer New Game+, Continue+ and the Regular Ending only without it.
-            if (scenario == Funeral && _endingMoved && Nemesis.GetVariable(FromTheMenu) != 0)
-            {
-                Nemesis.SetVariable(FromTheMenu, 0, 0);
-                _log.Info($"remixed scenarios: flag 0x{FromTheMenu:X} cleared as the funeral starts");
-            }
+            // the Depths offer New Game+, Continue+ and the Regular Ending only without it. The setup is 0x146's
+            // (FuneralSetup); the scene's event clears it too as it loads (LoadEvent).
+            if (FuneralEvent(scenario))
+                ClearFromTheMenu($"the funeral sets up (scenario 0x{scenario:X})");
             foreach (var (from, to, mode, names) in NamedHandOffs)
             {
                 if (scenario != from)
@@ -911,8 +945,12 @@ internal static unsafe class RemixedScenarios
                 InjectFrames = 0;
                 _watch = WatchLines;
                 // As ReMixed's Bonus Content does for whichever entry it starts: the Depths read it (FromTheMenu), and
-                // the missions clear it as they open.
-                Nemesis.SetVariable(FromTheMenu, 1, 0);
+                // the missions clear it as they open. Off for the Depths with the ending left open (EndingLeftOpen).
+                var fromTheMenu = PostingFromTheMenu(Postings[accepted].Rumor);
+                Nemesis.SetVariable(FromTheMenu, fromTheMenu, 0);
+                if (fromTheMenu == 0)
+                    _log.Info($"remixed scenarios: the ending was left open, so scenario 0x{Postings[accepted].Scenario:X} "
+                              + "starts as the ending's own visit to the Depths (New Game+, Continue+, Regular Ending)");
                 Begin(Postings[accepted].Scenario);
                 return;
             }
@@ -1014,6 +1052,18 @@ internal static unsafe class RemixedScenarios
         // battle kept the last battle's "Protect Cloud!").
         if (number == RandomBattleEvent)
             SetObjective(number);
+        // The funeral's scene (FuneralSetup): "came from the menu" off before the Depths' welcome reads it.
+        if (FuneralEvent(number))
+        {
+            try
+            {
+                ClearFromTheMenu($"the funeral's event {number} loads");
+            }
+            catch (Exception e)
+            {
+                _log.Error($"remixed scenarios: the funeral's clear of flag 0x{FromTheMenu:X}: {e.Message}");
+            }
+        }
         GameLoadEvent(number);
         if (_watch > 0)
             _log.Info($"remixed scenarios: loaded event {number}");
@@ -1153,10 +1203,12 @@ internal static unsafe class RemixedScenarios
 
     /// <summary>A mission ReMixed's story has unlocked by now: the story progress reached (var 0x6E, which side chapter
     /// 1-A counts from 0 again), the flag ReMixed's own event sets for it, or every one in a game after an ending (a New
-    /// Game+, or past ReMixed's Depths: <see cref="ClearedFlag"/>).</summary>
+    /// Game+, or past ReMixed's Depths: <see cref="ClearedFlag"/>). The Depths' own two also with the ending left open
+    /// (<see cref="EndingLeftOpen"/>): the way back to the menu the ending should have reached.</summary>
     internal static bool Unlocked((int Rumor, int Scenario, int Progress, int Unlock) p) =>
         (p.Progress != NoProgress && ReadVariable(StoryProgress) >= p.Progress)
-        || (p.Unlock != 0 && ReadVariable(p.Unlock) != 0) || ReadVariable(ClearedFlag) != 0;
+        || (p.Unlock != 0 && ReadVariable(p.Unlock) != 0) || ReadVariable(ClearedFlag) != 0
+        || (Visits.Contains(p.Rumor) && EndingLeftOpen());
 
     private static int Id(byte* record) => *(ushort*)record;
 

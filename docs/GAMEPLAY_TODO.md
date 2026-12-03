@@ -2082,7 +2082,7 @@ In order:
 - [x] New Game+ and Continue+ from the Depths of Murond, as often as the story is finished (2026-12-02; a tester
   asked whether New Game+ could be looped, and its author answered that both loop without end on the PS1). They do
   here too: both are in the Depths' menu every time the ending brings the party there (the tavern's posting has
-  Leave in their place). Continue+ puts the party back on the world map at Dorter with the final sequence ready to
+  Leave in their place), once the next item's fix is in: until then the ending often never reached that menu. Continue+ puts the party back on the world map at Dorter with the final sequence ready to
   start again at Orbonne, and New Game+ starts the story over with the party and its goods kept. Three things the
   Depths' New Game+ missed in the remaster, fixed: the remaster wasn't told it was a New Game+ (so chapter 1 would
   have put the starting potions and other consumables back to their starting counts and had the starting recruits
@@ -2093,6 +2093,24 @@ In order:
   done (`tests/quick/depths-new-game-plus.txt`). Not seen in the game: chapter 1's join in the second story (read
   in the remaster's code: it keeps the party's goods once the mark is set, as after its own New Game+). A save
   that took the Depths' New Game+ on an older build stays unmarked. *small*
+- [x] The ending going back to the world map instead of on to the Depths of Murond (2026-12-02; a tester's New
+  Game+ clear: after the credits they were on the world map with Orbonne gone and nothing left to do, with no New
+  Game+, Continue+ or Regular Ending, which is why they asked whether New Game+ could be looped). The Depths tell a
+  visit from the tavern's list from the ending's own by a mark: from the list they show the credits unasked, go
+  back to the world map and offer only Leave. ReMixed's funeral takes that mark off; the port plays the remaster's
+  funeral, and the mod's own step for it waited for a moment that never comes (the game sets the funeral up under
+  one scenario number and plays it under the next). So once the tavern's scene or one of the Depths' postings had
+  been used, the ending never reached the Depths' menu. Fixed: the mark comes off as the funeral sets up and as its
+  scene loads. A save already left on the world map that way now has the Depths of Murond and the credits in any
+  Tavern's Missions, whatever is unlocked, and they open as the ending's own visit, with New Game+, Continue+ and
+  Regular Ending. Seen on the laptop (2026-12-02), on a game that was a New Game+: with the mark left on, the
+  funeral started as the story reaches it took it off, and the ending went on through the welcome and the credits to
+  the Depths' menu with New Game+, Continue+ and Regular Ending
+  (`tests/quick/ending-to-depths-from-the-menu-flag.txt`); a save in that left-behind state took the Depths of
+  Murond from a Tavern's Missions and got the same menu (`tests/quick/depths-posting-ending-left-open.txt`); and
+  the ordinary posting still opens with Leave (`tests/quick/depths-posting.txt`). Not seen in the game: the posting
+  listed in a first game that never reached the Depths (the offline check has it), and the whole ending played from
+  the final battle. *small*
 - [x] The Depths of Murond's windows gone before they could be read (a tester on 0.9.64 and 0.9.65): the first-clear
   bonus flashed by, "200 CP" flashed at every change of menu, and the sale's summary showed with its numbers blank.
   ReMixed puts every Depths box where the remaster draws none, so they all went to its narration layer, which closes

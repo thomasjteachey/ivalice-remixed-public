@@ -16,7 +16,8 @@
 #   python -I tools/quick_test.py --restart --new-game-plus --stop tests/quick/depths-new-game-plus.txt
 name The Depths' Continue+ and New Game+: the story loops
 wait world depth=1 state=0 timeout=20
-# The story as its last chapter leaves it (0x074 sets 0x35 and flag 0x9F; the funeral clears 0x9F).
+# The story near its end (0x074 sets 0x35 and flag 0x9F; the funeral clears 0x9F and sets 0x63, which Continue+
+# keeps as this 0x35 is kept here).
 setvar 0x6E 0x35
 setvar 0x9F 0
 setvar 0x2D0 0
