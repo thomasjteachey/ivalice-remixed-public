@@ -4210,6 +4210,12 @@ def map_movement_data(cfg: dict, test_evt: bytes, battle_new: bytes) -> dict:
 # (MapMovements.PlaceTitle) gives the key here in place of the map's own while the scenario (var 0x27) is one of these:
 # ReMixed's scenario -> the PlaceName key shown (its scene's and its battle's numbers alike: BATTLE_SPLITS).
 ZIEKDEN_FORTRESS, MOUNT_BERVENIA = 14900, 17400  # PlaceName: map 49's name, and map 75's
+# PlaceName rows the mod adds (English, the mod's only text language), key -> text. Past the game's last key (100050),
+# so the table stays in key order for the game's lookup (0x3D3AE8: a search over the rows, or an index from the first
+# key to the last). Map 116, a zodiac floor, has no name in the remaster (its key is the empty 10100); ReMixed's title
+# for it is "Secret Arena" (MAPTITLE.BIN entry 115; vanilla's is blank).
+SECRET_ARENA = 100100
+PLACE_TEXTS = {SECRET_ARENA: "Secret Arena"}
 PLACE_NAMES = {
     # Fort Zeakden on snowbound copies of Gollund's maps, all entered at location 15: the Algus campaign's Hokuten
     # storming the Corpse Brigade's hideout (0x0FF the colliery floor, map 30; 0x100 the town, map 27), and Dangerous
@@ -4218,25 +4224,27 @@ PLACE_NAMES = {
     # Mount Bervenia's second fight on ReMixed's volcano (map 119, no name: the card was empty). Until 2026-12-02 only
     # its battle's formation title (0x2EB) had Mount Bervenia's, by a special case in the code mod; now the scene's
     # and battle's numbers and the scene after it (0x117) through this table.
-    0x0F8: MOUNT_BERVENIA, 0x117: MOUNT_BERVENIA}
-# Flagged by the check below and left as they are: ReMixed's scenario -> why.
+    0x0F8: MOUNT_BERVENIA, 0x117: MOUNT_BERVENIA,
+    # Mirror Match on map 116 (the port's 0x7D), a mission taken from the Tavern: the card was empty.
+    0x0C4: SECRET_ARENA}
+# Flagged by the check below and left as they are: ReMixed's scenario -> why. A scene shows no card: only a battle's
+# formation and its System Menu ask for the map's name, and none of these scenes runs a ShowMapTitle (0x91). Each ends
+# by handing on (0xCD 0x80 to the world map, 0x81 to the next scenario, or its record's own) before its END would
+# begin a battle (read in their code 2026-12-02). ReMixed's PS1 titles for their maps (MAPTITLE.BIN) are noted: those
+# of maps 97, 99, 104 and 115 are vanilla's, which the remaster's own names translate ("(Unused?) ..." for its unused
+# maps; vanilla's "Beoulve residence", map 23, is its "The Beoulve Manse").
 PLACE_NAMES_KEPT = {
     0x0A4: "the remaster's generic Tavern (a tavern at Gariland)",
     0x0F6: "the remaster's generic Church (a church at Riovanes)",
-    0x0F9: "Gareth's dream, a scene: no battle, so no card"}
-# Flagged and still without a name: on maps the remaster has no name for (an empty card) or a placeholder of its own
-# ("(Unused?) ..."), and ReMixed's titles for them (MAPTITLE.BIN) have no text in the remaster's PlaceName. Each needs
-# a name decided, and some new PlaceName text. ReMixed's scenario -> what's known.
-PLACE_NAMES_OPEN = {
-    0x013: "map 104 at Eagrose (ReMixed's title: the Beoulve residence)",
-    0x09C: "map 115 at Lionel (ReMixed's title: Banished fort)",
-    0x0A2: "map 116, the Depths of Murond's welcome (ReMixed's title: Secret Arena)",
-    0x0A3: "map 116, the Depths of Murond (Secret Arena)",
-    0x0C3: "map 116, the Treasure Wheel (Secret Arena)",
-    0x0C4: "map 116, Mirror Match (Secret Arena)",
-    0x0ED: "map 99, side chapter 1-A's start (ReMixed's title: Main street of Lesalia)",
-    0x0F2: "map 97 at Lesalia (ReMixed's title: Inside castle gate in Lesalia)",
-    0x0FD: "map 98, ReMixed's tunnel (its 118; ReMixed's title: Trebalt Tunnel)"}
+    0x0F9: "Gareth's dream, a scene: no battle, so no card",
+    0x013: "the Algus campaign's scene at Eagrose (map 104, 'The Beoulve Residence.'), on to 0x106: no card",
+    0x09C: "Aliste's ambush by Lionel (map 115, 'Banished fort'), a scene, on to the world map: no card",
+    0x0A2: "the Depths of Murond's welcome (map 116, 'Secret Arena'), a scene, on to 0x0A3: no card",
+    0x0A3: "the Depths of Murond's rooms (map 116), menus, no battle: no card",
+    0x0C3: "the Treasure Wheel (map 116), a scene: no card",
+    0x0ED: "1-A's Bryn and Lorne joining (map 99, 'Main street of Lesalia'), a scene: no card",
+    0x0F2: "1-A's scene at a castle gate (map 97, 'Inside castle gate in Lesalia'), on to 0x0F3: no card",
+    0x0FD: "the Algus campaign's start (ReMixed's 118, 'Trebalt Tunnel', on map 98), on to 0x006's battle: no card"}
 # The port's scenario -> (ReMixed's, its map as the mod's record has it): write_remixed_scenarios fills it.
 SCENARIO_MAPS: dict[int, tuple[int, int]] = {}
 
@@ -4248,12 +4256,13 @@ def place_name_rows(cfg: dict, event_code, lengths: bytes, records: dict[int, by
     PlaceName, English), the world-map locations it starts from (REMIXED_WORLD_STARTS, then on through hand-offs: a
     record's own, a 0xCD, SET var 0x27, and event 8's vars), and the locations whose own starts the remaster plays on
     that map. A scenario is flagged when its map's name is empty or a placeholder, or when it starts only where the
-    remaster never uses its map (a borrowed map); a flagged scenario not in PLACE_NAMES, PLACE_NAMES_KEPT or
-    PLACE_NAMES_OPEN stops the build, as does an entry of those tables that isn't flagged."""
+    remaster never uses its map (a borrowed map); a flagged scenario not in PLACE_NAMES or PLACE_NAMES_KEPT stops the
+    build, as does an entry of those tables that isn't flagged. A key shown may be one of the mod's (PLACE_TEXTS)."""
     map_keys = {key: place for key, place in
                 sqlite3.connect(nxd_sqlite(cfg, "map")).execute("select Key, Unknown8 from Map")}
-    names = dict(sqlite3.connect(nxd_sqlite(cfg, "placename.en", "0004.en.pac"))
+    names = dict(sqlite3.connect(nxd_sqlite(cfg, "placename.en", "0004.en.pac", work_name="place-names-text"))
                  .execute('select Key, Title from "PlaceName-en"'))
+    shown_names = names | PLACE_TEXTS
     # The remaster's maps: its scenario records (+2 the map, +0x12 its own hand-off) and its world-map starts (Type 25).
     table, remaster_maps, remaster_next = 0x8ECAB0 - 0x1C00, {}, {}
     for k in range(0x377):
@@ -4322,26 +4331,39 @@ def place_name_rows(cfg: dict, event_code, lengths: bytes, records: dict[int, by
         elif at and home and not at & home:
             flagged[theirs] = (f"map {where} ({name}) entered at {', '.join(place(a) for a in sorted(at))}, the "
                                f"remaster's map of {', '.join(place(h) for h in sorted(home))}")
-    decided = set(PLACE_NAMES) | set(PLACE_NAMES_KEPT) | set(PLACE_NAMES_OPEN)
+    decided = set(PLACE_NAMES) | set(PLACE_NAMES_KEPT)
     if set(flagged) - decided:
         sys.exit("ReMixed's scenarios whose battle card would name the wrong place or none (give them a name in "
-                 "PLACE_NAMES, or a reason in PLACE_NAMES_KEPT or PLACE_NAMES_OPEN):\n  " + "\n  ".join(
+                 "PLACE_NAMES, or a reason in PLACE_NAMES_KEPT):\n  " + "\n  ".join(
                      f"0x{t:03X}: {flagged[t]}" for t in sorted(set(flagged) - decided)))
     if decided - set(flagged):
-        sys.exit("PLACE_NAMES, PLACE_NAMES_KEPT or PLACE_NAMES_OPEN name scenarios the check finds nothing wrong with: "
+        sys.exit("PLACE_NAMES or PLACE_NAMES_KEPT name scenarios the check finds nothing wrong with: "
                  + ", ".join(f"0x{t:03X}" for t in sorted(decided - set(flagged))))
+    if set(PLACE_NAMES) & set(PLACE_NAMES_KEPT):
+        sys.exit("PLACE_NAMES and PLACE_NAMES_KEPT both list " + ", ".join(
+            f"0x{t:03X}" for t in sorted(set(PLACE_NAMES) & set(PLACE_NAMES_KEPT))))
     rows = []
     for ours, (theirs, where) in sorted(SCENARIO_MAPS.items()):
         if theirs in PLACE_NAMES:
-            if PLACE_NAMES[theirs] not in names or not names[PLACE_NAMES[theirs]]:
+            if not shown_names.get(PLACE_NAMES[theirs]):
                 sys.exit(f"PLACE_NAMES gives 0x{theirs:03X} PlaceName key {PLACE_NAMES[theirs]}, which has no text")
             rows.append([ours, map_keys.get(where, 0), PLACE_NAMES[theirs]])
     if {theirs for theirs, _ in SCENARIO_MAPS.values()} & set(PLACE_NAMES) != set(PLACE_NAMES):
         sys.exit("PLACE_NAMES names scenarios the build hasn't written (SCENARIO_MAPS)")
-    shown = ", ".join(f"0x{t:03X} {names[k]}" for t, k in sorted(PLACE_NAMES.items()))
-    return rows, (f"{len(rows)} scenario number(s) shown as their place ({shown}); {len(PLACE_NAMES_KEPT)} kept; "
-                  f"{len(PLACE_NAMES_OPEN)} still without a name of their own ("
-                  + ", ".join(f"0x{t:03X}" for t in sorted(PLACE_NAMES_OPEN)) + ")")
+    shown = ", ".join(f"0x{t:03X} {shown_names[k]}" for t, k in sorted(PLACE_NAMES.items()))
+    return rows, (f"{len(rows)} scenario number(s) shown as their place ({shown}); {len(PLACE_NAMES_KEPT)} kept "
+                  f"(scenes, generic rooms)")
+
+
+def write_place_names(cfg: dict) -> str:
+    """The English PlaceName table with the mod's rows (PLACE_TEXTS), each past the game's last key. Returns a line for
+    the report."""
+    last = max(nxd_keys(cfg, "placename.en", "PlaceName-en", "0004.en.pac"))
+    if min(PLACE_TEXTS) <= last:
+        sys.exit(f"PLACE_TEXTS key {min(PLACE_TEXTS)} isn't past the PlaceName table's last key ({last})")
+    rows = {key: {"DLCFlags": 0, "PlaceNameId": 0, "Title": text} for key, text in sorted(PLACE_TEXTS.items())}
+    return (add_nxd_rows(cfg, "placename.en", "PlaceName-en", rows, "0004.en.pac") + ": "
+            + ", ".join(f"{key} {text}" for key, text in sorted(PLACE_TEXTS.items())))
 
 
 def insert_code(code: bytes, lengths: bytes, inserts: list[tuple[bytes, bytes]] | None) -> bytes:
@@ -6472,7 +6494,10 @@ def sprite_moves_off_walks(code: bytes, lengths: bytes) -> tuple[bytes, int]:
 # after removing them). Its Draw must come in the same run of code, before a label, GoTo or the end: a label may begin
 # another phase (a battle's opening and its closing scene share an event). Units drawn by a group selector, or never
 # drawn, are left as they are, and so are units whose presence the build sets (0x0F8's, from ReMixed's Preparation
-# Menu flags: UNIT_FLAGS). The counts by ReMixed's event are checked (HIDDEN_ADDS_ERASED) so a change is seen.
+# Menu flags: UNIT_FLAGS). That is only the battle's copy of 0x0F8 (BATTLE_SPLITS' 0x2EB), whose run skips the scene;
+# the summoning scene's own entry keeps ReMixed's presence (0x14, absent), so its hidden adds keep the double and its
+# five copies hidden until their Draws, as on the PS1 (checked 2026-12-02: tests/quick/bervenia-copies-entrances.txt).
+# The counts by ReMixed's event are checked (HIDDEN_ADDS_ERASED) so a change is seen.
 ADD_UNIT, DRAW, ERASE, REMOVE_UNIT, BLUE_REMOVE_UNIT, TELEPORT_OUT, TELEPORT_IN = 0x45, 0x44, 0x46, 0x3D, 0x99, 0x94, 0x98
 WAIT_ADD_UNIT, ADD_UNIT_START, ADD_UNIT_END, WAIT_ADD_UNIT_END = 0x48, 0x49, 0x4A, 0x4B
 STAGING = {ADD_UNIT, DRAW, ERASE, REMOVE_UNIT, BLUE_REMOVE_UNIT, TELEPORT_OUT, TELEPORT_IN}
@@ -11026,7 +11051,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.78"
+RELEASE_VERSION = "0.9.79"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:
@@ -11441,6 +11466,7 @@ def main() -> None:
         print(f"  {'Algus campaign (offline)':24} "
               + check_algus_campaign(eiu_events.read_lengths(battle_new), presets))
         print(f"  {'Map looks':24} " + write_map_looks(cfg))
+        print(f"  {'Place names (English)':24} " + write_place_names(cfg))
         from check_story_regressions import check as check_story_regressions
         print(f"  {'Story exits (offline)':24} " + "; ".join(check_story_regressions()))
         from audit_battle_units import audit as audit_battle_units

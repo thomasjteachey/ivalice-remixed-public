@@ -460,6 +460,9 @@ def path_name(path: Path) -> str:
     return path.stem
 
 
+SNAPSHOT_KEEPERS = {"expect", "shot", "show"}  # commands after which a wait's listing still holds (run_case)
+
+
 def run_case(path: Path) -> None:
     case_file = path
     case = path.stem
@@ -478,6 +481,12 @@ def run_case(path: Path) -> None:
             continue
         words = shlex.split(source, comments=True)
         command, args = words[0].lower(), words[1:]
+        # A `wait unit` (or entry) keeps the listing it matched for the expects right after it, which check that same
+        # moment. Anything else lets the game go on, so the expects after it read the units afresh. Kept for the rest
+        # of the case, the snapshot of the double's entrance on Mount Bervenia answered the expects about its copies
+        # two waits later (all "not shown" though the copies were drawn; tests/quick/bervenia-copies-entrances.txt).
+        if command not in SNAPSHOT_KEEPERS:
+            snapshots.clear()
         try:
             if command == "name":
                 case = " ".join(args)

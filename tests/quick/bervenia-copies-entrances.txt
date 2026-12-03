@@ -1,0 +1,63 @@
+# Mount Bervenia's summoning scene (ReMixed's 0x0F8; the mod's event 438, scenario 0x1B6, on VOLCANO): the double
+# (battle id 0x80) and its five copies (0x81-0x85) come on at their entrances and not before. The scene adds all six
+# with AddUnit's hidden mode at its start. It draws the double after "Then there is but one way to know for certain."
+# (message 27, the PSX script's 5), and the copies one by one (0x81, 0x82, 0x84, 0x83, 0x85) after the double's "We,
+# indeed." (message 43, the PSX's 21). ReMixed's battle data (entry 0x1DE) has the six absent at setup (presence
+# 0x14), so the hidden adds keep them hidden, as on the PS1 (work/psx/run/shots volc-*). Only the battle's copy of the
+# entry (scenario 0x2EB) draws them at setup (presence 0x94, from ReMixed's Preparation Menu flags 0xC6-0xCB), and the
+# battle's run skips the scene. This was checked after build_mod.hidden_adds_erased (0.9.75), which leaves the event
+# alone (no 0x0F8 in HIDDEN_ADDS_ERASED). `shown` is the unit's sprite +0xE: 1 drawn, 0 erased or added hidden.
+# The port shows the PSP script's lines (message = the PSX's + 22), and the PS1 film shows the PSX's. The shots go
+# beside the PS1's volc-00300 ("More ghosts?"), volc-02100 (the double on the ridge), volc-05400 ("Yes. We."),
+# volc-06600 (a copy coming on) and volc-06900 ("Just relax..." among the copies). The case sets the speed itself:
+# x5 through the lines between its checks, the game's own through each entrance, so a shot lands as the unit is drawn.
+# The staging is long at the game's own speed: about 100 s from message 27 to the double on the hidden laptop game.
+#   python -I tools/quick_test.py --restart tests/quick/bervenia-copies-entrances.txt
+name Bervenia summoning: the double and its copies come on at their entrances
+wait world depth=1 state=0 timeout=25
+send poke +0x11A7D10 1E
+send poke +0x11A7D12 1E
+send poke +0x11A7F40 1E 00
+scenario 0x1B6
+wait log "loaded event 438" timeout=90
+send speed 5
+wait log "event 438's message 25 shown" press=RETURN every=1 timeout=120
+send speed off
+wait seconds 2
+expect unit battle_id=0x80 present=1 shown=0
+expect unit battle_id=0x81 present=1 shown=0
+expect unit battle_id=0x82 present=1 shown=0
+expect unit battle_id=0x83 present=1 shown=0
+expect unit battle_id=0x84 present=1 shown=0
+expect unit battle_id=0x85 present=1 shown=0
+shot more-apparitions
+wait log "event 438's message 27 shown" press=RETURN every=2 timeout=60
+wait seconds 2
+expect unit battle_id=0x80 shown=0
+wait unit battle_id=0x80 shown=1 press=RETURN every=3 timeout=300
+expect unit battle_id=0x81 shown=0
+expect unit battle_id=0x85 shown=0
+shot double-appears
+wait log "event 438's message 28 shown" press=RETURN every=2 timeout=120
+expect unit battle_id=0x80 shown=1
+send speed 5
+wait log "event 438's message 43 shown" press=RETURN every=1 timeout=300
+send speed off
+wait seconds 2
+expect unit battle_id=0x81 shown=0
+expect unit battle_id=0x82 shown=0
+expect unit battle_id=0x83 shown=0
+expect unit battle_id=0x84 shown=0
+expect unit battle_id=0x85 shown=0
+shot we-indeed
+wait unit battle_id=0x81 shown=1 press=RETURN every=3 timeout=400
+expect unit battle_id=0x85 shown=0
+shot first-copy
+wait log "event 438's message 44 shown" press=RETURN every=2 timeout=400
+wait seconds 2
+expect unit battle_id=0x81 shown=1
+expect unit battle_id=0x82 shown=1
+expect unit battle_id=0x83 shown=1
+expect unit battle_id=0x84 shown=1
+expect unit battle_id=0x85 shown=1
+shot copies-arrive

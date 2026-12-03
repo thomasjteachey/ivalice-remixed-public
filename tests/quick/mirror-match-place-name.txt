@@ -1,0 +1,15 @@
+# Mirror Match's name card. Its battle (ReMixed's 0x0C4, the port's 0x7D; a mission taken from the Tavern) is on map
+# 116, ReMixed's zodiac floor, which the remaster never named: its Map row's key is the empty 10100, so the formation's
+# opening card (and the System Menu, from the same lookup) showed no name. The build adds PlaceName 100100, "Secret
+# Arena" (ReMixed's own title for map 116, MAPTITLE.BIN; PLACE_TEXTS), and its PLACE_NAMES gives it to 0x0C4, which the
+# code mod puts in place of 10100 while the scenario runs (MapMovements.PlaceTitle). The only one of the nine battles
+# the previous fix left without a name that has a battle: the other eight are scenes (PLACE_NAMES_KEPT). Started
+# straight from the world map, its scene pressed through. Framed: the formation's card as it fades in (`card-NNNN`,
+# tenths of a second after the name is asked for; dangerous-criminals-place-name.txt has the same).
+#   python -I tools/quick_test.py --start --stop tests/quick/mirror-match-place-name.txt
+name Mirror Match's place name: Secret Arena
+wait world depth=1 state=0 timeout=30
+scenario 0x7D
+wait log "scenario 0x7D names its place \(PlaceName 100100\), not its map's \(10100\)" press=RETURN every=2 timeout=240
+film card 5 every=0.5
+wait log "formation: screen open" press=RETURN every=2 timeout=120

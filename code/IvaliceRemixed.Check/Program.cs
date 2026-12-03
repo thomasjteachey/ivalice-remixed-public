@@ -7530,20 +7530,24 @@ internal static unsafe class SelfTest
         // The place names (the build's PLACE_NAMES): 0xFB44C hooked; Dangerous Criminals (the port's 0x375, on Gollund's
         // town, map 27: key 12700) and the Algus campaign's 0x31E there show Ziekden Fortress (map 49's 14900); the second
         // Mount Bervenia fight (0x2EB, map 119, no key) Mount Bervenia (17400), as only its formation title did before;
-        // a mission on the same map at Gollund itself (Littering, 0x1F3) and other keys keep their own.
+        // a mission on the same map at Gollund itself (Littering, 0x1F3) and other keys keep their own. Mirror Match
+        // (0x7D, map 116: the empty 10100) shows the mod's own row, Secret Arena (100100); the Depths of Murond's rooms
+        // on the same map (0x1B4, a scene) keep the map's key.
         var entry = (byte*)MapMovements.PlaceTitleFunction;
         Check($"the place names' texts at 0x{Off(MapMovements.PlaceTitleFunction):X}, hooked",
               Off(MapMovements.PlaceTitleFunction) == 0xFB44C && MapMovements.GamePlaceTitle != null
               && (entry[0] == 0xE9 || entry[0] == 0xFF));
         var squatters = MapMovements.Places.GetValueOrDefault(0x375);
         var volcano = MapMovements.Places.GetValueOrDefault(0x2EB);
-        Check($"the build's rows: 0x375 {squatters}, 0x2EB {volcano}, {MapMovements.Places.Count} in all",
-              squatters == (12700, 14900) && volcano == (0, 17400));
+        var arena = MapMovements.Places.GetValueOrDefault(0x7D);
+        Check($"the build's rows: 0x375 {squatters}, 0x2EB {volcano}, 0x7D {arena}, {MapMovements.Places.Count} in all",
+              squatters == (12700, 14900) && volcano == (0, 17400) && arena == (10100, 100100));
         var keys = new[] { MapMovements.PlaceKey(0x375, 12700), MapMovements.PlaceKey(0x31E, 12700),
                            MapMovements.PlaceKey(0x2EB, 0), MapMovements.PlaceKey(0x1F3, 12700),
-                           MapMovements.PlaceKey(0x375, 1090), MapMovements.PlaceKey(0x375, 0) };
+                           MapMovements.PlaceKey(0x375, 1090), MapMovements.PlaceKey(0x375, 0),
+                           MapMovements.PlaceKey(0x7D, 10100), MapMovements.PlaceKey(0x1B4, 10100) };
         Check($"the keys shown: {string.Join(", ", keys)}",
-              keys.SequenceEqual(new[] { 14900, 14900, 17400, 12700, 1090, 0 }));
+              keys.SequenceEqual(new[] { 14900, 14900, 17400, 12700, 1090, 0, 100100, 10100 }));
         // Not called here: the hook reads var 0x27 through [0x7830D8], which the other self-tests leave on a block they
         // have freed, and the game's tables aren't loaded. Seen in the game (tests/quick/dangerous-criminals-place-name.txt).
         return failures;

@@ -37,6 +37,16 @@ class QuickCaseTests(unittest.TestCase):
                 mock.patch.object(quick_test.harness, "send", side_effect=lambda command: UNITS if command == "units" else "ok"):
             quick_test.run_case(path)
 
+    def test_a_waits_listing_holds_only_for_the_expects_right_after_it(self) -> None:
+        later = UNITS.replace("battle id 0x91", "battle id 0x92")  # the game has gone on: 0x91's slot is 0x92's now
+        listings = iter([UNITS])  # the one listing the wait reads
+        path = self.case("wait unit battle_id=0x91 timeout=1\nexpect unit battle_id=0x91 job=0x5b\nshot here\n"
+                         "expect unit battle_id=0x92 count=0\nwait seconds 0\nexpect unit battle_id=0x92 job=0x5b\n")
+        with mock.patch.object(quick_test.harness, "shot"), \
+                mock.patch.object(quick_test.harness, "send",
+                                  side_effect=lambda command: next(listings, later) if command == "units" else "ok"):
+            quick_test.run_case(path)
+
     def test_entry_flags_pass(self) -> None:
         path = self.case("expect entry battle_id=0x17 flags=0x8b sprites=0x17\n")
         with mock.patch.object(quick_test.harness, "send", return_value=ENTRIES):

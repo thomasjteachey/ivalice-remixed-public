@@ -5,7 +5,7 @@ is, and what it waits on. The technical details (what ReMixed's code does, where
 [MECHANICS.md](MECHANICS.md) and [REMASTER.md](REMASTER.md); data held back is in
 [the build report](generated/mod-build.md).
 
-**Progress: 90% of gameplay** (107 done, 15 open: 10 small, 5 medium, 0 large). Worked out from this list by
+**Progress: 91% of gameplay** (107 done, 14 open: 10 small, 4 medium, 0 large). Worked out from this list by
 `python -I tools/todo_progress.py`, open items weighted by size (small 1, medium 3, large 15) and done ones at 2 each,
 and updated with every change to the list. Everything outside the story and display ports is ported or settled
 (the formulas ReMixed rewrote in place were the last, 2026-11-12; ReMixed's own battles writing their units back,
@@ -817,13 +817,17 @@ battle, Testing).
   the place it's fought at and stops on a new one that borrows another place's map, so this can't come back unseen.
   Self-tested offline. Seen in the hidden PC game (2026-12-02, `tests/quick/dangerous-criminals-place-name.txt`):
   Dangerous Criminals' card fades in as "Ziekden Fortress". The System Menu wasn't framed. *small*
-- [ ] A name for the battles on maps the remaster never named, or named for something else: the Beoulve residence
+- [x] A name for the battles on maps the remaster never named, or named for something else: the Beoulve residence
   fight at Eagrose and the Secret Arena's four (the Depths of Murond's welcome, the Depths, the Treasure Wheel, Mirror
   Match) show an empty name; the Trebalt Tunnel shows "(Unused?) Lesalia Castle Perimeter", Lesalia's castle gate
   "(Unused?) Lesalia Castle - Inner Court", side chapter 1-A's start in Lesalia's main street "(Unused?) Lesalia
-  Thoroughfare", and Lionel's banished fort "(Unused?) Abandoned Watchtower". ReMixed gives each a title of its own on the PS1 (its map titles), which the
-  remaster's place names have no text for; each needs new text or a nearby place's name. The build lists them and
-  keeps the list from growing. *medium*
+  Thoroughfare", and Lionel's banished fort "(Unused?) Abandoned Watchtower". Of the nine, only Mirror Match is a
+  battle: the other eight are scenes that hand on (to the world map or the next scene) before a battle could begin,
+  and a scene never shows the card or the System Menu, so they keep their maps' names, as Gareth's dream does (decided
+  2026-12-02). Mirror Match now shows "Secret Arena", ReMixed's own title for its map, as a place name the mod adds.
+  On the PS1 it goes straight to the formation with no name card. Self-tested offline. Seen in the laptop's game
+  (2026-12-02, `tests/quick/mirror-match-place-name.txt`): the card fades in as "Secret Arena" before the formation.
+  *medium*
 - [x] Two knights turning blue as the dark Agrias fades at the end of Mount Bervenia's second fight (a tester on
   0.9.53, New Game+). ReMixed's own slip, which the port carried: her fall (0x0F7's LABEL 17) shows each copy still
   standing, tints it blue and erases it, as a copy's own fall does, skipping one whose fall has set its flag. It tests

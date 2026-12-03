@@ -1,10 +1,13 @@
 # The second Mount Bervenia fight uses the volcano map. Capture the formation title before dispatch and
-# check that its title lookup leaves the actual battle map in place.
+# check that its title lookup leaves the actual battle map in place. The volcano (map 119) has no PlaceName key (0);
+# since 00ba402 the code mod's place names (MapMovements.PlaceTitle, the build's PLACE_NAMES) give 0x2EB Mount
+# Bervenia's (17400) where the game asks for the map's name, and log it once. The old special case in the formation's
+# title call, and its "uses map 75's title" line, are gone.
 name Mount Bervenia title on the volcano battle
 fast-forward off
 wait world depth=1 state=0 timeout=30
 setvar 0x2EC 1
 scenario 0x2EB
-wait log "second Mount Bervenia fight uses map 75.s title" timeout=120
+wait log "scenario 0x2EB names its place \(PlaceName 17400\), not its map's \(0\)" timeout=120
 expect var 0x33 119
 film map-title 34 every=0.75
