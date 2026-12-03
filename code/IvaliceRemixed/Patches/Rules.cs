@@ -714,6 +714,16 @@ internal static unsafe class Rules
             {
                 game.Log.Error($"rules: the Move-Find rework not applied: {e.Message}");
             }
+            if (MoveFind.Records != null)
+                try
+                {
+                    MoveFindPanels.Install(game);
+                    enabled.Add("a Move-Find unit's move range shows its hidden items (yellow) and traps (red, ReMixed's magenta)");
+                }
+                catch (Exception e)
+                {
+                    game.Log.Error($"rules: the Move-Find panels not shown: {e.Message}");
+                }
         }
         if (rules.Remove("nemesis")) // whatever the option: a save's own can change it
         {

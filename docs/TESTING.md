@@ -370,7 +370,9 @@ including its unit-selection `flags`; `units` exposes the live job, graphic, pal
 `sprite_palette`, the palette its sprite is drawn in, and `palette_byte`, the unit's +4 it comes from; -1 with no
 sprite: `palette` is +0x190, which stays 0 for a generic), and `unit` and
 `roster` records also have `unlocked` (the unlocked jobs, 0x800000 the Squire) and, for the Archer, Bard and Dancer,
-`archer_learned` (3 bytes, the first ability 0x800000), `archer_jp` and `archer_total` (and `bard_`, `dancer_`), and
+`archer_learned` (3 bytes, the first ability 0x800000), `archer_jp` and `archer_total` (and `bard_`, `dancer_`, and
+`base_`, job index 0: the Squire's for a generic unit, a special character's own job's otherwise, as Zalbag's Blade
+of Ruin in `tests/quick/zalbag-eagrose-ai.txt`), and
 `knight_level`, `black_mage_level`, `bard_level`, `dancer_level` and `dark_knight_level`; `roster` records also have
 `errand` (+0x11E, which the remaster shows as an errand when it isn't 0). `count=N` on an `expect` wants N records so
 (`count=0`: none). An event's opening block can be checked at once, without playing its scene
@@ -511,7 +513,11 @@ film eagate 3000 60 - CIRCLE 90"` is ReMixed's arrival at Eagrose Castle, its ga
 few seconds of the PC's time. A Brave Story round won't load that way (each goes on from
 the last; a lone round hands on to 0xC2), so its rounds were played from the first (0xB8), with the player's units
 handed to the AI (unit +5 & ~0x08) and the enemies defeated: states `mbr-b9` to `mbr-c1` are each round as it loads
-(2026-11-12; the hydra in `mbr-bb`, the grey dragon in `mbr-bf`).
+(2026-11-12; the hydra in `mbr-bb`, the grey dragon in `mbr-bf`). `step.py`'s `units` lists the battle units (job, +5,
+HP, skillsets, the base job's learned abilities at +0x99, the action being charged: skillset +0x16F and ability +0x170,
+its charge +0x15D), `aiparty` hands the player's units to the AI (+5 & ~0x08; a battle's setup puts it back, so give it
+once the battle runs), and `watch FRAMES [EVERY]` logs each unit's change of action with its HP and shoots a frame for
+each (Zalbag's Ruins at Eagrose, 2026-12-03).
 
 ## Reading the remaster's code
 

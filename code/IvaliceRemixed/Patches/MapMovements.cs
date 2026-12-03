@@ -144,6 +144,26 @@ internal static unsafe class MapMovements
     internal static int PlaceKey(int scenario, int key) =>
         Places.TryGetValue(scenario, out var place) && place.MapKey == key ? place.Shown : key;
 
+    /// <summary>
+    /// The PlaceName key to show for a key asked for, from var 0x27 (<paramref name="scenario"/>) and the battle's mark
+    /// (<paramref name="mark"/>, var 0x4E: <see cref="RemixedScenarios.KeepBattleMark"/>). The formation's card asks
+    /// as the battle is set up, while var 0x27 is the battle; the System Menu asks mid-battle, where var 0x27 is the
+    /// last event the battle ran (Dangerous Criminals' first turn runs event 0x376, Hirame's lines, so its System
+    /// Menu still said "Gollund": a tester on 0.9.77). So the battle's own scenario, the mark's low half, is asked too
+    /// when var 0x27 names no place. The mark is the battle's from its first walk on and is cleared on the world map.
+    /// <paramref name="named"/> is the scenario whose place is shown (-1 for none).
+    /// </summary>
+    internal static int PlaceKey(int scenario, int mark, int key, out int named)
+    {
+        var shown = PlaceKey(scenario, key);
+        named = shown != key ? scenario : -1;
+        if (named >= 0 || (mark & 0xFFFF) == 0)
+            return shown;
+        shown = PlaceKey(mark & 0xFFFF, key);
+        named = shown != key ? mark & 0xFFFF : -1;
+        return shown;
+    }
+
     /// <summary>Gives ReMixed's events the remaster's 0xCD as a routine (<see cref="Routine"/>).</summary>
     internal static void AddRoutine(EventInstructionUpgrade.Interfaces.IEventInstructions api) =>
         api.AddRoutine(Routine, () => Note(Start(View, api.GetVariable(AnimationWord), api.GetVariable(ModeWord))));
@@ -211,14 +231,18 @@ internal static unsafe class MapMovements
         if (PlaceMapKeys.Contains(key) && _variables != null && *_variables != null)
         {
             var scenario = (*_variables)[ScenarioVariable];
-            var shown = PlaceKey(scenario, key);
-            if (shown != key)
+            var shown = PlaceKey(scenario, (*_variables)[RemixedScenarios.BattleMarkVariable], key, out var named);
+            if (named >= 0)
             {
                 bool first;
                 lock (Noted)
-                    first = Noted.Count < 64 && Noted.Add((1L << 62) | ((long)scenario << 32) | (uint)key);
+                    first = Noted.Count < 64 && Noted.Add((named == scenario ? 1L << 62 : 1L << 61)
+                                                          | ((long)scenario << 32) | (uint)key);
                 if (first)
-                    Note($"scenario 0x{scenario:X} names its place (PlaceName {shown}), not its map's ({key})");
+                    Note(named == scenario
+                        ? $"scenario 0x{scenario:X} names its place (PlaceName {shown}), not its map's ({key})"
+                        : $"battle 0x{named:X} names its place (PlaceName {shown}), not its map's ({key}), with var "
+                          + $"0x27 at its event 0x{scenario:X}");
                 key = shown;
             }
         }

@@ -5,7 +5,7 @@ is, and what it waits on. The technical details (what ReMixed's code does, where
 [MECHANICS.md](MECHANICS.md) and [REMASTER.md](REMASTER.md); data held back is in
 [the build report](generated/mod-build.md).
 
-**Progress: 91% of gameplay** (107 done, 14 open: 10 small, 4 medium, 0 large). Worked out from this list by
+**Progress: 91% of gameplay** (110 done, 14 open: 10 small, 4 medium, 0 large). Worked out from this list by
 `python -I tools/todo_progress.py`, open items weighted by size (small 1, medium 3, large 15) and done ones at 2 each,
 and updated with every change to the list. Everything outside the story and display ports is ported or settled
 (the formulas ReMixed rewrote in place were the last, 2026-11-12; ReMixed's own battles writing their units back,
@@ -547,6 +547,20 @@ Everything else ReMixed's gameplay changes is ported or settled (Done), or waits
 or the story port (below). The formulas ReMixed rewrote in place were ported on 2026-11-12 (Done; to see in a
 battle, Testing).
 
+- [x] Zalbag's AI never used Blade of Ruin (a tester, 2026-12-03, across a full playthrough, asking whether its
+  abilities are marked for the AI's use). They are, as in ReMixed, and the port plays them as ReMixed does. In every
+  battle he fights in, he learns them at random as the battle sets him up: his JP comes from his Squire level, and each
+  Ruin in turn is learned if a roll passes its learn chance and his JP still covers its price. ReMixed's prices and
+  chances (Magic Ruin 350 JP and always, Power Ruin 200 and four in five, Mind Ruin 300 and three in five, Speed Ruin
+  500 and three in ten) are more than his 200 to 299 JP pays for at Eagrose, so there he has Power Ruin four times in
+  five and never another, on the PS1 as in the port (a quick case checks it). Taught all four, he still took his sword
+  every turn, in the port and in ReMixed on the PS1 alike, and an AI party of Arc Knights taught them never picked one
+  either: ReMixed's AI leaves Blade of Ruin alone. The check found a real slip of the same kind: ReMixed's abilities in
+  slots the original game left empty (its new weapon skills, the Dark Knight's two extra skills, Vile Scar, Sanctus
+  Flare and a few more) took the remaster's leftover AI hints there, so the AI was told two damaging skills only hit
+  allies and five weapon skills swing an unequipped weapon. They now take ReMixed's hints whole, and the build checks
+  every ability ReMixed defines against ReMixed's own hints.
+
 - [x] Enemies who join a battle after it starts stayed far above the party (a tester, 2026-12-02, with a level-99
   unit left in the roster, the party at 74 and under and "Fixed or minimum levels" on "up to party level": the final
   battle's four Ultima Demons at 87-97, and "really hope Ultima doesn't have a 99 under that ??"). A battle builds
@@ -817,6 +831,14 @@ battle, Testing).
   the place it's fought at and stops on a new one that borrows another place's map, so this can't come back unseen.
   Self-tested offline. Seen in the hidden PC game (2026-12-02, `tests/quick/dangerous-criminals-place-name.txt`):
   Dangerous Criminals' card fades in as "Ziekden Fortress". The System Menu wasn't framed. *small*
+- [x] Dangerous Criminals' System Menu (the menu pausing opens) still said "Gollund" after its card was fixed (a
+  tester on 0.9.77). The menu asks for the place mid-battle, after the first turn has run Hirame's lines, and the fix
+  only recognised the battle while it was being set up. Now it also goes by the battle being fought, which the mod
+  already keeps for mid-battle saves, so every battle that names its place (the three at Fort Zeakden, Mount
+  Bervenia's, Mirror Match) shows it in the System Menu as on its card. Self-tested
+  offline for all of them. Seen in the laptop's game (2026-12-03, `tests/quick/dangerous-criminals-pause-place-name.txt`,
+  `bervenia-pause-place-name.txt`, `mirror-match-pause-place-name.txt`): the System Menu reads Ziekden Fortress, Mount
+  Bervenia and Secret Arena. *small*
 - [x] A name for the battles on maps the remaster never named, or named for something else: the Beoulve residence
   fight at Eagrose and the Secret Arena's four (the Depths of Murond's welcome, the Depths, the Treasure Wheel, Mirror
   Match) show an empty name; the Trebalt Tunnel shows "(Unused?) Lesalia Castle Perimeter", Lesalia's castle gate
@@ -828,6 +850,16 @@ battle, Testing).
   On the PS1 it goes straight to the formation with no name card. Self-tested offline. Seen in the laptop's game
   (2026-12-02, `tests/quick/mirror-match-place-name.txt`): the card fades in as "Secret Arena" before the formation.
   *medium*
+- [x] No deployment squares at Of Vagrants' formation, no lit square under the cursor, and the cursor going into the
+  ground (a tester on 0.9.80). ReMixed fights this mission in the remaster's Cemetery, the map of its ending's funeral,
+  which the remaster only uses for scenes, so its look had none of the tile panels that the formation's squares, the
+  cursor and the move ranges light up. The build now adds them to any battle's map whose look lacks them, keeping
+  the Cemetery's own look (with its night lighting) for the ending's scenes, and stops on a battle whose map would
+  have none. Of Vagrants was the only one: Yardrow Armory's battle, the other one on such a map, already had a look
+  of the mod's. On the PS1 its formation lights its squares on the graves' tops. Self-tested offline. Seen in the
+  laptop's game (2026-12-03, `tests/quick/of-vagrants-formation-panels.txt`, about 2.5 minutes): the first group's
+  squares in blue and the second's in green, the lit square under the cursor, on the ground and on a grave's top as
+  the cursor steps onto it, and the battle begun with a unit from each group. *small*
 - [x] Two knights turning blue as the dark Agrias fades at the end of Mount Bervenia's second fight (a tester on
   0.9.53, New Game+). ReMixed's own slip, which the port carried: her fall (0x0F7's LABEL 17) shows each copy still
   standing, tints it blue and erases it, as a copy's own fall does, skipping one whose fall has set its flag. It tests
@@ -1685,9 +1717,9 @@ or new art, none of which the offline check can exercise; the rules behind them 
   has no Cancel Casting) and the second charge in the turn order. The spells themselves work without them. The generic
   "readying" notice is hidden between the two spells while normal charging notices remain (2026-11-30, offline
   checked; needs an in-game look).
-- [ ] Previews and markers (turn and charge previews settled: the remaster's turn order shows charges): zodiac markers, cycling targets in a preview (three changes in
-  the target-selection code), and Move-Find's hidden-item panels highlighted for units with Move-Find Item
-  (0x8015C300).
+- [ ] Previews and markers (turn and charge previews settled: the remaster's turn order shows charges; Move-Find's
+  hidden-item panels done 2026-12-03): zodiac markers and cycling targets in a preview (three changes in the
+  target-selection code).
 - [x] Ability animations by unit type (read 2026-11-12): ReMixed gives 41 abilities a second animation for another
   kind of unit, so its monsters' reactions (A Save, Regenerator, Counter Magic and others) and its people's monster
   skills (the chocobos', Goblin Punch, Tentacle and others) move as that unit can, and 55 abilities another animation
@@ -2451,6 +2483,13 @@ In order:
   the battle); without them it can't board one. The White Chocobo can be ridden.
 - [ ] Move-Find: a unit with Move-Find Item finds an item on a hidden panel, and the same panel gives its common item
   again in the next battle on that map (vanilla: nothing).
+- [ ] Move-Find's panels on the Deck and in Midlight's Deep (built 2026-12-03): a unit with Move-Find Item opening
+  Move sees the hidden items in its range in yellow (red where there's only a trap), with or without Reveal
+  Treasures paid for; the squares go when the range closes and don't show for a unit without it. Seen on the
+  laptop the same day (`tests/quick/move-find-panels.txt`, a Mandalia random battle, not paid for): three yellow
+  and a red in Ramza's range, gone with Escape, back with Move, gone with Move-Find Item taken off. Still to see:
+  the Deck, a real map's own panels (Midlight's Deep), and stepping on one (the item found, the square gone once
+  both its items are taken). *small*
 - [ ] Errands: a special character or a guest sent on an errand comes back, and the errand reports as usual.
 - [ ] The Nemesis System: after a won battle with a downed (not finished off) generic enemy, an enemy a few battles
   later has that name. The save's variable it uses is free: none of the remaster's 1,061 event scripts touches it
@@ -2526,16 +2565,30 @@ In order:
   8), for men and women; Bard and Dancer keep their own slots, with ReMixed's songs and the two-job innate. The job
   menu doesn't offer it yet (below, waiting for the display port).
 - [x] Broken gear at the Poachers' Den: the remaster's 96 monster carcass counts remain in their save slots.
-  ReMixed's gear buyback has its own stock, saved beside the mod's settings for each game save; gear rows are appended
-  to the Den's Process list. Stolen gear still returns after battle.
-- [ ] Verify a full Den purchase with a later-game save that opens on an idle town menu; the available later saves
-  resume a story event before the shop opens. The separate stock and the stolen-item return passed battle tests.
+  ReMixed's gear buyback has its own stock, saved beside the mod's settings for each game save, and listed by the Den's
+  Buyback button. Stolen gear still returns after battle. Fixed 2026-12-03 (a tester on 0.9.73): the stock was cleared
+  after every battle and never kept by a manual save, and leaving Buyback renamed Sell Carcasses and emptied Process.
+- [x] Verify a full Den purchase: done 2026-12-03 on the laptop from the chapter-1 test save, with var 0x90 set (the
+  remaster lists a town's Poachers' Den once it is, in a town whose row allows one, as Dorter's does; the PS1's
+  are Dorter, Warjilis and Sal Ghidos), in
+  `tests/quick/den-buyback-menus.txt`: Buyback lists the Grand Helm, buying it charges its price and takes it out of
+  stock, and the Den goes back to its top menu (Buyback's list ignored Escape after a purchase).
+- [x] The Den's lists show their own headings, column heads and icons: Buyback opened after Sell was headed "Sell
+  Carcasses", Sell opened after Buyback had Buyback's "Equipment" column head and the gear's icon on its carcass rows,
+  and a purchase's amount box showed the gil as after a sale (gil + price). Fixed 2026-12-03 and seen in
+  `tests/quick/den-buyback-menus.txt`'s shots.
+- [ ] Buying back gear you can't afford: the Den takes the order and thanks you, but nothing is bought and the gil
+  stays (the purchase is refused after the game's sale step, so the screens go on as for a sale). The amount box
+  could stop at what the gil buys, or the offer refuse it.
 - Sexuality and Charm, settled: ReMixed's setting reaches Charm only through zodiac compatibility (already
   ported); the menu's other Charm differences have no code behind them.
 - The party level that enemies scale to leaves out units away on errands (ReMixed's rule; vanilla counts the whole
   roster).
 - Move-Find: a hidden item's panel gives its common item again in every later battle; its rare item only on its
   first find (by the Brave roll).
+- Move-Find's panels shown (asked 2026-12-03, a tester in Midlight's Deep): while the unit whose turn it is has
+  Move-Find Item, its move range shows the hidden items in yellow and a panel with only a trap in red (ReMixed's
+  magenta, which the remaster's panels don't have), in every battle, paid for or not, as on the PS1.
 - Bonus EXP & JP on Victory (setting, off by default): after a win every unit on your side gets a level and/or ten
   times an action's JP base in its job, through the game's own level-up and JP add.
 - ReMixed's own battles keep what they leave behind (found and built 2026-11-13; seen on the PC in a mission and a

@@ -1,0 +1,40 @@
+# The Move-Find panels (a tester in Midlight's Deep, 2026-12-03; MoveFindPanels.cs, ReMixed's 0x8015C300): while the
+# unit whose turn it is has Move-Find Item, its move range shows the map's hidden items in yellow and a panel with only
+# a trap in red (ReMixed's magenta, which the remaster's panels don't have), in any battle, Reveal Treasures paid for
+# or not; not without Move-Find Item, and not once the range has closed. Run with
+#   python -I tools/laptop.py run --as SESSION --restart --location 24 --stop tests/quick/move-find-panels.txt
+# (or on this PC: python -I tools/quick_test.py --restart --location 24 --stop tests/quick/move-find-panels.txt)
+# A random battle on Mandalia Plains, Ramza alone, not paid for. On his turn Move-Find Item is poked on and Move opened,
+# and the battle's four panels are moved into the range (the last with no item and a trap): three yellow, one red
+# (range); the cursor moved (range-cursor). Escape closes the range and the marks go with it (menu); Move again brings
+# them back (range-again); Move-Find Item taken off leaves the blue range alone (no-movefind).
+name Move-Find panels in the move range
+send testmode record
+wait world depth=1 state=0 timeout=20
+key RETURN
+wait log "formation: screen open" press=RETURN every=3 timeout=180
+formation units=1
+poke unit player=1 present=1 offset=0x9E or=01
+wait unit player=1 present=1 turn=1 timeout=240
+wait seconds 3
+key RETURN wait=2
+send movefind near
+wait seconds 1
+send movefind tiles
+expect reply YYYR movefind
+wait log "move-find panels: panel 0 at tile \d+ yellow.*panel 3 at tile \d+ red" timeout=5
+shot range
+key UP wait=1
+expect reply YYYR movefind
+shot range-cursor
+key ESCAPE wait=2
+send movefind tiles
+expect reply ---- movefind
+shot menu
+key RETURN wait=2
+expect reply YYYR movefind
+shot range-again
+poke unit player=1 present=1 offset=0x9E and=FE
+wait seconds 1
+expect reply ---- movefind
+shot no-movefind

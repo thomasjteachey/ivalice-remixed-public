@@ -1,0 +1,28 @@
+# Of Vagrants' formation (ReMixed's 0x0C5, the port's 0x1FB; a mission posted late in chapter 4) is on map 100, the
+# remaster's Cemetery, a cutscene map of its ending whose look has no highlight panels (no part GT_<group>_panel_ui):
+# no battle of the remaster's is fought there. A tester on 0.9.80: no deployment squares, no lit cursor squares, and
+# the cursor went through the terrain. The build now gives a battle's map panels where the remaster's look has none
+# (build_mod.py BATTLE_MAPS, maps.with_panels: map 100 keeps its HD look and gains a panel part), and the offline
+# check (check_story_regressions.check_battle_panels) stops a build that leaves any battle's map without them.
+# Started straight from the world map, its opening pressed through. Framed by eye: the formation's tiles as it opens,
+# the cursor stepped onto the raised graves beside them, and the field once a unit in each group is placed.
+#   python -I tools/quick_test.py --restart --stop tests/quick/of-vagrants-formation-panels.txt
+name Of Vagrants' formation: deployment squares and the cursor on map 100
+wait world depth=1 state=0 timeout=30
+scenario 0x1FB
+wait log "formation: screen open, 5 place\(s\) in 2 group\(s\)" press=RETURN every=2 timeout=240
+wait seconds 4
+shot formation
+key LEFT wait=0.8
+shot cursor-left-1
+key LEFT wait=0.8
+shot cursor-left-2
+key UP wait=0.8
+shot cursor-up
+key DOWN wait=0.8
+key RIGHT wait=0.8
+key RIGHT wait=0.8
+shot cursor-back
+formation units=1 second=1
+wait seconds 8
+shot begun

@@ -1,0 +1,97 @@
+# The Poachers' Den's three menus keep their names and lists however you move between them (a tester on 0.9.73,
+# 2026-12-02: after Buyback, "Sell Carcasses" read "Buyback", and Process Carcasses listed nothing until Sell was
+# opened). Run with
+#   python -I tools/quick_test.py --restart --location 9 --stop tests/quick/den-buyback-menus.txt
+# A town's menu lists the Poachers' Den, its fourth entry, once var 0x90 is set and the town's row allows one (the
+# remaster's list 0x3449B0; the story's stage doesn't matter), as Dorter's (location 9) does. Two carcasses
+# (3 of the den's first, 2 of its second) and a Grand Helm (0x9C) to buy back are put in first. Each list logs its rows
+# as it opens (Patches/BuybackStock.cs), so the case checks what each one holds, not only how it looks. The shots
+# show the rest: each list's heading, column heads and icons are its own (Sell's carcass icons after Buyback's gear,
+# Buyback's heading after Sell), and the amount box's gil is the gil less the price, before and after the purchase.
+name The Poachers' Den's menus after Buyback
+wait world depth=1 state=0 timeout=20
+setvar 0x90 1
+send poke +0x11A7A1B 03 02
+expect reply "buyback item 0x09C: 1 in stock" buyback 0x9C 1
+key C wait=0.5
+key RETURN
+wait world depth=2 state=4 timeout=10
+key S times=3 wait=0.6
+shot town
+key RETURN
+# A first visit opens with the remaster's "Poachers' Dens" tutorial, then the tradesman's first-time greeting (the
+# Den's state 0x2A); Enter closes each. The presses stop as the top menu (0xE) logs itself, each one checked just before.
+wait log "buyback: the Den in state 0x2A" press=RETURN every=2 timeout=30
+wait log "buyback: the Den in state 0xE" press=RETURN every=2 timeout=60
+wait seconds 2
+shot top
+key DOWN wait=0.8
+key DOWN wait=0.8
+key RETURN
+wait log "the Den's Buyback list opened with 1 row.s. .0 carcass, 1 gear." timeout=10
+wait seconds 2
+shot buyback
+key ESCAPE
+wait log "the Den's Buyback view closed" timeout=10
+wait log "buyback: the Den in state 0xE" timeout=10
+wait seconds 2
+shot top-after-buyback
+key UP wait=0.8
+key UP wait=0.8
+key RETURN
+wait log "the Den's Process list opened with 2 row.s. .2 carcass, 0 gear." timeout=10
+wait seconds 2
+shot process
+key ESCAPE
+wait log "buyback: the Den in state 0xE" timeout=10
+wait seconds 1.5
+key DOWN wait=0.8
+key RETURN
+wait log "the Den's Sell list opened with 2 row.s. .2 carcass, 0 gear." timeout=10
+# Buyback's gear icon covered the shared rows' carcass icons; Sell puts them back.
+wait log "a carcass row's icon back" timeout=5
+wait seconds 2
+shot sell
+key ESCAPE
+wait log "buyback: the Den in state 0xE" timeout=10
+wait seconds 1.5
+key DOWN wait=0.8
+key RETURN
+wait log "the Den's Buyback list opened with 1 row.s. .0 carcass, 1 gear." timeout=10
+wait seconds 1.5
+shot buyback-again
+key RETURN
+wait log "buyback: the Den in state 0x13" timeout=10
+wait seconds 1.5
+shot amount
+wait log "buyback: bought 1 of item 0x09C" press=RETURN every=1.5 timeout=20
+wait seconds 2
+shot bought
+expect reply "buyback item 0x09C: 0 in stock" buyback 0x9C
+# The tradesman's thanks wait for Enter; then the Den is back at its top menu (Buyback's list ignored Escape after a
+# purchase, Patches/BuybackStock.cs).
+wait log "buyback: back to the Den's top menu after the purchase" press=RETURN every=1.5 timeout=15
+wait log "the Den's Buyback view closed" timeout=10
+wait log "buyback: the Den in state 0xE" timeout=10
+wait seconds 2
+shot top-after-purchase
+key UP wait=0.8
+key UP wait=0.8
+key RETURN
+wait log "the Den's Process list opened with 2 row.s. .2 carcass, 0 gear." timeout=10
+wait seconds 2
+shot process-after-purchase
+key ESCAPE
+wait log "buyback: the Den in state 0xE" timeout=10
+wait seconds 1.5
+key DOWN wait=0.8
+key RETURN
+wait log "the Den's Sell list opened with 2 row.s. .2 carcass, 0 gear." timeout=10
+wait seconds 2
+shot sell-after-purchase
+key ESCAPE
+wait log "buyback: the Den in state 0xE" timeout=10
+wait seconds 1.5
+key ESCAPE wait=3
+key ESCAPE wait=3
+shot world

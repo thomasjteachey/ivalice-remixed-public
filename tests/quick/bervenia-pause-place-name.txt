@@ -1,0 +1,23 @@
+# Mount Bervenia's second fight's System Menu, beside dangerous-criminals-pause-place-name.txt: the volcano (map 119)
+# has no PlaceName key (0), and the build's PLACE_NAMES gives the battle (0x2EB) Mount Bervenia's (17400) on its card
+# and, mid-battle, through the battle's mark (var 0x4E) when var 0x27 is an event the battle ran. Started at the
+# battle itself (bervenia-map-title.txt), the party kept for the player (`testmode record`); Tab at the first party
+# turn's command menu (the battle menu's state, 0xC6B1CC, 4) opens the System Menu (state 8), framed as `system-menu`.
+#   python -I tools/quick_test.py --start --stop tests/quick/bervenia-pause-place-name.txt
+name Mount Bervenia's System Menu: Mount Bervenia
+send testmode record
+wait world depth=1 state=0 timeout=30
+setvar 0x2EC 1
+scenario 0x2EB
+wait log "scenario 0x2EB names its place \(PlaceName 17400\), not its map's \(0\)" press=RETURN every=2 timeout=180
+wait log "formation: screen open" press=RETURN every=2 timeout=150
+formation units=5
+wait peek +0xC6B1CC 04 00 00 00 press=RETURN every=4 timeout=300
+send var 0x27
+send var 0x4E
+# A Tab right as the menu comes up is lost (0.9.80 on the laptop: the menu stayed at state 4); menu-battle-retry.txt
+# waits 12 s. Tab every 3 s, from 6 s on, until the System Menu is up.
+wait seconds 3
+wait peek +0xC6B1CC 08 00 00 00 press=TAB every=3 timeout=30
+wait seconds 1
+shot system-menu

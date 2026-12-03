@@ -1763,6 +1763,26 @@ too. Seen in the hidden PC game (`tests/quick/bervenia-lava-panels.txt`): a unit
 lit across VOLCANO's lava at its surface, and the slopes' panels on the ground. No PS1 frame of this battle exists to
 set beside it (the PS1 draws its highlights from the grid, not from the look's panels).
 
+**Battles on the remaster's cutscene maps (2026-12-03).** A tester on 0.9.80: Of Vagrants' formation (ReMixed's
+0x0C5, the port's 0x1FB) showed no deployment squares and no lit square under the cursor, and the cursor went into
+the ground. Its map is 100, the remaster's Cemetery (its ending's funeral; the remaster's 0x146 and 0x147, ReMixed's
+0x07C), a cutscene map: its look (`bg/meshes/map_100_mesh.bin`: model, GT_0_map, GT_1_object1, GT_2_border,
+GT_3_shadow) has no panel part, as no battle of the remaster's is fought there. Every look of the remaster's battle
+maps has one (GT_<group>_panel_ui, the group after its last; its RefinedBgMeshNode row (0, -100, 0, 1, 0, 1, 1, 1):
+maps 3, 49 and 116 read). Of the maps of all 54 battles the mod ships (37 maps), the remaster's looks of 100 and 26
+have none; 26 (Yardrow Armory, 0x34A) already had a look of the build's, made from its classic files with panels
+(NEW_LOOKS, 0.9.27). Map 100 keeps the remaster's look, with its day and night lighting (each texture group's
+`lighting_0` and `lighting_1`): `tools/maps.py` reads an FFTOMESH file record by record (`read_look_mesh`, written
+back byte for byte: checked on maps 3, 21, 26, 49, 100 and 116) and `with_panels` adds a panel part after its own,
+built as a built look's (`panel_faces`), over the classic ground. The remaster's own ground gives the same corners to
+all 225 of map 100's panels (and to all 72 of map 26's), so its looks share the classic coordinates there. The build
+(`write_map_looks`) does this for every battle's map (`BATTLE_MAPS`, filled by `write_remixed_scenarios` from the
+records with formations, a menu battle's before they move to the code mod) whose look has none, adds the part's
+RefinedBgMeshNode row, and stops on a battle whose map has no look at all; `check_story_regressions.check_battle_panels`
+checks the built mod (it found only 0x1FB on 0.9.73's build). On the PS1 the formation lights its squares on the
+graves' tops (work/psx/run/shots/ofv-b-*). Not looked at: the tester's frame of the battle is lit as by day, where
+ReMixed's record has 2 and 1 in its +3 and +4 (weather and night, as read).
+
 ## Testing without the Deck (2026-11-05)
 
 `tools/harness.py` is the way in now: `start` boots the game on a hidden desktop (below) with the mod's save folder

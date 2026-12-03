@@ -1,0 +1,22 @@
+# Mirror Match's System Menu, beside dangerous-criminals-pause-place-name.txt: map 116 has only the empty key 10100,
+# and the build's PLACE_NAMES gives the battle (the port's 0x7D) the mod's own row, Secret Arena (100100), on its card
+# and, mid-battle, through the battle's mark (var 0x4E) when var 0x27 is an event the battle ran. Started from the
+# world map as mirror-match-place-name.txt, the party kept for the player (`testmode record`); Tab at the first party
+# turn's command menu (the battle menu's state, 0xC6B1CC, 4) opens the System Menu (state 8), framed as `system-menu`.
+#   python -I tools/quick_test.py --start --stop tests/quick/mirror-match-pause-place-name.txt
+name Mirror Match's System Menu: Secret Arena
+send testmode record
+wait world depth=1 state=0 timeout=30
+scenario 0x7D
+wait log "scenario 0x7D names its place \(PlaceName 100100\), not its map's \(10100\)" press=RETURN every=2 timeout=240
+wait log "formation: screen open" press=RETURN every=2 timeout=120
+formation units=1
+wait peek +0xC6B1CC 04 00 00 00 press=RETURN every=4 timeout=300
+send var 0x27
+send var 0x4E
+# A Tab right as the menu comes up is lost (0.9.80 on the laptop: the menu stayed at state 4); menu-battle-retry.txt
+# waits 12 s. Tab every 3 s, from 6 s on, until the System Menu is up.
+wait seconds 3
+wait peek +0xC6B1CC 08 00 00 00 press=TAB every=3 timeout=30
+wait seconds 1
+shot system-menu

@@ -1,0 +1,28 @@
+# Zalbag as the AI's guest at Eagrose (ReMixed's 0x06F, the port's 0x373: the battle against Dycedarg), where a player
+# sees him fight under the AI. A tester's report (2026-12-03): across a full playthrough his AI never used his job's
+# abilities (Blade of Ruin: Magic Ruin 0x0C4, Power Ruin 0x0C6, Mind Ruin 0x0C7, Speed Ruin 0x0C5, in ReMixed's order).
+# His unit is ReMixed's (its ENTD 0x173: level 42, Arc Knight, Yin Yang Magic as his secondary, a Runeblade). His
+# primary is 0xFF, so his Ruins are rolled as a generic unit's are (PS1 0x8005CE74, the remaster's 0x2781A8): JP from
+# his Squire's level (2, as his Knight's prerequisite: 200 to 299), then each ability in order on its learn chance if he
+# can still pay its price. ReMixed's prices and chances (Magic 350 JP 100%, Power 200 80%, Mind 300 60%, Speed 500 30%)
+# leave him Power Ruin four times in five (0x400000) and never another, on the PS1 as in the port; without it, the first
+# reaction ability (0x000080, 180 JP) half the time. The case checks that he never knows Magic, Mind or Speed Ruin
+# there (the prices, from the English ability table, and the learn chances, from AbilityData, are ReMixed's).
+# Seen 2026-12-03: 0x400000 with 16 JP left, and 0x000080 with 53; ReMixed on the PS1 0x400000. Taught all four, his AI
+# still attacked for seven minutes and never picked one, as ReMixed's did on the PS1 (its action field never showed
+# skillset 0x4B over his turns there). Run with
+#   python -I tools/quick_test.py --restart --stop tests/quick/zalbag-eagrose-ai.txt
+name Eagrose: Zalbag rolls his Ruins as ReMixed does
+send testmode auto
+wait world depth=1 state=0 timeout=20
+setvar 0x6E 0x33
+send stage 0 1710
+scenario 0x373
+wait log "formation: screen open" press=RETURN every=1 timeout=300
+formation units=1
+advance opening every=1.5 timeout=300
+wait unit battle_id=0x8 present=1 timeout=60
+show units
+wait unit battle_id=0x8 present=1 job=0x08 primary=0x4B timeout=5
+wait unit battle_id=0x8 present=1 base_learned&0xB00000=0 timeout=5
+shot zalbag

@@ -334,14 +334,36 @@ internal static unsafe class Harness
             }
             case "buyback":
             {
-                // Seed a gear row for a Den screen test without playing a battle first.
-                if (parts.Length != 3 || !Patches.BuybackStock.Available)
-                    return "error: buyback ITEM AMOUNT (Den hook required)";
+                // buyback ITEM AMOUNT seeds a gear row for a Den screen test without playing a battle first;
+                // buyback ITEM reads one item's stock, buyback alone the whole stock.
+                if (parts.Length > 3 || !Patches.BuybackStock.Available)
+                    return "error: buyback [ITEM [AMOUNT]] (Den hook required)";
+                if (parts.Length == 1)
+                {
+                    var held = Enumerable.Range(1, Patches.TakenEquipment.Items - 1)
+                        .Where(i => Patches.BuybackStock.Count(i) > 0)
+                        .Select(i => $"0x{i:X3}x{Patches.BuybackStock.Count(i)}").ToList();
+                    return held.Count == 0 ? "buyback stock: none" : $"buyback stock: {string.Join(' ', held)}";
+                }
                 var item = Number(parts[1]);
-                var amount = Number(parts[2]);
-                Patches.BuybackStock.Add(item, amount);
+                if (parts.Length == 3)
+                    Patches.BuybackStock.Add(item, Number(parts[2]));
                 return $"buyback item 0x{item:X3}: {Patches.BuybackStock.Count(item)} in stock";
             }
+            case "movefind":
+                // movefind: the Move-Find panels' marks, a letter a panel (Y yellow, R red, - none); movefind near:
+                // the battle's panels moved into the acting unit's move range, opened first (the last with no item
+                // and a trap); movefind tiles: the kinds on their tiles; movefind kinds ITEM TRAP: the kinds they're
+                // drawn in.
+                if (parts.Length == 1)
+                    return Patches.MoveFindPanels.Letters();
+                if (parts[1] == "near")
+                    return Patches.MoveFindPanels.Near();
+                if (parts[1] == "tiles")
+                    return Patches.MoveFindPanels.TileKinds();
+                if (parts[1] == "kinds" && parts.Length == 4)
+                    return Patches.MoveFindPanels.SetKinds(Number(parts[2]), Number(parts[3]));
+                return "error: movefind [near | tiles | kinds ITEM TRAP]";
             case "battlemark":
                 // battlemark off: ReMixed's battles keep no mark (var 0x4E) from now on, as before 0.9.34, so a
                 // mid-battle save made in this run is an older build's; battlemark on: kept again.
@@ -424,7 +446,7 @@ internal static unsafe class Harness
                 return "state | peek ADDR [N] | poke ADDR HEX | var ID | setvar ID VALUE | event HEX PHASE | "
                        + "entries | dispatch KIND [STORY] [MONTH] | dispatchinfo | find text T | find hex H | call ADDR ARGS | "
                        + "snap ADDR N | diff [OLD NEW] | worldpad BITS [FRAMES] | code | line ID [TEXT] | testmode record|auto | "
-                       + "speed 5|3|off | option NAME VALUE | buyback ITEM AMOUNT | battlemark off|on | stage [QUEST [VALUE]] | roads off|on | markers [...] | "
+                       + "speed 5|3|off | option NAME VALUE | buyback ITEM AMOUNT | battlemark off|on | movefind [near | tiles | kinds ITEM TRAP] | stage [QUEST [VALUE]] | roads off|on | markers [...] | "
                        + "act SKILLSET ABILITY foe|ally|INDEX|X,Y[,LEVEL] [TIMES] | act clear | "
                        + "an autopilot step (key K, press B, scenario S, units, action A, ui0-2 A, pad BITS, log T, quit)";
             default:

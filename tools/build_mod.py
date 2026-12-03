@@ -607,6 +607,8 @@ class TableResult:
     checked: int = 0
     disagree: dict[str, int] = field(default_factory=dict)
     conflicts: list[tuple[int, str]] = field(default_factory=list)  # ReMixed changes a field the remaster also changed
+    whole_ai_flags: list[int] = field(default_factory=list)  # abilities given ReMixed's AI flags whole (enhanced)
+    ai_flags_checked: int = 0  # abilities check_ai_flags compared with ReMixed's
 
 
 @dataclass
@@ -4207,8 +4209,11 @@ def map_movement_data(cfg: dict, test_evt: bytes, battle_new: bytes) -> dict:
 # (EVENT/MAPTITLE.BIN, entry map - 1: 26 "Goland Coal City"), and only its events' ShowMapTitle (0x91, which takes no
 # map) shows one, which none of them runs (0x104 filmed on the PC: work/psx/run/shots m104-*, from the scene's fade-in
 # to the formation); the place it gives them is the world map's node they start at. The code mod
-# (MapMovements.PlaceTitle) gives the key here in place of the map's own while the scenario (var 0x27) is one of these:
-# ReMixed's scenario -> the PlaceName key shown (its scene's and its battle's numbers alike: BATTLE_SPLITS).
+# (MapMovements.PlaceTitle) gives the key here in place of the map's own while the scenario (var 0x27) is one of these,
+# or, mid-battle, while the battle's mark (var 0x4E, RemixedScenarios.KeepBattleMark) is: there var 0x27 is the last
+# event the battle ran, and the System Menu still said "Gollund" (a tester on 0.9.77; Dangerous Criminals runs event
+# 0x376 at its first turn). ReMixed's scenario -> the PlaceName key shown (its scene's and its battle's numbers alike:
+# BATTLE_SPLITS).
 ZIEKDEN_FORTRESS, MOUNT_BERVENIA = 14900, 17400  # PlaceName: map 49's name, and map 75's
 # PlaceName rows the mod adds (English, the mod's only text language), key -> text. Past the game's last key (100050),
 # so the table stays in key order for the game's lookup (0x3D3AE8: a search over the rows, or an index from the first
@@ -4247,6 +4252,10 @@ PLACE_NAMES_KEPT = {
     0x0FD: "the Algus campaign's start (ReMixed's 118, 'Trebalt Tunnel', on map 98), on to 0x006's battle: no card"}
 # The port's scenario -> (ReMixed's, its map as the mod's record has it): write_remixed_scenarios fills it.
 SCENARIO_MAPS: dict[int, tuple[int, int]] = {}
+# The port's scenarios that set a battle up (formations in their record, a menu battle's before the build moves them to
+# the code mod) -> the battle's map: write_remixed_scenarios fills it, and write_map_looks gives each map highlight
+# panels where its look has none (maps.with_panels).
+BATTLE_MAPS: dict[int, int] = {}
 
 
 def place_name_rows(cfg: dict, event_code, lengths: bytes, records: dict[int, bytes],
@@ -7934,6 +7943,8 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
                 theirs_f[FORMATION_ID:FORMATION_ID + 2] = formation.to_bytes(2, "little")
                 record[at:at + 2] = formation.to_bytes(2, "little")
             formations.append(bytes(theirs_f))
+        if (u16(record, 9) or u16(record, 11)) and ours not in AFTER_SPLITS.values() and theirs not in TAVERN_EVENTS:
+            BATTLE_MAPS[ours] = record[2]
         # A battle played after a scene (MENU_BATTLES): its formations are for its second run, which the code mod sets
         # up; the record (the scene's run) has none.
         if ours in menu_scenarios and scene is None:
@@ -9974,11 +9985,14 @@ def write_map_looks(cfg: dict) -> str:
     """A look for each of NEW_LOOKS (maps.build_look): its mesh and pictures under bg/ in the mod, and its rows in
     RefinedBgTexture (a texture group's colour and lighting pictures), RefinedBgMeshNode (a row per part) and
     RefinedBgSystemTexture (LOOK_LIGHTS_FROM's, with its pictures), each over the game's placeholder rows for the map.
-    Returns a line for the report."""
+    Then the highlight panels a battle's map lacks (maps.with_panels). Returns a line for the report."""
     import maps
     extract = EXTRACT
     classic = extract / "fftpack" / "map"
-    unpack_once(cfg, "0002.pac", done=lambda: all((classic / f"map_map{n:03d}_gns.bin").exists() for n in NEW_LOOKS))
+    if not BATTLE_MAPS:
+        sys.exit("write_map_looks runs after write_remixed_scenarios, which names the battles' maps (BATTLE_MAPS)")
+    unpack_once(cfg, "0002.pac", done=lambda: all((classic / f"map_map{n:03d}_gns.bin").exists()
+                                                  for n in {*NEW_LOOKS, *BATTLE_MAPS.values()}))
     db = sqlite3.connect(nxd_sqlite(cfg, "refinedbgsystemtexture"))
     lights = [dict(zip(("Key2", "Key3", "DLCFlags", "Comment", "Unknown8", "Unknown10"), row)) for row in db.execute(
         'select Key2, Key3, DLCFlags, Comment, Unknown8, Unknown10 from "RefinedBgSystemTexture" where Key = ? '
@@ -10056,6 +10070,36 @@ def write_map_looks(cfg: dict) -> str:
         nodes[number] = [{"Key2": 0, "Key3": slot, **(PANEL_NODE_ROW if slot == len(look.names) - 1 else NODE_ROW)}
                          for slot in range(len(look.names))]
         done.append(f"{number:03d} ({len(look.groups)} groups, {len(look.mesh):,} bytes)")
+    # Every battle's map (BATTLE_MAPS) has highlight panels, or the build stops. A built look has them; a look of the
+    # remaster's without them (its cutscene maps) gets a panel part (maps.with_panels) and that part's row.
+    panelled = []
+    node_columns = ("Key2", "Key3", *NODE_ROW)
+    node_db = sqlite3.connect(nxd_sqlite(cfg, "refinedbgmeshnode", work_name="refinedbgmeshnode-game"))
+    for number in sorted(set(BATTLE_MAPS.values()) - set(looks)):
+        battles = ", ".join(f"0x{s:X}" for s, m in sorted(BATTLE_MAPS.items()) if m == number)
+        mesh_file = EXTRACT / "bg" / "meshes" / f"map_{number:03d}_mesh.bin"
+        try:
+            unpack_once(cfg, "0000.pac", mesh_file.relative_to(EXTRACT).as_posix())
+        except SystemExit:
+            sys.exit(f"map {number}, the battle of {battles}, has no look of the remaster's and none built (NEW_LOOKS)")
+        data = mesh_file.read_bytes()
+        if maps.PANEL_NAME_END in data:
+            continue
+        polygons, _, _, tiles = maps.classic_map(classic, number)
+        if not any(tile.has_panel for tile in tiles):
+            sys.exit(f"map {number}, the battle of {battles}, has no battle grid for its highlight panels")
+        mesh, slot = maps.with_panels(data, polygons, tiles)
+        (bg / "meshes").mkdir(parents=True, exist_ok=True)
+        (bg / "meshes" / mesh_file.name).write_bytes(mesh)
+        rows = [dict(zip(node_columns, row)) for row in node_db.execute(
+            f'select {", ".join(node_columns)} from "RefinedBgMeshNode" where Key = ? order by Key2, Key3', (number,))]
+        if any(row["Key3"] >= slot for row in rows):
+            sys.exit(f"map {number}'s RefinedBgMeshNode rows name a part past its mesh's own")
+        nodes[number] = rows + [{"Key2": arrangement, "Key3": slot, **PANEL_NODE_ROW}
+                                for arrangement in sorted({row["Key2"] for row in rows} or {0})]
+        panelled.append(f"{number:03d} for {battles} ({sum(t.has_panel for t in tiles)} tiles)")
+    node_db.close()
+    done.append(f"highlight panels added to the remaster's {', '.join(panelled) or 'none'}")
     # An edited map's animations and polygon conditions become the placeholder row (all zero) of a map without any.
     anims = {number: [{"Key2": 0, "Unknown0": 0, "Unknown4": 0, "Unknown8": 0}] for number in REMIXED_MAP_EDITS}
     polygons = {number: [{"Key2": 0, "DLCFlags": 0, "Unknown4": 0, "Unknown8": 0, "UnknownC": 0,
@@ -10575,6 +10619,76 @@ def hold_back_abilities(spec: TableSpec, rid: int, fields: Fields, held: dict[in
     return out
 
 
+def remixed_defines(scus_old: bytes, scus_new: bytes, ability: int) -> bool:
+    """Whether ReMixed changes an ability's common row or its attributes (it defines the ability, or reworks it)."""
+    common = ABILITIES + ability * 8
+    if scus_old[common : common + 8] != scus_new[common : common + 8]:
+        return True
+    if ability >= 0x170:
+        return False
+    at = ABILITY_ATTRIBUTES + ability * 14
+    return scus_old[at : at + 14] != scus_new[at : at + 14]
+
+
+def new_ability_ai_flags(spec: TableSpec, result: TableResult, scus_old: bytes, scus_new: bytes,
+                         template: dict[int, dict]) -> list[int]:
+    """Give an ability ReMixed puts in a slot the PS1 left empty its AI flags whole. Returns the abilities given them.
+
+    The build applies ReMixed's flag changes onto the remaster's value, to keep what the remaster added to an
+    ability. A slot whose AI flags are empty in vanilla had no ability on the PS1, and the remaster's flags there
+    belong to its own leftover entry (the "UNUSED" abilities of 0x0B8, 0x0DB, 0x0DC and 0x165-0x16E), not to the one
+    ReMixed made. Merged, they told the AI that ReMixed's new weapon skills break equipment (Unequip on 0x169-0x16D),
+    that Vile Scar and Sanctus Flare (0x167, 0x16E) only hit allies (OnlyHitsAlliesOrSelf), that the Dark Knight's
+    0x0B8 and 0x0DB hurt HP too, and let the AI use 0x0DC, which ReMixed's never does. A tester asked about Zalbag's
+    Blade of Ruin (2026-12-03), whose flags were ReMixed's already; this was found checking every ability's.
+    """
+    if spec.xml != "AbilityData":
+        return []
+    given = []
+    for rid in range(spec.count):
+        start = spec.offset + rid * spec.size
+        old, new = scus_old[start : start + spec.size], scus_new[start : start + spec.size]
+        if int.from_bytes(old[4:8], "little") or not remixed_defines(scus_old, scus_new, rid):
+            continue
+        theirs = template.get(rid, {}).get("AIBehaviorFlags")
+        flags = spec.decode(new)["AIBehaviorFlags"]
+        if theirs is None or flag_set(theirs) == flags:
+            continue
+        result.entries.setdefault(rid, {})["AIBehaviorFlags"] = flags
+        given.append(rid)
+    return given
+
+
+def check_ai_flags(spec: TableSpec, result: TableResult, scus_old: bytes, scus_new: bytes,
+                   template: dict[int, dict], exempt: set[int]) -> int:
+    """The offline check of every ability's AI flags as the enhanced build leaves them (the remaster's, with what
+    this build writes over them) against ReMixed's on the PS1. Every ability ReMixed defines must be usable by the AI
+    exactly where ReMixed's is (its byte 7's 0x80, "used by enemies"), and one in a slot the PS1 left empty must have
+    ReMixed's flags and no others. `exempt`: slots whose row stays the remaster's (its own abilities, such as Chant).
+    Stops the build otherwise; returns how many abilities it checked."""
+    if spec.xml != "AbilityData":
+        return 0
+    wrong = []
+    checked = 0
+    for rid in range(spec.count):
+        if (rid in exempt or rid not in template or "AIBehaviorFlags" not in template[rid]
+                or not remixed_defines(scus_old, scus_new, rid)):
+            continue
+        start = spec.offset + rid * spec.size
+        old, new = scus_old[start : start + spec.size], scus_new[start : start + spec.size]
+        theirs = spec.decode(new)["AIBehaviorFlags"]
+        ours = result.entries.get(rid, {}).get("AIBehaviorFlags")
+        ours = flag_set(template[rid]["AIBehaviorFlags"]) if ours is None else ours
+        checked += 1
+        if ("UsableByAI" in ours) != ("UsableByAI" in theirs):
+            wrong.append(f"0x{rid:03X} {'is' if 'UsableByAI' in ours else 'is not'} usable by the AI, unlike ReMixed's")
+        elif not int.from_bytes(old[4:8], "little") and ours != theirs:
+            wrong.append(f"0x{rid:03X} has {', '.join(sorted(ours ^ theirs))} unlike ReMixed's")
+    if wrong:
+        sys.exit("abilities' AI flags differ from ReMixed's (new_ability_ai_flags): " + "; ".join(wrong))
+    return checked
+
+
 def keep_remaster_jobs(spec: TableSpec, result: TableResult) -> None:
     """Leave out ReMixed's changes to the job rows the remaster's story still uses as vanilla's (REMASTER_KEPT_JOBS)."""
     if spec.xml != "JobData":
@@ -11051,7 +11165,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.80"
+RELEASE_VERSION = "0.9.81"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:
@@ -11142,6 +11256,16 @@ def write_report(builds: list[tuple[str, list[TableResult]]], overrides: Overrid
             lines.append(f"| {r.spec.xml} | {written} | {fields_written} | {check} | {len(r.conflicts)} | {left_out} |")
         lines += ["", "Left out on purpose:", ""] + left_out_lines(target_results)
         if target == "enhanced":
+            ability_data = next((r for r in target_results if r.spec.xml == "AbilityData"), None)
+            if ability_data is not None:
+                given = [a for a in ability_data.whole_ai_flags if a in ability_data.entries]
+                lines += [
+                    f"- AI flags: {ability_data.ai_flags_checked} abilities ReMixed defines checked against its PS1 "
+                    "flags (check_ai_flags: usable by the AI where ReMixed's are, and a new ability's flags exactly "
+                    "ReMixed's). Abilities in slots the PS1 left empty take ReMixed's flags whole, not merged onto the "
+                    "remaster's leftover entry there (new_ability_ai_flags): "
+                    + (", ".join(f"0x{a:03X}" for a in given) or "none") + ".",
+                ]
             lines += [
                 "- ReMixed's gendered Bard/Dancer slots aren't ported: its Dark Knight (job 0x5B's row, the Darkness",
                 "  skillset in Sing's slot 0x16, the Bard slot's unlock row 16) goes to the remaster's own Dark Knight",
@@ -11370,6 +11494,8 @@ def main() -> None:
                                  (held_classic if classic else held) if hands_out else None,
                                  vanilla_homes, links if classic else None)
             keep_remaster_jobs(spec, result)
+            if not classic:  # classic's defaults are the PS1's: nothing of the remaster's to replace
+                result.whole_ai_flags = new_ability_ai_flags(spec, result, source_old, source_new, template)
             if not classic and spec.xml in ("JobData", "JobCommandData", "JobNeedLevelData"):
                 relocate_dark_knight(spec, result, source_old, source_new, template, held, vanilla_homes)
             keep_vanilla = {rid: coupled_reason for rid in coupled.get(spec.xml, set())}
@@ -11387,6 +11513,8 @@ def main() -> None:
                 result.conflicts = [c for c in result.conflicts if c[0] != rid]
                 for f in result.entries.pop(rid):
                     result.skipped.append((rid, f, keep_vanilla[rid]))
+            if not classic:
+                result.ai_flags_checked = check_ai_flags(spec, result, source_old, source_new, template, set(keep_vanilla))
             if spec.xml == "JobData":
                 hold_custom_monster_graphics(result, scus_old, scus_new, drawn_classic if classic else drawn_monsters)
             if spec.xml == "JobCommandData" and not classic:

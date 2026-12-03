@@ -179,8 +179,9 @@ def describe(wanted: dict[str, int]) -> str:
 
 
 # Jobs by the remaster's job index (Squire 0 ... Mime 19, the Dark Knight 20) whose learned abilities, JP and total JP
-# are fields.
-JOB_FIELDS = {"archer": 3, "bard": 17, "dancer": 18, "dark_knight": 20}
+# are fields. "base" is index 0: the Squire's for a generic unit, a special character's own job's otherwise (Zalbag's
+# Blade of Ruin: `base_learned&0xF00000=0xF00000`, its four abilities learned).
+JOB_FIELDS = {"base": 0, "archer": 3, "bard": 17, "dancer": 18, "dark_knight": 20}
 # Where a record keeps the unlocked jobs (3 bytes, the high first: 0x800000 the Squire), the learned abilities (3 bytes a
 # job, the high first), the JP and the total JP (halfwords): a roster record's, and a battle unit's (the PS1's +0x96,
 # +0x99, +0xDC and +0x104, moved as the Event Instruction Upgrade's unit fields move them).

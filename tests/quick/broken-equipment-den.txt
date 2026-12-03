@@ -1,5 +1,9 @@
-# A player's Grand Helmet broken by Rend is sold at the Poachers' Den after battle.
-# Run with python -I tools/quick_test.py --start --location 24 --stop tests/quick/broken-equipment-den.txt
+# A player's Grand Helmet broken by Rend is sold at the Poachers' Den after battle, and stays there: back on the world
+# map, and through a save and its load (a tester on 0.9.73, 2026-12-02: "Just had my Genji armor broken, went in to
+# buyback, but it doesn't look like anything populated"; until 2026-12-03 the battle end's write of the game into its
+# slot, taken for a new game, emptied the stock, Patches/BuybackStock.cs). The save is the autosave the battle's end
+# makes; the restart's Continue loads it, the newest.
+# Run with python -I tools/quick_test.py --restart --location 24 --stop tests/quick/broken-equipment-den.txt
 name Broken equipment goes to the Poachers' Den
 send testmode record
 wait world depth=1 state=0 timeout=20
@@ -18,3 +22,10 @@ expect peek +0x11A7C9C 00
 defeat
 wait log "buyback: item 0x09C, stock 0 -> 1" press=RETURN every=3 timeout=240
 expect peek +0x11A7C9C 00
+advance world timeout=200
+wait seconds 3
+shot world-after-battle
+expect reply "buyback item 0x09C: 1 in stock" buyback 0x9C
+wait log "buyback: saved 1 item.s. for a game save" timeout=60
+restart keep-saves
+expect reply "buyback item 0x09C: 1 in stock" buyback 0x9C

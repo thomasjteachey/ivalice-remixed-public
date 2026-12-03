@@ -5,9 +5,8 @@
 # map's 12700 while the scenario runs (MapMovements.PlaceTitle). The scene is skipped (`scenario 0x375 noted`: the
 # battle set up as after it), with the party and flags dangerous-criminals.txt gives it. Framed: the formation's card
 # as it fades in (`card-NNNN`, tenths of a second after the name is asked for, which is just before the card shows;
-# full at card-0030). The battle's System Menu asks the same function for its place name, but isn't framed here: at a
-# first turn given by CT (poke +0x41) the turn flag comes before the command menu, and ReMixed's opening event 886
-# runs then, so Tab landed on neither (2026-12-02).
+# full at card-0030). The battle's System Menu asks the same function mid-battle, with var 0x27 at the event 886 the
+# first turn runs: dangerous-criminals-pause-place-name.txt frames it.
 #   python -I tools/quick_test.py --start --stop tests/quick/dangerous-criminals-place-name.txt
 name Dangerous Criminals' place name: Ziekden Fortress
 wait world depth=1 state=0 timeout=30

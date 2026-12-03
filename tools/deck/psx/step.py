@@ -14,6 +14,14 @@ Buttons: CROSS SQUARE TRIANGLE CIRCLE START SELECT UP DOWN LEFT RIGHT L1 R1 L2 R
                              RAM, by PS1 address (hex)
     defeat [id=HEX ...]      the battle's deployed enemies: HP 0 and Dead, as the remaster harness's defeat does; with
                              id=, only the units of those battle ids (+0x161, the battle data's unit id), of any team
+    units                    the battle's units: battle id, sprite set, job, +5 (team 0x30, the player's to command 0x08),
+                             HP, skillsets (+0x12 primary, +0x13 secondary), the base job's learned abilities (+0x99,
+                             3 bytes, the high first: a special job's own skillset), the action's skillset and ability
+                             (+0x16F, +0x170: found with Dycedarg's Shellbust Stab, 0x46 and 0x0A0) and its charge
+                             (+0x15D, 0xFF none)
+    aiparty                  the player's units handed to the AI (+5 & ~0x08), as a guest is
+    watch FRAMES [EVERY]     FRAMES frames, every EVERY (default 10) logging each unit whose action (skillset, ability) changed
+                             (its battle id, job and the ability), and shots of the first frame of each (watch-*.png)
     scenario HEX             from the state wm: start ReMixed's scenario HEX (the cursor to Mandalia Plains, Circle, and
                              the scenario written into var 0x27 in place of Mandalia's 5); film what follows
     instrument | counters    count the world map's window callbacks (WLDCORE 0x8009E690, 57 types) through stubs at
@@ -65,6 +73,37 @@ for command in " ".join(sys.argv[2:]).split(";"):
                 emu.poke(at + 0x58, bytes([u[0x58] | 0x20]))
                 emu.poke(at + 0x1BB, bytes([u[0x1BB] | 0x20]))
                 log(f"defeated unit {k} (job {u[3]:02X})")
+    elif op in ("units", "aiparty", "watch"):
+        def unit_list():
+            out = []
+            for k in range(21):
+                u = emu.peek(0x801908CC + k * 0x1C0, 0x1C0)
+                if (u[1] != 0xFF or u[0x161] != 0xFF) and (u[0] or u[0x161]):  # a slot in use
+                    out.append((k, u))
+            return out
+        if op == "units":
+            for k, u in unit_list():
+                log(f"unit {k:2} id 0x{u[0x161]:02X} sprite 0x{u[0]:02X} job 0x{u[3]:02X} +5 0x{u[5]:02X} "
+                    f"hp {u[0x28] | u[0x29] << 8} skillsets 0x{u[0x12]:02X} 0x{u[0x13]:02X} "
+                    f"learned {u[0x99]:02X}{u[0x9A]:02X}{u[0x9B]:02X} action 0x{u[0x16F]:02X}:0x{u[0x170] | u[0x171] << 8:03X} "
+                    f"charge 0x{u[0x15D]:02X}")
+        elif op == "aiparty":
+            for k, u in unit_list():
+                if u[5] & 0x08:
+                    emu.poke(0x801908CC + k * 0x1C0 + 5, bytes([u[5] & ~0x08 & 0xFF]))
+                    log(f"unit {k} (id 0x{u[0x161]:02X}, job 0x{u[3]:02X}) handed to the AI")
+        else:
+            every = int(p[2]) if len(p) > 2 else 10
+            last = {k: (u[0x16F], u[0x170] | u[0x171] << 8) for k, u in unit_list()}
+            for frame in range(0, int(p[1]), every):
+                emu.run(every)
+                for k, u in unit_list():
+                    action = u[0x170] | u[0x171] << 8
+                    if (u[0x16F], action) != last.get(k):
+                        last[k] = (u[0x16F], action)
+                        log(f"frame {frame + every}: unit {k} (id 0x{u[0x161]:02X}, job 0x{u[3]:02X}) "
+                            f"action 0x{u[0x16F]:02X}:0x{action:03X} charge 0x{u[0x15D]:02X} hp {u[0x28] | u[0x29] << 8}")
+                        emu.shot(os.path.join(SHOTS, f"watch-{frame + every:06d}-{k}.png"))
     elif op == "instrument":  # count each window type's callback calls
         for i in range(57):
             entry = 0x8009E690 + 4 * i

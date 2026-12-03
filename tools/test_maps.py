@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import struct
 import sys
 import unittest
 from pathlib import Path
@@ -65,6 +66,48 @@ class PanelTests(unittest.TestCase):
                   for k in range(4)]
         self.assertGreater(len(maps.tile_panels(t, ground)), 2)
         self.assertAlmostEqual(lowest_clearance(t, ground), maps.PANEL_LIFT, places=4)
+
+
+def panelless_mesh() -> tuple[bytes, list, list]:
+    """A 2 x 1 map's look without highlight panels (a cutscene map's, as the remaster's Cemetery), its polygons and its
+    grid: one ground quad on each tile, the second tile a step up."""
+    polygons = []
+    for x, height in ((0, 0), (1, 1)):
+        p = quad([(28 * x, 12 * height, 28), (28 * x + 28, 12 * height, 28), (28 * x, 12 * height, 0),
+                  (28 * x + 28, 12 * height, 0)])
+        p.index, p.tile, p.normals, p.uvs = x, bytes([0, x]), ((0, -4096, 0),) * 4, ((0, 0), (16, 0), (0, 16), (16, 16))
+        polygons.append(p)
+    look = maps.look_from(7, polygons, [[0] * 16], bytes(maps.TEXTURE_BYTES * 2), [])
+    mesh = maps.read_look_mesh(look.mesh)
+    mesh.used -= 1  # look_from names its (here empty) panel part last
+    mesh.names[mesh.used] = bytes(32)
+    return maps.write_look_mesh(mesh), polygons, [tile(0, 0, 0), tile(1, 0, 1)]
+
+
+class LookMeshTests(unittest.TestCase):
+    def test_a_mesh_is_written_back_as_it_was_read(self) -> None:
+        data, _, _ = panelless_mesh()
+        self.assertEqual(maps.write_look_mesh(maps.read_look_mesh(data)), data)
+
+    def test_panels_are_added_in_a_part_of_their_own_after_the_looks_own(self) -> None:
+        data, polygons, tiles = panelless_mesh()
+        before = maps.read_look_mesh(data)
+        out, slot = maps.with_panels(data, polygons, tiles)
+        after = maps.read_look_mesh(out)
+        self.assertEqual(slot, before.used)
+        self.assertEqual(after.name_list, before.name_list + ["GT_1_panel_ui"])
+        self.assertIn(maps.PANEL_NAME_END, out)
+        self.assertEqual(after.counts["tq"], before.counts["tq"] + 8)  # a quad over each tile
+        self.assertEqual(len(after.pool), len(before.pool) + 8)
+        # The look's own quads keep their place, their part and their bytes; the panels follow them, 0.2 over the grid.
+        quads = before.counts["tq"]
+        self.assertEqual(after.corners[:quads], before.corners[:quads])
+        self.assertEqual(after.uvs[:quads], before.uvs[:quads])
+        self.assertEqual(bytes(after.parts[quads:quads + 8]), bytes([slot]) * 8)
+        heights = sorted({round(-struct.unpack_from("<3f", c)[1], 3) for c in after.corners[quads:quads + 8]})
+        self.assertEqual(heights, [maps.PANEL_LIFT, 12 + maps.PANEL_LIFT])
+        with self.assertRaises(ValueError):
+            maps.with_panels(out, polygons, tiles)
 
 
 if __name__ == "__main__":

@@ -21,8 +21,8 @@ namespace IvaliceRemixed.Patches;
 /// those bits instead of the save's, and the pick-up (0x271CA8) to give the other item when the rolled one is taken.
 /// The battle's bits are read from the save at the battle's first check. ReMixed rolls before its check, and a panel
 /// whose common item was taken this battle gives nothing on a roll for it; here the roll comes at the pick-up, so it
-/// gives the rare one if that's left (only in the battle of a panel's first find). Not here: the highlighted panels
-/// (display).</para>
+/// gives the rare one if that's left (only in the battle of a panel's first find). The highlighted panels (0x8015C300,
+/// the display) are <see cref="MoveFindPanels"/>.</para>
 /// <para>ReMixed's story lock (0x8015C100 at the map load): with the story progress (var 0x6E) below the map's point in
 /// its table (0x8015C000, a byte per map; the build's remixed-move-find-lock.bin), each panel's rare item is its common
 /// one for the battle and every rare counts as taken, so a find before that point gives the common item, and the save's

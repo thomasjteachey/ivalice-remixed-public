@@ -416,6 +416,25 @@ def face_normal(points: list) -> tuple:
     return tuple(int(round(c / length * 4096)) for c in n)
 
 
+def panel_faces(polygons: list, tiles: list) -> list:
+    """The highlight panels over a map's grid: [(kind, corners, normals, uvs, words)] in the mesh's order, a panel's
+    words its tile, no classic polygon, and render PANEL_RENDER. Over `polygons`, the classic map's (their tile word)."""
+    ground = {}
+    for p in polygons:
+        if p.textured and p.tile != UNBOUND_TILE:
+            ground.setdefault(p.tile, []).append(p)
+    faces = []
+    for tile in tiles:
+        if not tile.has_panel:
+            continue
+        for kind, points, uvs in tile_panels(tile, ground.get(tile.key, [])):
+            words = [tile.key + b"\xff\xff", b"\x00\x00\xff\xff"]
+            words += [QUAD_THIRD["tq"]] if kind == "tq" else []
+            words.append(struct.pack("<H", PANEL_RENDER) + b"\xff\xff")
+            faces.append((kind, points, [face_normal(points)] * len(points), uvs, words))
+    return faces
+
+
 def build_look(folder: Path, number: int) -> Look:
     """The enhanced look of map `number` from its classic files in `folder` (see the module's notes)."""
     polygons, palettes, raw, tiles = classic_map(folder, number)
@@ -450,19 +469,8 @@ def look_from(number: int, polygons: list, palettes: list, pixels: bytes, tiles:
         faces.append((p.kind, [tuple(float(n) for n in p.corners[c]) for c in order],
                       [p.normals[c] for c in order] if p.textured else [], [uvs[c] for c in order] if p.textured else [],
                       2 + group_of[p.palette] if p.textured else 1, group_of.get(p.palette), words))
-    ground = {}
-    for p in polygons:
-        if p.textured and p.tile != UNBOUND_TILE:
-            ground.setdefault(p.tile, []).append(p)
-    for tile in tiles:
-        if not tile.has_panel:
-            continue
-        for kind, points, uvs in tile_panels(tile, ground.get(tile.key, [])):
-            words = [tile.key + b"\xff\xff", b"\x00\x00\xff\xff"]
-            words += [QUAD_THIRD["tq"]] if kind == "tq" else []
-            words.append(struct.pack("<H", PANEL_RENDER) + b"\xff\xff")
-            normal = face_normal(points)
-            faces.append((kind, points, [normal] * len(points), uvs, len(names) - 1, panel_group, words))
+    for kind, points, normals, uvs, words in panel_faces(polygons, tiles):
+        faces.append((kind, points, normals, uvs, len(names) - 1, panel_group, words))
     faces.sort(key=lambda f: HD_KINDS.index(f[0]))
     parts, positions, words, normals, uv_index, groups, pool = bytearray(), [], [], [], [], [], []
     counts = {kind: 0 for kind in HD_KINDS}
@@ -505,3 +513,105 @@ def look_from(number: int, polygons: list, palettes: list, pixels: bytes, tiles:
         pictures[lighting + ".tga"] = light
         group_pictures[k] = (colour, lighting)
     return Look(bytes(out), pictures, group_pictures, names)
+
+
+# A look of the remaster's with no highlight panels: its cutscene maps (map 100, the Cemetery of its ending; 26,
+# Yardrow Armory, has a look of the build's) have none, as no battle of the remaster's is fought on them. A battle there
+# showed no tiles to deploy on and no lit cursor, and the cursor went into the ground (a tester on 0.9.80, Of Vagrants on
+# map 100). with_panels gives such a look the part the remaster's battle maps have (GT_<group>_panel_ui, the group
+# after its last), its other bytes as they are; the panels are built as a built look's are (panel_faces), over the
+# classic map's ground, which the remaster's looks share (its own ground gives the same corners to all 225 of map
+# 100's panels, and to all 72 of map 26's).
+PANEL_NAME_END = b"_panel_ui\x00"
+
+
+@dataclass
+class LookMesh:
+    """An enhanced mesh file as read (one block; see the module's notes), each record's bytes as the file has them."""
+    header: bytes                   # 0x30 bytes
+    names: list                     # 32 raw name slots of 32 bytes
+    used: int                       # name slots used
+    counts: dict                    # corners of each kind (HD_KINDS)
+    tail: bytes                     # the block's 3 u32 after V
+    parts: bytearray                # a corner's part (name slot)
+    corners: list                   # 16 bytes a corner: x, y, z float32 and its word
+    normals: list                   # 8 bytes a textured corner
+    uvs: list                       # 32 bytes a textured corner: its UV pool entry, 0, its texture group, ...
+    pool: list                      # 28 bytes an entry: its texture group, u, v, ...
+    repeats: bytes                  # 32 x 16 bytes
+
+    @property
+    def name_list(self) -> list:
+        return [raw.split(b"\0")[0].decode("ascii", "replace") for raw in self.names[:self.used]]
+
+
+def read_look_mesh(data: bytes) -> LookMesh:
+    """An enhanced mesh file (FFTOMESH, one block) as its records."""
+    if data[:8] != b"FFTOMESH":
+        raise ValueError("not an enhanced mesh")
+    number, blocks = struct.unpack_from("<2I", data, 8)
+    if blocks != 1:
+        raise ValueError(f"map {number}'s mesh has {blocks} blocks; one is read")
+    at = 0x30
+    names = [data[at + 32 * k:at + 32 * (k + 1)] for k in range(32)]
+    at += 32 * 32
+    used, *counts, pool_size = struct.unpack_from("<6I", data, at)
+    tail = data[at + 24:at + 36]
+    at += 36
+    counts = dict(zip(HD_KINDS, counts))
+    total, textured = sum(counts.values()), counts["tq"] + counts["tt"]
+    mesh = LookMesh(data[:0x30], names, used, counts, tail, bytearray(data[at:at + total]), [], [], [], [], b"")
+    at += total
+    for size, rows, n in ((16, mesh.corners, total), (8, mesh.normals, textured), (32, mesh.uvs, textured),
+                          (28, mesh.pool, pool_size)):
+        rows += [data[at + size * k:at + size * (k + 1)] for k in range(n)]
+        at += size * n
+    mesh.repeats = data[at:at + 32 * 16]
+    if at + 32 * 16 != len(data):
+        raise ValueError(f"map {number}'s mesh is {len(data)} bytes, its block {at + 32 * 16}")
+    return mesh
+
+
+def write_look_mesh(mesh: LookMesh) -> bytes:
+    out = bytearray(mesh.header) + b"".join(mesh.names)
+    out += struct.pack("<6I", mesh.used, *(mesh.counts[kind] for kind in HD_KINDS), len(mesh.pool)) + mesh.tail
+    out += mesh.parts + b"".join(mesh.corners) + b"".join(mesh.normals) + b"".join(mesh.uvs) + b"".join(mesh.pool)
+    return bytes(out + mesh.repeats)
+
+
+def with_panels(data: bytes, polygons: list, tiles: list) -> tuple:
+    """An enhanced mesh file with highlight panels over the battle grid `tiles` (on the classic `polygons`) in a part
+    of their own, after its own parts: (the file, the part's name slot). Its other records are kept as they are."""
+    mesh = read_look_mesh(data)
+    names = mesh.name_list
+    if any(name.endswith("_panel_ui") for name in names):
+        raise ValueError("the mesh has highlight panels already")
+    if mesh.used >= 32:
+        raise ValueError("the mesh's block has no name slot left for its panels")
+    groups = {struct.unpack_from("<I", entry, 8)[0] for entry in mesh.uvs}
+    groups |= {struct.unpack_from("<I", entry)[0] for entry in mesh.pool}
+    groups |= {int(name.split("_")[1]) for name in names if name.startswith("GT_") and name.split("_")[1].isdigit()}
+    group, part = max(groups, default=-1) + 1, mesh.used
+    name = PANEL_PART.format(group=group).encode("ascii")
+    mesh.names[part] = name + b"\0" + b"\xfe" * (31 - len(name))
+    mesh.used += 1
+    added = {kind: ([], [], []) for kind in ("tq", "tt")}  # corners, normals, uvs
+    for kind, points, normals, uvs, words in panel_faces(polygons, tiles):
+        corners, normal_rows, uv_rows = added[kind]
+        for point, normal, uv, word in zip(points, normals, uvs, words):
+            corners.append(struct.pack("<3f", *point) + word)
+            normal_rows.append(struct.pack("<3h", *normal) + bytes(2))
+            uv_rows.append(struct.pack("<3I", len(mesh.pool), 0, group) + bytes(20))
+            mesh.pool.append(struct.pack("<I2f", group, *uv) + bytes(16))
+    quads = mesh.counts["tq"]
+    textured = quads + mesh.counts["tt"]
+    (quad_corners, quad_normals, quad_uvs), (tri_corners, tri_normals, tri_uvs) = added["tq"], added["tt"]
+    mesh.corners = (mesh.corners[:quads] + quad_corners + mesh.corners[quads:textured] + tri_corners
+                    + mesh.corners[textured:])
+    mesh.parts = (mesh.parts[:quads] + bytes([part]) * len(quad_corners) + mesh.parts[quads:textured]
+                  + bytes([part]) * len(tri_corners) + mesh.parts[textured:])
+    mesh.normals = mesh.normals[:quads] + quad_normals + mesh.normals[quads:] + tri_normals
+    mesh.uvs = mesh.uvs[:quads] + quad_uvs + mesh.uvs[quads:] + tri_uvs
+    mesh.counts["tq"] += len(quad_corners)
+    mesh.counts["tt"] += len(tri_corners)
+    return write_look_mesh(mesh), part

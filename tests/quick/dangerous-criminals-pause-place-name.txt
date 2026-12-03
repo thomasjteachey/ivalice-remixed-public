@@ -1,0 +1,32 @@
+# Dangerous Criminals' System Menu (a tester on 0.9.77: the card read Ziekden Fortress, but the menu that pausing
+# opens still said "Gollund"). The card asks for the map's name as the battle is set up, while var 0x27 is the battle
+# (the port's 0x375); the System Menu asks mid-battle, where var 0x27 is the last event the battle ran, and the first
+# turn runs event 886 (0x376, Hirame's lines). The code mod (MapMovements.PlaceTitle) now also asks the battle's mark
+# (var 0x4E, the battle's own scenario from its first walk on) when var 0x27 names no place. Set up as
+# dangerous-criminals-place-name.txt (the scene skipped: `scenario 0x375 noted`), with the party kept for the player
+# (`testmode record`), so the first party turn waits at its command menu (the battle menu's state, 0xC6B1CC, 4);
+# Tab there opens the System Menu (state 8), framed as `system-menu`.
+#   python -I tools/quick_test.py --start --stop tests/quick/dangerous-criminals-pause-place-name.txt
+name Dangerous Criminals' System Menu: Ziekden Fortress
+send testmode record
+wait world depth=1 state=0 timeout=30
+copy roster 0 3 sprites=0x1E job=0x1E name_id=0x1E right_hand=0x13
+copy roster 0 7 sprites=0x35 job=0x49 name_id=0x36
+setvar 0x2ED 1
+scenario 0x375 noted
+wait log "scenario 0x375 sets its battle up after event 0x[0-9A-F]+'s scene" timeout=60
+wait log "scenario 0x375 names its place \(PlaceName 14900\), not its map's \(12700\)" timeout=120
+wait log "formation: screen open" press=RETURN every=2 timeout=120
+formation units=1
+wait log "event 886.s message (14|37) shown" press=RETURN every=2 timeout=180
+advance opening every=2 shots=0 timeout=60
+wait peek +0xC6B1CC 04 00 00 00 timeout=240
+send var 0x27
+send var 0x4E
+# A Tab right as the menu comes up is lost (0.9.80 on the laptop: the menu stayed at state 4); menu-battle-retry.txt
+# waits 12 s. Tab every 3 s, from 6 s on, until the System Menu is up.
+wait seconds 3
+wait peek +0xC6B1CC 08 00 00 00 press=TAB every=3 timeout=30
+wait log "battle 0x375 names its place \(PlaceName 14900\), not its map's \(12700\), with var 0x27 at its event 0x[0-9A-F]+" timeout=10
+wait seconds 1
+shot system-menu

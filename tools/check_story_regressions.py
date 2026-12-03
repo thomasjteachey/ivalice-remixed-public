@@ -320,10 +320,35 @@ def check_yardrow_battle() -> str:
         clear_fade = [(0x4D, bytes([0x1E])), (0xF1, bytes([0x1E, 0x00])), (0x0D, bytes([end]))]
         if not any(opening[k:k + len(clear_fade)] == clear_fade for k in range(len(opening))):
             raise AssertionError(f"scenario 0x{battle:X}'s opening does not clear and wait out its scene's fade")
-    mesh = SCRIPT.parents[1] / "bg" / "meshes" / "map_026_mesh.bin"
-    if b"_panel_ui\x00" not in mesh.read_bytes():
-        raise AssertionError("Yardrow Armory's enhanced mesh has no tile highlights")
-    return "Yardrow Armory: battle map and tracks, tile panels, opening fade cleared"
+    return "Yardrow Armory: battle map and tracks, opening fade cleared"
+
+
+REMASTER_MESHES = ROOT / "work" / "remaster" / "extract" / "enhanced" / "bg" / "meshes"
+
+
+def check_battle_panels() -> str:
+    """Every battle's map has highlight panels (build_mod.py BATTLE_MAPS, maps.with_panels): the mod's look of it, else
+    the remaster's, has a GT_<group>_panel_ui part. Without one the formation showed no tiles to deploy on and no lit
+    cursor, and the cursor went into the ground (Of Vagrants on map 100, the remaster's Cemetery; Yardrow Armory's
+    battle on map 26 before it had a look of the mod's)."""
+    records, _, menu = scenario_sections(SCENARIOS.read_bytes())
+    by_id = {int.from_bytes(r[:2], "little"): r for r in records}
+    battles = {number: r[2] for number, r in by_id.items() if any(r[9:13])}
+    battles |= {number: by_id[number][2] for number in menu}
+    missing, ours = [], set()
+    for number, map_number in sorted(battles.items()):
+        name = f"map_{map_number:03d}_mesh.bin"
+        mesh = SCRIPT.parents[1] / "bg" / "meshes" / name
+        if mesh.exists():
+            ours.add(map_number)
+        else:
+            mesh = REMASTER_MESHES / name
+        if not mesh.exists() or b"_panel_ui\x00" not in mesh.read_bytes():
+            missing.append(f"0x{number:X} (map {map_number}{'' if mesh.exists() else ', no look'})")
+    if missing:
+        raise AssertionError("battles on a map with no highlight panels: " + ", ".join(missing))
+    return (f"Highlight panels: the maps of all {len(battles)} battles ({len(set(battles.values()))} maps; the mod's "
+            f"look of {', '.join(str(m) for m in sorted(ours))})")
 
 
 def check_primaries() -> str:
@@ -767,6 +792,7 @@ def check() -> list[str]:
             "Riders: the river camp's battle run seats its five, its choice keeps their team pointers, "
             "0x0FB's battle seats its three",
             check_places(), check_primaries(), check_map_reloads(), check_yardrow_battle(), check_yuguo_woods(),
+            check_battle_panels(),
             check_lich_dialogue_layout(),
             check_extended_statuses(),
             check_bervenia(), check_continued_battles()]

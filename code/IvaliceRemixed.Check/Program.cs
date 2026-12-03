@@ -5031,6 +5031,16 @@ internal static unsafe class SelfTest
             var unlocked = Look();
             Check($"the story lock: before its point {locked}, a rare roll takes {lockedTake}, then {lockedAfter}; after it {unlocked}",
                   locked == "0xF0/0xF0" && lockedTake == "0xF0" && lockedAfter == "nothing" && unlocked == "0xE0/0xF0");
+            // The panels' colours in a Move-Find unit's range (0x8015C300), something left / both taken, for flags 0x10
+            // (an item, no trap), 0x30 (no item, no trap), 0x01 (an item and a trap), 0x11 (the trap off), 0x00 (an
+            // item, no trap bit): I yellow, T a trap (magenta, red here), N the range alone.
+            var colours = string.Join(" ", new byte[] { 0x10, 0x30, 0x01, 0x11, 0x00 }.Select(f =>
+                $"{MoveFindPanels.MarkFor(f, true).ToString()[0]}{MoveFindPanels.MarkFor(f, false).ToString()[0]}"));
+            Check($"the panels' colours: {colours}", colours == "IN TN IT IN IN");
+            r[0] = 0x34; r[1] = 0x80;
+            int onLevel = MoveFindPanels.TileOf(r, 10, 12), offMap = MoveFindPanels.TileOf(r, 3, 12);
+            Check($"a panel's tile: (3, 4) on the upper level of a 10-wide map is {onLevel}, off a 3-wide one {offMap}",
+                  onLevel == 256 + 4 * 10 + 3 && offMap == -1);
         }
         finally
         {
@@ -7548,6 +7558,25 @@ internal static unsafe class SelfTest
                            MapMovements.PlaceKey(0x7D, 10100), MapMovements.PlaceKey(0x1B4, 10100) };
         Check($"the keys shown: {string.Join(", ", keys)}",
               keys.SequenceEqual(new[] { 14900, 14900, 17400, 12700, 1090, 0, 100100, 10100 }));
+        // Mid-battle (the System Menu) var 0x27 is the last event the battle ran: Dangerous Criminals' first turn runs
+        // 0x376 (a tester on 0.9.77: the menu said "Gollund"). Every row's battle, named by its mark (var 0x4E: the
+        // scenario, its conditions' preset + 1 in the high half), shows its place under an event of its own; with no
+        // mark, a mark of a battle with no row, or another map's key, the key asked for stays.
+        var midBattle = MapMovements.Places
+            .Select(p => (p.Key, Shown: MapMovements.PlaceKey(0x376, p.Key | 6 << 16, p.Value.MapKey, out var named),
+                          Named: named))
+            .Where(p => p.Shown != MapMovements.Places[p.Key].Shown || p.Named != p.Key).ToList();
+        var marked = new[] { MapMovements.PlaceKey(0x375, 0, 12700, out var byScenario),
+                             MapMovements.PlaceKey(0x376, 0, 12700, out var byNone),
+                             MapMovements.PlaceKey(0x376, 0x1F3 | 6 << 16, 12700, out var byOther),
+                             MapMovements.PlaceKey(0x376, 0x375 | 6 << 16, 13000, out var byOtherMap) };
+        Check($"mid-battle, under event 0x376: {MapMovements.Places.Count - midBattle.Count} of "
+              + $"{MapMovements.Places.Count} rows shown by their battle's mark"
+              + (midBattle.Count == 0 ? "" : $" (not: {string.Join(", ", midBattle.Select(p => $"0x{p.Key:X} {p.Shown}"))})")
+              + $"; {string.Join(", ", marked)} by 0x{byScenario:X}, {byNone}, {byOther}, {byOtherMap}",
+              MapMovements.Places.Count > 0 && midBattle.Count == 0
+              && marked.SequenceEqual(new[] { 14900, 12700, 12700, 13000 })
+              && byScenario == 0x375 && byNone == -1 && byOther == -1 && byOtherMap == -1);
         // Not called here: the hook reads var 0x27 through [0x7830D8], which the other self-tests leave on a block they
         // have freed, and the game's tables aren't loaded. Seen in the game (tests/quick/dangerous-criminals-place-name.txt).
         return failures;

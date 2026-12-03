@@ -19,7 +19,7 @@ from the PS1. ReMixed's value is used.
 | JobNeedLevelData | 1 | 20 | 87.4% | 0 | 0 |
 | JobCommandData | 85 | 2040 | 99.6% | 4 | 172 |
 | MonsterJobCommandData | 19 | 28 | 99.0% | 2 | 0 |
-| AbilityData | 130 | 179 | 98.1% | 2 | 2 |
+| AbilityData | 132 | 181 | 98.1% | 2 | 2 |
 | AbilityJumpData | 0 | 0 | 100.0% | 0 | 24 |
 | AbilityChargeAimData | 0 | 0 | 50.0% | 4 | 6 |
 | ItemData | 87 | 123 | 99.7% | 0 | 0 |
@@ -53,6 +53,7 @@ Left out on purpose:
 - AbilityTypeData: 2 fields in 1 entries (45), because the remaster uses this slot for its own ability (Chant)
 - AbilityEffectNumberFilterData: 10 fields in 10 entries (202, 203, 204, 205, 206, 207, 208, 209, 210, 211), because ReMixed gives it no effect (it retired the ability), so it keeps its current one
 - AbilityEffectNumberFilterData: 1 fields in 1 entries (45), because the remaster uses this slot for its own ability (Chant)
+- AI flags: 343 abilities ReMixed defines checked against its PS1 flags (check_ai_flags: usable by the AI where ReMixed's are, and a new ability's flags exactly ReMixed's). Abilities in slots the PS1 left empty take ReMixed's flags whole, not merged onto the remaster's leftover entry there (new_ability_ai_flags): 0x028, 0x0B8, 0x0DB, 0x0DC, 0x165, 0x166, 0x167, 0x168, 0x169, 0x16A, 0x16B, 0x16C, 0x16D, 0x16E.
 - ReMixed's gendered Bard/Dancer slots aren't ported: its Dark Knight (job 0x5B's row, the Darkness
   skillset in Sing's slot 0x16, the Bard slot's unlock row 16) goes to the remaster's own Dark Knight
   (job 160, skillset 224, unlock row 19), its man's Bard (job 0x38, skillset 0x4D) to the Bard (job 91,
