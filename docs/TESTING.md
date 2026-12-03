@@ -547,6 +547,15 @@ claiming that mutually exclusive paths are one sequence; warnings are review lea
 `Erase` and `TeleportOut` only hide a drawable, so the audit permits off-screen warp, movement, animation, and waits
 before a later reveal. `BlueRemoveUnit` is team-conditional and likewise cannot prove that its selector was removed.
 
+The Treasure Wheel's prizes, without the game: `tools/treasure_wheel.py` runs ReMixed's Wheel script (from its disc)
+and the built one side by side, with the same rolls, for every mission posted at a story stage, and fails if any
+Wheel gives other prizes. It lists what a kind's best chests give at each stage:
+
+```powershell
+python -I tools/treasure_wheel.py                            # the armor, 1,000 Wheels a mission at four stages
+python -I tools/treasure_wheel.py --kind weapon --runs 200 --progress 53
+```
+
 ## Private developer menu
 
 Build the code mod explicitly with `-p:EnableDeveloperMenu=true`, then create an empty file named `DEV-MENU` beside

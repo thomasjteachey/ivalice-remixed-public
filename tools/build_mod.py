@@ -9235,8 +9235,8 @@ def write_remixed_effects(cfg: dict) -> str:
 # - its versions of characters the remaster has (its Dark Knight in the Bard's 0x82, children with more frames,
 #   recoloured palettes for 0x08 and the chocobos), which keep the remaster's art.
 # Graphic -> what it shows. Each ships its PS1 sheet (the classic sprites, and the palettes the enhanced ones use), its
-# two enhanced textures, scaled with Scale2x (tools/sprites.py), under the textures the table gives the graphic, and
-# ReMixed's animation set for it (SPRITE_ANIMATIONS).
+# two enhanced textures, scaled with xBR 2x (tools/sprites.py; WOTL_ART's are the War of the Lions' own), under the
+# textures the table gives the graphic, and ReMixed's animation set for it (SPRITE_ANIMATIONS).
 # The build holds one back while a battle entry of the remaster's still uses its sprite set (remaster_sprite_sets).
 REMIXED_SPRITES = {
     0x11: "a blonde woman in a long green cloak (vanilla: Gafgarion's second sprite set, the enemy)",
@@ -9288,6 +9288,36 @@ DARK_KNIGHT_GRAPHICS = (0x9F, 0xA0)
 DARK_KNIGHT_SHAPES = {0x9F: 0x64, 0xA0: 0x37}  # graphic -> the game's row it copies (the male Knight's, 0x37's)
 # ReMixed's sheet for a graphic of REMIXED_SPRITES that ReMixed draws under another number (else its own BATTLE/XX.SPR).
 REMIXED_SPRITE_SHEETS = {0x9F: 0x82}
+# The War of the Lions' own art for ReMixed's Dark Knights, Luso and Balthier, in place of Scale2x of ReMixed's sheets:
+# Spikedrose's (bloodygood on Nexus) textures of the mobile version's sprites ("WOTL Missing Sprites", Nexus mods/14,
+# the PSP graphics' g2d entries 1110-1129: 0x9F-0xA0 the Dark Knight, 0xA3 Balthier, 0xA4 Luso) and their faces, the
+# mobile portraits redrawn to talk as the remaster's do ("WLDFACE WOTL Animated Faces", their numbers 990 the Dark
+# Knight's man, 992 its woman, 998 Balthier, 999 Luso), used with Spikedrose's permission (2026-12-03), in data/wotl/
+# (the textures as .g2d: the public snapshot refuses .bin). A texture is 4 bits a pixel in the sheet's palettes, and
+# these were made for the PSP's sheets, which the remaster hasn't; ReMixed's sheets for these characters have the same
+# palettes (FFHacktics' ports of the PSP's art: each pack texture draws right in all eight of its sheet's unit
+# palettes, checked 2026-12-03) and the same frames, cell for cell, so each graphic keeps ReMixed's sheet (the classic
+# sprites, and the palettes) and takes the pack's textures. The pack's second texture is 512 rows; rows 464 on are
+# empty and dropped (the remaster's is 464). 0x37 is ReMixed's woman's Dark Knight, which the remaster's 0xA0 draws as
+# (REMIXED_SPRITE_ALIASES). Graphic -> the pack's first entry, its face.
+WOTL_DIR = ROOT / "data" / "wotl"
+WOTL_ART = {0x9F: (1110, 990), 0x37: (1112, 992), 0x19: (1118, 998), 0x12: (1120, 999)}
+# The faces come in palettes 08-12 (Luso's and Balthier's 08 only: ReMixed fields them in palette 0 alone). ReMixed's
+# Dark Knights use unit palettes 5 and 6 as well (Brave Story's third round: RemixedSprites.PaletteLimitPattern), so
+# their faces in 13-15 are the pack's recoloured from ReMixed's portrait palettes (sprites.recolour_face); the other
+# palettes keep the face the build makes of ReMixed's sheet.
+WOTL_FACE_PALETTES = range(8, 13)
+WOTL_RECOLOURED_PALETTES = (13, 14, 15)
+
+
+def wotl_textures(graphic: int) -> tuple[bytes, bytes]:
+    """WOTL_ART's two textures for a graphic, the second cut to the remaster's size."""
+    first, _ = WOTL_ART[graphic]
+    top = (WOTL_DIR / "g2d" / f"tex_{first}.g2d").read_bytes()
+    bottom = (WOTL_DIR / "g2d" / f"tex_{first + 1}.g2d").read_bytes()
+    if len(top) != sprites.TOP_BYTES or len(bottom) < sprites.BOTTOM_BYTES or any(bottom[sprites.BOTTOM_BYTES:]):
+        sys.exit(f"data/wotl's textures {first}-{first + 1} for 0x{graphic:02X} aren't a sheet's two textures (WOTL_ART)")
+    return top, bottom[:sprites.BOTTOM_BYTES]
 # The remaster's animation sets by graphic (.rdata 0x673300, 4 bytes each, 0xAA of them): BATTLE.BIN's (SPRITE_ANIMATIONS)
 # for 0x00-0x9E, then the PSP's graphics, which ReMixed's BATTLE.BIN hasn't. The build checks the first part matches.
 REMASTER_ANIMATION_SETS, REMASTER_GRAPHICS = 0x673300, 0xAA
@@ -9887,6 +9917,9 @@ def write_remixed_sprites(cfg: dict, battle_old: bytes, battle_new: bytes
                 first = SPRITE_TEXTURES.get(theirs, (None,))[0]
                 top, bottom = sprites.g2d_entry(g2d, first), sprites.g2d_entry(g2d, first + 1)
                 redrawn.append(f"0x{graphic:02X} the remaster's redraw of 0x{theirs:02X} ({sheet.path})")
+            elif graphic in WOTL_ART:
+                top, bottom = wotl_textures(graphic)
+                redrawn.append(f"0x{graphic:02X} the War of the Lions' art (g2d {WOTL_ART[graphic][0]})")
             else:
                 top, bottom = sprites.textures(spr)
             (textures / f"tex_{texture}.bin").write_bytes(top)
@@ -9919,7 +9952,7 @@ def write_remixed_sprites(cfg: dict, battle_old: bytes, battle_new: bytes
     names = ", ".join(f"0x{row[0]:02X}" for row in data)
     sets = ", ".join(f"0x{g:02X} {animation_set_name(now)} -> {animation_set_name(new)}"
                      for g, _, _, now, new in data if now != new)
-    line = (f"{len(data)} of ReMixed's graphics ({names}): sheets in {SPRITES_DIR}/, Scale2x textures in g2d/"
+    line = (f"{len(data)} of ReMixed's graphics ({names}): sheets in {SPRITES_DIR}/, xBR 2x textures in g2d/"
             + (f" (but {', '.join(redrawn)})" if redrawn else "") + f", ReMixed's animation sets ({sets})")
     line += "; ReMixed's added palettes on the remaster's art: " + ", ".join(
         f"0x{row[0]:02X} ({', '.join(str(k) for k in REMIXED_PALETTE_SHEETS[row[0]])})" for row in recoloured)
@@ -10048,6 +10081,31 @@ def face_number(graphic: int, given: set[int]) -> int:
     return face
 
 
+def wotl_faces(graphic: int, spr: bytes, width: int, height: int) -> dict[int, Path | bytes]:
+    """WOTL_ART's faces for a graphic by palette: the pack's textures (WOTL_FACE_PALETTES, those it has) and, for a
+    graphic with all of those, pictures for WOTL_RECOLOURED_PALETTES recoloured from them by the sheet's portrait
+    palettes (RGBA). None for a graphic of ReMixed's own art."""
+    if graphic not in WOTL_ART:
+        return {}
+    _, number = WOTL_ART[graphic]
+    found = {p: WOTL_DIR / "faces" / f"wldface_{number}_{p:02d}_uitx.tex" for p in WOTL_FACE_PALETTES}
+    found = {p: path for p, path in found.items() if path.exists()}
+    if 8 not in found:
+        sys.exit(f"data/wotl/faces has no face {number} for 0x{graphic:02X} (WOTL_ART)")
+    if set(found) != set(WOTL_FACE_PALETTES):
+        return found
+    palettes, _ = sprites.decode(spr)
+    drawn = {}
+    for p in WOTL_FACE_PALETTES:
+        rgba, w, h = sprites.read_rgba_png(found[p].with_suffix(".png"))
+        if (w, h) != (width, height):
+            sys.exit(f"data/wotl's face {number}_{p:02d} is {w} x {h}, not the remaster's {width} x {height}")
+        drawn[p] = rgba
+    made = sprites.recolour_face(drawn, {p: palettes[p] for p in WOTL_RECOLOURED_PALETTES},
+                                 {p: palettes[p] for p in WOTL_FACE_PALETTES})
+    return {**found, **made}
+
+
 def write_remixed_faces(cfg: dict, sprite_data: list[list[int]]) -> tuple[str, list[list[int]]]:
     """A face for each graphic of write_remixed_sprites' with a portrait: its textures (RGBA, made by FF16Tools'
     img-conv from PNGs, one run per distinct picture, cached) and parts files, a pair per palette 8-15, under the
@@ -10086,6 +10144,18 @@ def write_remixed_faces(cfg: dict, sprite_data: list[list[int]]) -> tuple[str, l
         (out / "textureparts" / f"{name}.utexpt").write_bytes(
             template.replace(FACE_TEMPLATE.encode(), name.encode()))
 
+    wotl_given = []
+    def put_wotl_face(face: int, palette: int, art: Path | bytes) -> None:
+        """A WOTL_ART face: the pack's own texture as it is, or a recoloured picture made like the others."""
+        if isinstance(art, bytes):
+            put_face(face, palette, art)
+        else:
+            name = f"wldface_{face:03d}_{palette:02d}_uitx"
+            shutil.copy2(art, out / "texture" / f"{name}.tex")
+            (out / "textureparts" / f"{name}.utexpt").write_bytes(
+                template.replace(FACE_TEMPLATE.encode(), name.encode()))
+        wotl_given.append(f"{face:03d}_{palette:02d}")
+
     given = {row[0] for row in sprite_data}
     with Disc(remixed_bin(cfg)) as patched, Disc(vanilla_bin(cfg)) as vanilla:
         for graphic in [row[0] for row in sprite_data]:
@@ -10095,8 +10165,12 @@ def write_remixed_faces(cfg: dict, sprite_data: list[list[int]]) -> tuple[str, l
                 none.append(f"0x{graphic:02X}")
                 continue
             face = face_number(graphic, given)
+            wotl = wotl_faces(graphic, patched.read(patched.find(f"BATTLE/{source:02X}.SPR")), atlas_w, atlas_h)
             for palette, rgba in faces.items():
-                put_face(face, palette, rgba)
+                if palette in wotl:
+                    put_wotl_face(face, palette, wotl[palette])
+                else:
+                    put_face(face, palette, rgba)
             data.append([graphic, face])
         townsfolk = []
         for graphic in TOWNSFOLK_FACES:
@@ -10138,6 +10212,7 @@ def write_remixed_faces(cfg: dict, sprite_data: list[list[int]]) -> tuple[str, l
             + f"; townsfolk faces from ReMixed's portraits ({', '.join(townsfolk)})"
             + f"; {len(EVENT_FACE_ART)} EVTFACE portraits from ReMixed"
             + f"; faces for ReMixed's added palettes: {', '.join(recoloured)}"
+            + f"; the War of the Lions' faces (WOTL_ART): {', '.join(wotl_given)}"
             + (f"; no portrait: {', '.join(none)}" if none else "")), data
 
 
@@ -11326,7 +11401,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.82"
+RELEASE_VERSION = "0.9.83"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:

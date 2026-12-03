@@ -1,0 +1,28 @@
+# Luso (graphic 0x12) and Balthier (0x19) in battle with the War of the Lions' art (build_mod.py WOTL_ART): the mobile
+# version's sprites from Spikedrose's pack in ReMixed's palettes, and Spikedrose's animated faces on their unit cards
+# (faces 018 and 040). Run with --restart --location 24 --stop. The save's Ramza (roster slot 0) is copied with their
+# sprite sets into slots 7 and 8 and then over 0-3, alternating, as the formation list's order (it places the first)
+# isn't the slots'; a random battle on Mandalia Plains makes their units from the roster, so the sprite set is the
+# graphic. The shots: both on the field 20 s in, then each one's turn (the AI plays it) with the face on the card.
+name Luso and Balthier draw with the War of the Lions' art
+wait world depth=1 state=0 timeout=20
+copy roster 0 7 sprites=0x19
+copy roster 0 8 sprites=0x12
+copy roster 8 0
+copy roster 7 1
+copy roster 8 2
+copy roster 7 3
+key RETURN
+wait log "reveal treasures: map" press=RETURN every=3 timeout=180
+formation units=4
+wait unit graphic=0x12 present=1 timeout=60
+wait unit graphic=0x19 present=1 timeout=60
+show units
+wait seconds 20
+shot placed
+wait unit graphic=0x12 present=1 turn=1 timeout=240
+wait seconds 3
+shot luso-turn
+wait unit graphic=0x19 present=1 turn=1 timeout=240
+wait seconds 3
+shot balthier-turn

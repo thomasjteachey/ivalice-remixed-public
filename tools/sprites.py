@@ -11,11 +11,13 @@ rows, then the file's rows 256-287 (the portrait) at the bottom: 488 rows.
 With the enhanced sprites on, the remaster draws a unit's graphic from two textures of system/ffto/g2d.dat (the table
 at .rdata 0x7151F0 names the first, by graphic): the sheet's rows 0-255 and rows 256-487, each redrawn at twice the
 size (512 x 512 and 512 x 464), 4 bits a pixel in the sheet's own palettes. For ReMixed's own art there's no redraw,
-so its sheet is scaled up with Scale2x (EPX), which keeps every pixel one of the sheet's palette indices (each team's
-palette still works) and rounds the diagonals. Scored against the remaster's own redraws of sheets ReMixed left as
-they were, it matches them more closely than doubling the pixels (Ramza 70% of the drawn pixels against 67%, a
-Knight 80% against 77%, Agrias 75% against 72%, a Behemoth 86% against 82%); an xBR variant without blending scored
-the same as Scale2x and left jagged outlines.
+so its sheet is scaled up with xBR 2x without blending (xbr2x): the first step of the upscale FFHacktics' Spikedrose
+uses for the remaster's sprites (Paint.NET's 2D Image Filter "XBR 2x <NoBlend>"; their cleaning up by hand after it
+the build can't do), which keeps every pixel one of the sheet's palette indices (each team's palette still works).
+Scale2x (EPX), used to 0.9.82, rounds the diagonals too; scored against the remaster's own redraws of sheets ReMixed
+left as they were, it matched them more closely than doubling the pixels (Ramza 70% of the drawn pixels against 67%,
+a Knight 80% against 77%, Agrias 75% against 72%, a Behemoth 86% against 82%), and an earlier xBR variant without
+blending scored about the same.
 
     python -I tools/sprites.py preview 5D 97      # ReMixed's sheets beside their textures, as PNGs in work/sprites/
 """
@@ -134,6 +136,87 @@ def scale2x(pixels: bytes | bytearray, width: int, height: int) -> bytearray:
     return out
 
 
+def xbr_distances(palette: tuple[int, ...]) -> list[list[int]]:
+    """xBR's colour distance between a palette's 16 indices: Hyllian's weighted YUV difference (48 |dY| + 7 |dU| +
+    6 |dV|), and far (XBR_CLEAR) between index 0, clear, and any other, so a sprite's outline reads as an edge."""
+    def yuv(colour: tuple[int, int, int]) -> tuple[float, float, float]:
+        r, g, b = colour
+        return 0.299 * r + 0.587 * g + 0.114 * b, -0.169 * r - 0.331 * g + 0.5 * b, 0.5 * r - 0.419 * g - 0.081 * b
+    colours = [yuv(rgb(c)) for c in palette]
+    table = [[0] * 16 for _ in range(16)]
+    for a in range(16):
+        for b in range(16):
+            if a == b:
+                continue
+            if a == 0 or b == 0:
+                table[a][b] = XBR_CLEAR
+                continue
+            ya, ua, va = colours[a]
+            yb, ub, vb = colours[b]
+            table[a][b] = round(48 * abs(ya - yb) + 7 * abs(ua - ub) + 6 * abs(va - vb))
+    return table
+
+
+XBR_CLEAR = 48 * 255  # a clear pixel's distance from any colour: as far as black from white in Y
+
+
+def xbr2x(pixels: bytes | bytearray, width: int, height: int, palette: tuple[int, ...]) -> bytearray:
+    """xBR 2x with no blending (Hyllian's xBR, as Paint.NET's 2D Image Filter "XBR 2x <NoBlend>", the first step of
+    the FFHacktics upscale Spikedrose uses for the remaster's sprites): each pixel becomes four, and a corner takes the
+    nearer of the two neighbours beside it where the edge through them is weaker across the corner than along it, the
+    rest staying the pixel. A blend at half or more is the neighbour, less is the pixel, so in 2x only the corner
+    changes and every output pixel is one of the input's indices. Distances by the palette's colours
+    (xbr_distances); the picture's edges repeat outward."""
+    d = xbr_distances(palette)
+    pad = 2
+    stride = width + 2 * pad
+    padded = bytearray(stride * (height + 2 * pad))
+    for y in range(-pad, height + pad):
+        source = min(max(y, 0), height - 1) * width
+        row = pixels[source:source + width]
+        at = (y + pad) * stride
+        padded[at:at + pad] = bytes((row[0],)) * pad
+        padded[at + pad:at + pad + width] = row
+        padded[at + pad + width:at + stride] = bytes((row[-1],)) * pad
+    # The 5 x 5 window's points for the bottom-right corner, then turned a quarter at a time (clockwise on screen):
+    # the bottom-left, top-left and top-right corners.
+    names = {"B": (0, -1), "C": (1, -1), "D": (-1, 0), "F": (1, 0), "F4": (2, 0), "G": (-1, 1), "H": (0, 1),
+             "I": (1, 1), "I4": (2, 1), "H5": (0, 2), "I5": (1, 2)}
+    turns = []
+    for k in range(4):
+        offsets = {}
+        for name, (dx, dy) in names.items():
+            for _ in range(k):
+                dx, dy = -dy, dx
+            offsets[name] = dy * stride + dx
+        turns.append(offsets)
+    corners = (3, 2, 0, 1)  # the output pixel each turn sets: 0 top left, 1 top right, 2 bottom left, 3 bottom right
+    out, w2 = bytearray(4 * width * height), 2 * width
+    for y in range(height):
+        base = (y + pad) * stride + pad
+        o = 2 * y * w2
+        for x in range(width):
+            at = base + x
+            e = padded[at]
+            quad = [e, e, e, e]
+            if not (padded[at - stride] == padded[at + stride] == padded[at - 1] == padded[at + 1] == e):
+                de = d[e]
+                for offsets, corner in zip(turns, corners):
+                    f, h = padded[at + offsets["F"]], padded[at + offsets["H"]]
+                    if f == e or h == e:
+                        continue
+                    i = padded[at + offsets["I"]]
+                    across = (de[padded[at + offsets["C"]]] + de[padded[at + offsets["G"]]]
+                              + d[i][padded[at + offsets["F4"]]] + d[i][padded[at + offsets["H5"]]] + 4 * d[h][f])
+                    along = (d[h][padded[at + offsets["D"]]] + d[h][padded[at + offsets["I5"]]]
+                             + d[f][padded[at + offsets["I4"]]] + d[f][padded[at + offsets["B"]]] + 4 * de[i])
+                    if across < along:
+                        quad[corner] = f if de[f] <= de[h] else h
+            out[o], out[o + 1], out[o + w2], out[o + w2 + 1] = quad
+            o += 2
+    return out
+
+
 def pack4(pixels: bytes | bytearray) -> bytes:
     """Pixels at 4 bits, the left one of each two in the low bits."""
     return bytes(pixels[k] | pixels[k + 1] << 4 for k in range(0, len(pixels), 2))
@@ -141,8 +224,8 @@ def pack4(pixels: bytes | bytearray) -> bytes:
 
 def textures(spr: bytes) -> tuple[bytes, bytes]:
     """The enhanced sprites' two textures of a sheet: rows 0-255 and 256-487, at twice the size."""
-    _, pixels = decode(spr)
-    big = scale2x(pixels, WIDTH, ROWS)
+    palettes, pixels = decode(spr)
+    big = xbr2x(pixels, WIDTH, ROWS, palettes[0])
     split = 2 * TOP_ROWS * 2 * WIDTH
     top, bottom = pack4(big[:split]), pack4(big[split:])
     assert len(top) == TOP_BYTES and len(bottom) == BOTTOM_BYTES
@@ -189,7 +272,7 @@ def g2d_entry(path: Path, n: int) -> bytes:
 
 PORTRAIT_X, PORTRAIT_ROW = 80, ROWS - PORTRAIT_ROWS  # the portrait on its side: 48 wide, 32 high
 FACE_WIDTH, FACE_HEIGHT = 32, 48  # upright
-FACE_SCALE = 4  # Scale2x, then doubled
+FACE_SCALE = 4  # xBR 2x, then doubled (as the FFHacktics upscale's last step)
 FACE_PALETTES = range(8, 16)
 
 
@@ -232,13 +315,13 @@ def texture_parts(utexpt: bytes) -> tuple[str, dict[str, tuple[int, int, int, in
 
 def face_atlas(spr: bytes, parts: dict[str, tuple[int, int, int, int]]) -> dict[int, bytes] | None:
     """A sheet's portrait as the remaster's face textures, by palette (8-15): RGBA, the size of the parts' whole
-    texture, the portrait at four times its size (Scale2x, then doubled) in every part (so eyes and mouth stay as they
+    texture, the portrait at four times its size (xBR 2x, then doubled) in every part (so eyes and mouth stay as they
     are: ReMixed's portraits don't move). None for a sheet with no portrait."""
     palettes, pixels = decode(spr)
     face = portrait(pixels)
     if not any(face):
         return None
-    big = scale2x(face, FACE_WIDTH, FACE_HEIGHT)
+    big = xbr2x(face, FACE_WIDTH, FACE_HEIGHT, palettes[FACE_PALETTES[0]])
     w2 = 2 * FACE_WIDTH
     width, height = FACE_SCALE * FACE_WIDTH, FACE_SCALE * FACE_HEIGHT
     cells = [corners for name, corners in parts.items() if name != "TexturePart"]
@@ -281,7 +364,7 @@ def event_face_atlas(evtface: bytes, face_set: int, portrait_number: int,
     palette_at = base + 0x1800 + (portrait_number - 1) * 0x20
     palette = struct.unpack_from("<16H", evtface, palette_at)
     colours = [b"\0\0\0\0"] + [bytes((*rgb(c), 255)) if c else b"\0\0\0\0" for c in palette[1:]]
-    big = scale2x(face, FACE_WIDTH, FACE_HEIGHT)
+    big = xbr2x(face, FACE_WIDTH, FACE_HEIGHT, palette)
     w2 = 2 * FACE_WIDTH
     width, height = FACE_SCALE * FACE_WIDTH, FACE_SCALE * FACE_HEIGHT
     cells = [corners for name, corners in parts.items() if name != "TexturePart"]
@@ -332,6 +415,90 @@ def write_rgba_png(path: Path, rgba: bytes, width: int, height: int) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
                      + chunk(b"IDAT", zlib.compress(rows, 6)) + chunk(b"IEND", b""))
+
+
+def read_rgba_png(path: Path) -> tuple[bytes, int, int]:
+    """An 8-bit RGB or RGBA PNG (not interlaced) as RGBA, 4 bytes a pixel, rows top down, with its width and height."""
+    data = path.read_bytes()
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        raise ValueError(f"{path} isn't a PNG")
+    width, height, depth, kind, _, _, interlace = struct.unpack_from(">IIBBBBB", data, 16)
+    if depth != 8 or kind not in (2, 6) or interlace:
+        raise ValueError(f"{path}: only 8-bit RGB/RGBA, not interlaced (depth {depth}, colour type {kind})")
+    packed, at = bytearray(), 8
+    while at < len(data):
+        size, = struct.unpack_from(">I", data, at)
+        if data[at + 4:at + 8] == b"IDAT":
+            packed += data[at + 8:at + 8 + size]
+        at += 12 + size
+    raw, bpp = zlib.decompress(bytes(packed)), 4 if kind == 6 else 3
+    stride, out, previous, at = bpp * width, bytearray(), bytearray(bpp * width), 0
+    for _ in range(height):
+        kind_of_filter, line = raw[at], bytearray(raw[at + 1:at + 1 + stride])
+        at += 1 + stride
+        for x in range(stride):
+            left = line[x - bpp] if x >= bpp else 0
+            up, corner = previous[x], previous[x - bpp] if x >= bpp else 0
+            if kind_of_filter == 1:
+                line[x] = (line[x] + left) & 0xFF
+            elif kind_of_filter == 2:
+                line[x] = (line[x] + up) & 0xFF
+            elif kind_of_filter == 3:
+                line[x] = (line[x] + (left + up) // 2) & 0xFF
+            elif kind_of_filter == 4:
+                guess = left + up - corner
+                near = min((abs(guess - left), 0, left), (abs(guess - up), 1, up), (abs(guess - corner), 2, corner))
+                line[x] = (line[x] + near[2]) & 0xFF
+        out += line if bpp == 4 else b"".join(bytes(line[x:x + 3]) + b"\xFF" for x in range(0, stride, 3))
+        previous = line
+    return bytes(out), width, height
+
+
+def recolour_face(faces: dict[int, bytes], targets: dict[int, tuple[int, ...]],
+                  known: dict[int, tuple[int, ...]]) -> dict[int, bytes]:
+    """Faces for more palettes from a face drawn in a few colour slots: `faces` the drawn ones by palette (RGBA, the
+    same picture in each, each slot one colour), `known` the sheet's portrait palettes for those palettes and `targets`
+    for the palettes wanted (15-bit colours). Each slot follows the sheet colour that changes most like it across the
+    drawn palettes (the least squared difference of the two after each's mean is taken off), and takes that colour in
+    a wanted palette plus the slot's mean difference from it; a slot that's the same in every drawn palette (an
+    outline, skin) stays as it is. Returns the wanted faces by palette."""
+    order = sorted(faces)
+    base = faces[order[0]]
+    slots: dict[bytes, tuple[bytes, ...]] = {}
+    for at in range(0, len(base), 4):
+        if base[at + 3]:
+            key = tuple(faces[p][at:at + 3] for p in order)
+            if slots.setdefault(base[at:at + 3], key) != key:
+                raise ValueError("the drawn faces aren't the same picture in other colours")
+    def mean(values: list[tuple[int, ...]]) -> tuple[float, ...]:
+        return tuple(sum(v[c] for v in values) / len(values) for c in range(3))
+    sheet = {p: [rgb(c) for c in known[p]] for p in order}
+    mapping: dict[bytes, dict[int, bytes]] = {}
+    for colour, seen in slots.items():
+        if len(set(seen)) == 1:
+            mapping[colour] = {p: colour for p in targets}
+            continue
+        mine = [tuple(s) for s in seen]
+        mine_mean = mean(mine)
+        best = None
+        for j in range(1, 16):
+            theirs = [sheet[p][j] for p in order]
+            theirs_mean = mean(theirs)
+            cost = sum((m[c] - mine_mean[c] - t[c] + theirs_mean[c]) ** 2
+                       for m, t in zip(mine, theirs) for c in range(3))
+            if best is None or cost < best[0]:
+                best = (cost, j, tuple(mine_mean[c] - theirs_mean[c] for c in range(3)))
+        _, j, offset = best
+        mapping[colour] = {p: bytes(max(0, min(255, round(rgb(targets[p][j])[c] + offset[c]))) for c in range(3))
+                           for p in targets}
+    out = {}
+    for p in targets:
+        picture = bytearray(base)
+        for at in range(0, len(base), 4):
+            if base[at + 3]:
+                picture[at:at + 3] = mapping[base[at:at + 3]][p]
+        out[p] = bytes(picture)
+    return out
 
 
 def main() -> None:

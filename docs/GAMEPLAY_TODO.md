@@ -229,6 +229,17 @@ What the events need:
 - [ ] The Treasure Wheel's gold-chest upgrade ("Press △ to pay gil", from chapter 4 and in a New Game+) can't be used
   with the keyboard, and its △ draws as a blank there (seen 2026-11-29): Triangle is the remaster's "menu" action,
   which its key settings give no keyboard key, so its icon is empty. It wants a button the keyboard has too. *small*
+- [x] The Treasure Wheel's rare armor is all Genji gear (a tester, about 20 missions from chapter 4 on, 2026-12-03):
+  that's ReMixed's own loot table, and the port's Wheel gives what ReMixed's does. From chapter 4 the Wheel's best
+  chests (rare and gold ones, and now and then an ordinary one) give from its top stage, whose armor is the Genji
+  Shield, Helmet and Armor and nothing else (its accessory, the Genji Gauntlet). Other rare armor comes only from
+  The Shrine Knights (Cachusha, Barette and Secret Clothes too), All-Star Melee (only those three) and the missions
+  posted late in chapter 4 (The Guarded Temple, Nightmares, Brave Story, An Ill Wind, Mirror Match: Kaiser Plate,
+  Venetian Shield, Escutcheon II, Grand Helmet, Ribbon, Maximillian, Rubber Costume, Robe of Lords). Checked
+  without the game (`tools/treasure_wheel.py`): the port runs ReMixed's own Wheel script, and both scripts, given
+  the same rolls, gave the same prizes chest by chest in 1,000 Wheels a mission at chapters 2, 3, 4 and late 4.
+  Up to Mullonde 89% of the best armor was Genji's in both (the rest from The Shrine Knights), and about 6 Wheels in
+  100 give any, so 20 missions give one or two pieces; once every mission is posted, 44%. *small*
 - [x] The rounds of the missions fought in rounds (2026-11-07): each round's battle conditions start the next
   round's event, which the mod didn't have, so The Shrine Knights and Brave Story stopped after their first round.
   Seen on the PC: The Shrine Knights' four rounds, the scene between the first two, and back to the world map.
