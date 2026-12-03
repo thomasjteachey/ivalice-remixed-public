@@ -55,10 +55,14 @@ internal static unsafe class OldGuests
     /// finds the guest Rafa by name and can find that one: the game closed on its screens (a tester, 2026-11-19). A
     /// guest slot holding Rafa's sprite set at level 0 (no recruit is) is emptied.</summary>
     internal const byte OldRafa = 0x19, Rafa = 0x29;
-    // The frog scene and Yuguo Woods load their guest Rafa from the roster. In New Game+ the party can already have
-    // Rafa, so RosterGuard keeps the duplicate guest out of her join at Yardow and these two entries have no guest
-    // slot to load. Lend the party record for the making, then link the battle unit back to its party slot. The
-    // scenario variable can still be zero when the remaster starts making the scene's units.
+    // The remaster's own scenes load a story guest from a guest slot: Rafa in the frog scene and Yuguo Woods (entries
+    // 0x1AE, 0x1AF), Mustadio in Goug's lowtown after the battle (event 170, entry 0x19C). In New Game+ the party can
+    // already have that character, so RosterGuard keeps the duplicate guest out of the join before (Rafa's at Yardow,
+    // Mustadio's in Goug's battle) and the entry has no guest slot to load. The unit setup then leaves the unit
+    // unbuilt: a level-0 "?" in a battle, and in a scene a sprite drawn from whatever its sheet slot last held (after
+    // Goug's battle, a black Mustadio who vanished as he walked; a tester on 0.9.77, 2026-12-02). Lend the party record
+    // for the making, then link the unit back to its party slot and keep it out of the entry's join. The scenario
+    // variable can still be zero when the remaster starts making the scene's units.
     internal const int RosterLevel = 0x1D;
     /// <summary>Araguay's chocobo: a monster (sprite set 0x82) named Boco, whose record asks for him from the roster.</summary>
     internal const byte Monster = 0x82, BocoName = 0x76;
@@ -130,7 +134,7 @@ internal static unsafe class OldGuests
         returned.Clear();
         var borrowed = new List<Borrowed>(GuestSlots);
         var guestCopied = false;
-        var partyRafa = -1;
+        Borrowed[] partyLent = [];
         var leader = LeaderRecord((byte*)records) >= 0 && _roster[0] == Algus && _roster[1] != 0xFF;
         try
         {
@@ -173,15 +177,13 @@ internal static unsafe class OldGuests
                     else if (fromData != 0)
                         _log.Info($"old guests: scenario 0x{scenario:X}: Beowulf loaded from battle data");
                 }
-                else if (!InGuestSlot(_roster, Rafa)
-                    && FreeGuestSlot(_roster, borrowed) >= 0
-                    && (partyRafa = UniqueSlot(_roster, Rafa)) >= 0)
+                else
                 {
-                    LoadFromRoster((byte*)records, _roster, madeFromData, borrowed, savedGuests, Rafa);
-                    if (borrowed.Count != 0)
-                        _log.Info($"old guests: scenario 0x{scenario:X}: party Rafa in slot {partyRafa} lent for the guest load");
-                    else
-                        partyRafa = -1;
+                    LoadFromRoster((byte*)records, _roster, madeFromData, borrowed, savedGuests, lendOnly: true);
+                    partyLent = borrowed.ToArray();
+                    foreach (var lent in partyLent)
+                        _log.Info($"old guests: scenario 0x{scenario:X}: battle unit record {lent.Record} (sprite set "
+                                  + $"0x{lent.Sprites:X2}) has no guest; the party's in slot {lent.Slot} lent for the load");
                 }
                 foreach (var (k, slot, revived) in LoadReturningGuests((byte*)records, _roster, progress, returned,
                                                                       _inventory))
@@ -209,8 +211,7 @@ internal static unsafe class OldGuests
             RestoreLoads((byte*)records, madeFromData);
             RestoreFlags((byte*)records, returned);
             ReturnBorrowed(_roster, _units, borrowed, savedGuests);
-            if (partyRafa >= 0)
-                SuppressPartyRafaJoin(_units, partyRafa);
+            SuppressLentJoins(_units, partyLent);
             if (guestCopied)
                 savedGuest.CopyTo(new Span<byte>(_roster + FirstGuestSlot * UnitTables.RosterSize, UnitTables.RosterSize));
         }
@@ -223,10 +224,12 @@ internal static unsafe class OldGuests
     /// The entry <paramref name="records"/> that load a unit from the roster, readied for the remaster's guest-slot lookup
     /// (see the class's remarks): a unique character outside the guest slots is copied into a free one
     /// (<paramref name="borrowed"/>, the slot's bytes kept in <paramref name="saved"/>), a generic, a monster or anyone not
-    /// in the roster has the flag cleared (<paramref name="changed"/>). How many are made from data.
+    /// in the roster has the flag cleared (<paramref name="changed"/>). How many are made from data. With
+    /// <paramref name="lendOnly"/> (the remaster's own scenes) only the lending is done and every other record is left
+    /// as it is.
     /// </summary>
     internal static int LoadFromRoster(byte* records, byte* roster, Span<byte> changed, List<Borrowed> borrowed,
-                                       Span<byte> saved, byte onlySprites = 0)
+                                       Span<byte> saved, byte onlySprites = 0, bool lendOnly = false)
     {
         changed.Clear();
         borrowed.Clear();
@@ -252,6 +255,8 @@ internal static unsafe class OldGuests
                 borrowed.Add(new Borrowed(k, guest, slot, record[0]));
                 continue;
             }
+            if (lendOnly)
+                continue;
             record[EntryFlags] &= unchecked((byte)~LoadsRoster);
             changed[k] = 1;
             fromData++;
@@ -458,15 +463,17 @@ internal static unsafe class OldGuests
         borrowed.Clear();
     }
 
-    /// <summary>A party Rafa loaded in place of the missing guest already belongs to the roster. The frog scene's
-    /// guest-join flags must not save a second copy of her there.</summary>
-    internal static void SuppressPartyRafaJoin(byte* units, int partySlot)
+    /// <summary>A party member loaded in place of a missing guest (<paramref name="lent"/>, already linked back to
+    /// the party slot) belongs to the roster already. The entry's join and save flags (the frog scene's guest join,
+    /// event 170's join for good) must not write a second copy of the character there.</summary>
+    internal static void SuppressLentJoins(byte* units, ReadOnlySpan<Borrowed> lent)
     {
         for (var k = 0; units != null && k < Battle.UnitCount; k++)
         {
             var unit = units + k * Battle.UnitSize;
-            if (unit[0] == Rafa && unit[2] == partySlot)
-                unit[6] &= unchecked((byte)~(RosterGuard.JoinsFlag | RosterGuard.SavesFormation));
+            foreach (var one in lent)
+                if (unit[0] == one.Sprites && unit[2] == one.Slot)
+                    unit[6] &= unchecked((byte)~(RosterGuard.JoinsFlag | RosterGuard.SavesFormation));
         }
     }
 

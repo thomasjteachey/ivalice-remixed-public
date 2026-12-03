@@ -1485,6 +1485,21 @@ Asked on the Deck (2026-11-18):
 
 Reported by a player:
 
+- [x] In Chapter 2 New Game+, Mustadio was a black shape in Goug's lowtown scene after saving his father (event 170)
+  and vanished as he moved (a tester on 0.9.77, 2026-12-02, with their autosave). The party already had Mustadio,
+  so the repeat join guard kept his guest copy out of Goug's battle, and the scene, which loads him from a guest
+  slot, found none: the remaster then leaves his unit unbuilt, and the scene drew it from a sprite sheet the battle
+  had left behind (from the world map the sheets start clear and it looked right by chance). Rafa's frog scene and
+  Yuguo Woods had the same cause (0.9.63, below), fixed for her alone. Now any of the remaster's scenes that loads a
+  story guest the party has instead lends the party's own record for the making, links the unit back to its party
+  slot and keeps it out of the scene's join (the remaster's records that can meet it: Mustadio's here, Rafa's two,
+  Agrias's chapter 2 ones, Beowulf's). Seen in the hidden PC game: the tester's autosave through Goug's battle into
+  the scene, Mustadio drawn throughout as he kneels, stands and walks (black on 0.9.78), beside ReMixed's scene on
+  the PS1 (its scenario 0x2A); and from the world map with a party Mustadio at level 42, through the scene's end
+  with one Mustadio in the roster after (`tests/quick/goug-besrodio-new-game-plus.txt`). On the same build (2026-12-03)
+  Rafa's two New Game+ cases pass again, and chapter 2's first battle (Dorter, scenario 0x76) makes its guest Agrias
+  from a New Game+ party Agrias at her level, with no empty unit (`tests/quick/chapter2-party-agrias-new-game-plus.txt`,
+  not played past Dorter's title). Beowulf's colliery scenarios keep their own branch, unchanged. *small*
 - [x] Broken gear from Rend and Draw Out goes on sale at the Poachers' Den, as in ReMixed; stolen gear returns after
   battle. The older Broken Equipment option that could return broken gear to inventory was removed. A Draw Out preview
   once left a break behind for the same unit's next real action; fixed.

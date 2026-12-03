@@ -1,0 +1,24 @@
+# In New Game+ the party can have Mustadio already, so RosterGuard keeps the guest Mustadio out of Goug's battle
+# (entry 0x19B) and Goug's lowtown scene after it (event 170, entry 0x19C) has no guest to load. His unit was left
+# unbuilt and drawn from whatever sprite sheet was there: after the battle a black Mustadio who vanished as he walked
+# (a tester on 0.9.77, 2026-12-02). The scene must load the party's own Mustadio (lent a guest slot for the making)
+# and no second Mustadio joins after it. Started from the world map here; the tester's way in (the battle won, the
+# scene chained) drew the same unbuilt unit black. The scene is pressed through to its end and its join (`advance
+# world` would skip it; from this chapter 1 save its end goes on to the opening's events).
+#   python -I tools/quick_test.py --restart --stop tests/quick/goug-besrodio-new-game-plus.txt
+name Goug's Besrodio scene with a New Game+ party Mustadio
+wait world depth=1 state=0 timeout=30
+copy roster 0 13 sprites=0x16 job=0x16 name_id=0x16 level=42
+expect roster name_id=0x16 count=1
+setvar 0x6E 0x18
+scenario 0xAA event=0xAA
+wait log "loaded event 170" timeout=100
+wait unit battle_id=0x16 sprites=0x16 timeout=30
+expect unit battle_id=0x16 sprites=0x16 job=0x16 level=42
+expect unit battle_id=0x16 sprites=0 count=0
+# Through the scene's lines, filming, until its last steps set the story progress (var 0x6E, +0xD40060 + 4 × 0x6E)
+# to 0x19; its join comes at its end, just after.
+wait peek +0xD40218 19 00 00 00 press=RETURN every=1.5 timeout=300 film=besrodio film_every=3
+wait seconds 6
+expect roster name_id=0x16 count=1
+expect roster name_id=0x22 count=0

@@ -1,0 +1,19 @@
+# Chapter 2's first battle (scenario 0x76, entry 0x193) loads its guests Gaffgarion and Agrias from the guest slots.
+# In New Game+ a party Agrias keeps the chapter-2 opening's guest Agrias out of her join (Patches/RosterGuard.cs) when
+# side chapter 1-A hasn't made her the guest, so the entry has no guest Agrias to load and the remaster left her unit
+# unbuilt, as Mustadio's in Goug's scene was (goug-besrodio-new-game-plus.txt). OldGuests lends the party's own
+# record for the making: her unit is made from it (level 30) and linked back to her slot. Gaffgarion is put in a
+# guest slot, as every chapter 2 game has him.
+#   python -I tools/quick_test.py --restart --stop tests/quick/chapter2-party-agrias-new-game-plus.txt
+name Chapter 2's first battle with a New Game+ party Agrias
+wait world depth=1 state=0 timeout=30
+copy roster 0 18 sprites=0x1E job=0x1E name_id=0x1E level=30
+copy roster 0 50 sprites=0x17 job=0x17 name_id=0x17
+expect roster name_id=0x1E count=1
+scenario 0x76 event=0x76
+wait unit sprites=0x1E level=30 timeout=120
+expect unit sprites=0x1E job=0x1E level=30
+expect unit sprites=0 job=0 present=1 count=0
+show units
+film agrias 24 every=2 press=RETURN
+expect roster name_id=0x1E count=1

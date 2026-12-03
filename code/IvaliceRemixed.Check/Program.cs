@@ -7712,6 +7712,44 @@ internal static unsafe class SelfTest
         Check($"with every guest slot taken (Agrias in the first) she's made from her data instead ({fromData})",
               fromData == 1 && borrowed.Count == 0 && changed[9] == 1);
         OldGuests.RestoreLoads(records, changed);
+
+        // The remaster's own scenes in New Game+ (lendOnly): event 170 (entry 0x19C) loads Mustadio from a guest slot
+        // (flags 0x98, he joins for good), RosterGuard kept his guest out of Goug's battle, and the party has him.
+        for (var slot = OldGuests.FirstGuestSlot; slot < OldGuests.FirstGuestSlot + OldGuests.GuestSlots; slot++)
+            roster[slot * UnitTables.RosterSize + 1] = 0xFF;
+        hirameRecord[0] = 0;
+        var mustadio = roster + 13 * UnitTables.RosterSize;
+        mustadio[0] = OldGuests.Mustadio;
+        mustadio[1] = 13;
+        mustadio[OldGuests.RosterLevel] = 61;
+        var mustadioRecord = records + OldGuests.EntryUnitSize;
+        mustadioRecord[0] = OldGuests.Mustadio;
+        mustadioRecord[OldGuests.EntryFlags] = 0x98;
+        knightRecord[0] = 0x81;
+        knightRecord[OldGuests.EntryFlags] = 0x48;
+        fromData = OldGuests.LoadFromRoster(records, roster, changed, borrowed, savedGuests, lendOnly: true);
+        var lentMustadio = roster + OldGuests.FirstGuestSlot * UnitTables.RosterSize;
+        Check($"New Game+ event 170: the party Mustadio (slot 13) is lent a guest slot for his guest load "
+              + $"({string.Join(",", borrowed.Select(x => $"{x.Slot}->{x.Guest}"))}); the knight and the missing Agrias "
+              + $"are left as they are ({fromData} from data)",
+              fromData == 0 && borrowed.Count == 1 && borrowed[0].Slot == 13 && borrowed[0].Record == 1
+              && lentMustadio[0] == OldGuests.Mustadio && lentMustadio[OldGuests.RosterLevel] == 61
+              && mustadioRecord[OldGuests.EntryFlags] == 0x98 && knightRecord[OldGuests.EntryFlags] == 0x48
+              && agriasRecord[OldGuests.EntryFlags] == OldGuests.LoadsRoster && changed.IndexOf((byte)1) < 0);
+        var lentToParty = borrowed.ToArray();
+        made[0] = OldGuests.Mustadio;
+        made[2] = (byte)OldGuests.FirstGuestSlot;
+        made[6] = RosterGuard.JoinsFlag;
+        OldGuests.ReturnBorrowed(roster, units, borrowed, savedGuests);
+        OldGuests.SuppressLentJoins(units, lentToParty);
+        Check($"after the making his unit is linked to slot {made[2]}, keeps out of the join (+6 0x{made[6]:X2}), and "
+              + $"the guest slot is empty again (0x{lentMustadio[1]:X2})",
+              made[2] == 13 && made[6] == 0 && lentMustadio[1] == 0xFF);
+        mustadio[0] = 0;
+        mustadio[1] = 0xFF;
+        fromData = OldGuests.LoadFromRoster(records, roster, changed, borrowed, savedGuests, lendOnly: true);
+        Check($"with no party Mustadio nothing is lent or changed ({borrowed.Count}, {fromData})",
+              borrowed.Count == 0 && fromData == 0 && mustadioRecord[OldGuests.EntryFlags] == 0x98);
         System.Runtime.InteropServices.NativeMemory.Free(units);
         System.Runtime.InteropServices.NativeMemory.Free(records);
         System.Runtime.InteropServices.NativeMemory.Free(roster);
