@@ -1,7 +1,16 @@
-# Grogh Heights' WotL opening (event 0x2F2): let both of the knight's interrupted lines finish typing without
-# pressing Confirm, then capture them before the automatic interruption. Choose the second answer four times to
-# reach Bryn's interruption.
-name Grogh Heights interrupted lines stay readable
+# Grogh Heights' WotL opening (event 0x2F2, ReMixed's 0x113, under 0x0F1's scenario 0x197 with flag 0xB2 clear): the
+# knight's two lines the next speaker cuts off ("You cannot truly expect—" by Lorne's, "...to hinder our—" by Bryn's)
+# type in full, and the next line comes right after them, as on the PS1 (the emulator: 4 and 15 frames from the
+# knight's last character to the next line's first). TextProgress logs each of ReMixed's lines as it starts typing (how
+# long after the last was typed in full, in ms and the game's frames) and as it's typed in full; the checks are in
+# frames, since the hidden game's frame rate is the machine's (the laptop's ran about 10 a second, 2026-12-03: 8 frames
+# for Lorne, the event's 30-frame wait outlasting the knight's line there, and 6 for Bryn). A gap of 15 frames at most
+# also says the knight's line was typed in full first: a line before it ended 20 frames or more before.
+# Fast-forward types a line at once, so the knight's lines play at the game's speed, nothing pressed, and the frames
+# around each cut are filmed (that slows the game; the frames counted are the same).
+# The steps are the trace's offsets in the built event754.e (the file's + 4): the instruction after the press that
+# closes the line before each of the knight's (0x2D, then ZERO var 0x57), and the four menus' waits.
+name Grogh Heights' cut-off lines type in full, the next right after
 wait world depth=1 state=0 timeout=30
 setvar 0x2EC 1
 setvar 0xB2 0
@@ -10,31 +19,34 @@ send trace on
 scenario 0x197
 wait log "step 0x703 op 0xF1" press=RETURN every=1.5 timeout=200
 send speed off
-wait log "step 0x75C op 0x10" press=RETURN every=1.5 timeout=90
-wait log "step 0x774 op 0x10" timeout=60 film=lorne-before-interruption film_every=0.75
+wait log "step 0x755 op 0x2D" press=RETURN every=1.5 timeout=90
+wait log 'text progress: "Our master.*starts typing' timeout=30 stall=0 film=cut-1 film_every=0.1
+shot lorne-typing
+expect log-frames 'truly expect.*typed in full' 15 300
+expect log-frames '"Our master.*starts typing' 0 15
+# On to the four menus; each answer (the second, "Zeltennia?") leads to the next on its own.
 send speed 5
-# After this turn the dialogue runs into the first menu, then each answer leads to the next menu on its own.
-# Wait at each menu's E5 gate so a stray Confirm cannot accept the first answer.
-wait log "step 0x87F op 0x2D" press=RETURN every=3 timeout=120
-wait log "step 0x8D1 op 0xE5" timeout=30
+wait log "step 0x881 op 0x2D" press=RETURN every=3 timeout=120
+wait log "step 0x8D3 op 0xE5" timeout=30
 wait seconds 3
 key DOWN wait=1
 key RETURN
-wait log "step 0x91A op 0xE5" timeout=30
+wait log "step 0x91C op 0xE5" timeout=30
 wait seconds 3
 key DOWN wait=1
 key RETURN
-wait log "step 0x963 op 0xE5" timeout=30
+wait log "step 0x965 op 0xE5" timeout=30
 wait seconds 3
 key DOWN wait=1
 key RETURN
-wait log "step 0x9C9 op 0xE5" timeout=30
+wait log "step 0x9CB op 0xE5" timeout=30
 wait seconds 3
 key DOWN wait=1
-shot final-choice
-# Keep the choice at the same speed as the first three; capture the line at normal speed.
 send speed off
 key RETURN
-wait log "step 0xA13 op 0x10" press=RETURN every=1.5 timeout=120
-wait log "step 0xA33 op 0x10" timeout=75 stall=0 film=bryn-before-interruption film_every=0.75
+wait log "step 0xA12 op 0xBE" press=RETURN every=1.5 timeout=120
+wait log 'text progress: "Mercy! They are part of it.*starts typing' timeout=30 stall=0 film=cut-2 film_every=0.1
+shot bryn-typing
 send trace off
+expect log-frames 'hinder our.*typed in full' 15 600
+expect log-frames '"Mercy! They are part of it.*starts typing' 0 15

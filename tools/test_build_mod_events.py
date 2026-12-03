@@ -360,6 +360,61 @@ class BoxBranchesTests(unittest.TestCase):
         self.assertEqual({1: "Bryn"}, boxes.state)
 
 
+class PickedMessageTests(unittest.TestCase):
+    """message_numbers' choices and fitted_boxes' pages for a message the run picks (0x09D: Aliste's last words)."""
+
+    @staticmethod
+    def lengths() -> bytes:
+        lengths = bytearray(256)
+        for op, size in {0x05: 1, 0x06: 2, 0x0D: 1, 0x0E: 1, 0x10: 14, 0x51: 5, 0xA2: 0, 0xAE: 4, 0xE5: 2,
+                         0xE6: 2}.items():
+            lengths[op] = size
+        return bytes(lengths)
+
+    @staticmethod
+    def message(number: int, unit: int = 0xA6) -> bytes:
+        return bytes([0x10, 0x10, 0x70]) + number.to_bytes(2, "little") + bytes([unit, 0, 0]) + bytes(7)
+
+    @staticmethod
+    def set_var(var: int, value: int) -> bytes:
+        return bytes([0xAE, var, 0]) + value.to_bytes(2, "little")
+
+    def last_words(self) -> bytes:
+        # 0x09D's SWITCH on var 0x15 (who was taken): Reis (2) and Beowulf (1) get message 33, Reis's (DEFAULT) 19.
+        switch = (bytes([0x05, 0x15, 0x06, 2, 0]) + self.set_var(0x75, 33) + bytes([0x08, 0x06, 1, 0])
+                  + self.set_var(0x75, 33) + bytes([0x08, 0x07]) + self.set_var(0x75, 19) + bytes([0x08, 0x09]))
+        return switch + bytes([0xE6, 0x42, 0x75]) + self.message(19) + build_mod.WAIT_FOR_MESSAGES + bytes([0xDB])
+
+    def test_a_switchs_cases_are_all_choices_and_the_number_stays_the_last(self) -> None:
+        code = self.last_words()
+        choices: dict = {}
+        numbers = build_mod.message_numbers(code, self.lengths(), choices=choices)
+        at = code.index(self.message(19))
+        self.assertEqual({at: 19}, numbers)
+        self.assertEqual({at: (0x75, frozenset({19, 33}))}, choices)
+
+    def test_a_gotos_constant_meets_its_label(self) -> None:
+        # 0x09D's start: var 0x15 is 0 or 1 by a GOTO past the 2 that follows, to LABEL 0x15.
+        code = (bytes([0xA2, 0x01]) + self.set_var(0x15, 1) + bytes([0x0D, 0x15, 0x04]) + self.set_var(0x15, 2)
+                + bytes([0x0E, 0x15, 0xE6, 0x42, 0x15]) + self.message(3) + bytes([0xDB]))
+        choices: dict = {}
+        build_mod.message_numbers(code, self.lengths(), choices=choices)
+        self.assertEqual([(0x15, frozenset({1, 2}))], list(choices.values()))
+
+    def test_the_picked_messages_own_page_follows_it(self) -> None:
+        # Message 19's second page is line 35 and 33's is 36: after the first page the event shows the page of the
+        # one it picked, not 19's for both (a tester's "Farewell, Beowulf... my lord..." said to Reis).
+        code = self.last_words()
+        pages = {19: [35], 33: [36]}
+        out, _, paged, _ = build_mod.fitted_boxes(code, self.lengths(), {19: 150, 33: 160, 35: 100, 36: 140}, pages)
+        page = build_mod.WAIT_FOR_MESSAGES + self.message(35)
+        self.assertEqual(2, paged)
+        self.assertIn(bytes([0xE6, 0x42, 0x75]) + self.message(19) + bytes([0x05, 0x75, 0x06, 19, 0]) + page
+                      + bytes([0x08, 0x06, 33, 0]) + build_mod.WAIT_FOR_MESSAGES + self.message(36)
+                      + bytes([0x08, 0x09]), out)
+        self.assertEqual(1, out.count(page))
+
+
 class ScenePortraitTests(unittest.TestCase):
     def test_rescue_uses_the_speaker_portrait_and_patches_the_message_number(self) -> None:
         # Agrias's "You were cast down" message in 0x112. The port resolves her face from the unit at runtime.
@@ -458,6 +513,52 @@ class DepthsBoxesTests(unittest.TestCase):
         self.assertEqual((1, 0), (switched, kept))
         self.assertEqual(code, kept_out)
         self.assertNotEqual(code, switched_out)
+
+
+class CutLineTests(unittest.TestCase):
+    """whole_lines_before_cuts: a MESSAGE into the box of a line the event closes, still typing there, waits for the
+    line typed in full first (LINE_DONE_WAIT)."""
+
+    def lengths(self) -> bytes:
+        table = bytearray(256)
+        for op, n in {0x10: 14, 0xF1: 2, 0x7E: 4, 0x11: 5, 0xE6: 2, 0xE5: 2, 0x01: 0, 0x04: 0, 0x0D: 1, 0xBE: 2}.items():
+            table[op] = n
+        return bytes(table)
+
+    @staticmethod
+    def message(number: int, box: int = 1) -> bytes:
+        return bytes([0x10, 0x10, 0x10 | box, number, 0, 0x80]) + bytes(8) + bytes([3])
+
+    def test_the_line_types_in_full_before_the_next_in_its_box(self) -> None:
+        # Grogh Heights' knight (0x113): ZERO, his line 40, a wait for 48 characters, Bryn's gesture, her line 41.
+        gesture = bytes([0x11, 0x91, 0, 0x22, 0, 0])
+        code = (bytes([0xBE, 0x57, 0]) + self.message(40) + bytes([0x7E, 0x57, 0, 0x30, 0]) + gesture
+                + self.message(41) + bytes([0xDB]))
+        out, cuts = build_mod.whole_lines_before_cuts(code, self.lengths(), {40})
+        self.assertEqual([(40, 41)], cuts)
+        at = out.index(self.message(41))
+        self.assertEqual(build_mod.LINE_DONE_WAIT, out[at - len(build_mod.LINE_DONE_WAIT):at])
+        self.assertEqual(code, out.replace(build_mod.LINE_DONE_WAIT, b""))
+
+    def test_the_wait_goes_before_the_patch_nexts_aimed_at_the_message(self) -> None:
+        patch = bytes([0xE6, 0x02, 0x71])
+        code = self.message(4) + bytes([0xF1, 0x1E, 0]) + patch + patch + self.message(5) + bytes([0xDB])
+        out, cuts = build_mod.whole_lines_before_cuts(code, self.lengths(), {4})
+        self.assertEqual(1, len(cuts))
+        self.assertIn(build_mod.LINE_DONE_WAIT + patch + patch + self.message(5), out)
+
+    def test_other_boxes_lines_waited_for_and_jumps_are_left_alone(self) -> None:
+        lengths = self.lengths()
+        for between, closed in ((b"", {7}),                           # another box: no cut
+                                (bytes([0xE5, 0x01, 0]), {1}),        # a wait for the boxes: the line ended there
+                                (bytes([0x0D, 0x05]), {1}),           # a jump: what follows may not run after it
+                                (b"", set())):                        # a line closed by a press
+            second = self.message(8, box=2) if closed == {7} else self.message(2)
+            first = self.message(7) if closed == {7} else self.message(1)
+            code = first + between + second + bytes([0xDB])
+            out, cuts = build_mod.whole_lines_before_cuts(code, lengths, closed)
+            self.assertEqual([], cuts)
+            self.assertEqual(code, out)
 
 
 if __name__ == "__main__":

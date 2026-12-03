@@ -105,6 +105,15 @@ internal static unsafe class RemixedEvents
         {
             _log.Error($"remixed events: guest formation availability couldn't be set: {e.Message}");
         }
+        try
+        {
+            // ReMixed's waits on its text (0x7E on variable 0x57) in its lines' typed characters, as on the PS1.
+            TextProgress.Install(game, api);
+        }
+        catch (Exception e)
+        {
+            _log.Error($"remixed events: waits on the text count frames, not its characters ({e.Message})");
+        }
         api.OnUnitPreset(preset => UnitPresets.Pending = preset);
         api.AddStepObserver(at =>
         {

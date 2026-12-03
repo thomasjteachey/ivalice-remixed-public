@@ -1,0 +1,36 @@
+# Aliste's last words at Lionel's gate (ReMixed's 0x09D, the port's scenario 0x1D6), started at the gate with Reis
+# taken at Beowulf's camp (answer 1), not through the camp's scene: the tester's party (chapter-4 Ramza, Beowulf and
+# Reis in slots 5 and 6, as in beowulf-camp-answer-1.txt) and the one taken marked away (roster +0x11E = 2, what
+# ReMixed's +0xD0 & 2 is in the port, which 0x09D reads to set var 0x15: 0, as Reis is).
+# 0x09D's SWITCH on var 0x15 picks Aliste's last words, message 19 (Beowulf there: "...Go... and save Reis!", then on
+# its second page "She's waiting for you inside... Farewell, Beowulf... my lord...") or 33 (Reis there: "A far better
+# death...", then "*cough* *cough* I was able... to poison... the food... And... save... him..."). Both are long and
+# page into a second box, lines 35 (19's) and 36 (33's), which the log doesn't name (it names only lines the mod moves);
+# until 2026-12-03 the build showed 19's after either (a tester: answer 2's "Odd thing to say on his death"). The PS1's
+# answer-3 path: work/psx/run/shots/b5-*.png.
+# The death scene's waits film (a frame a second, the last-words-NNNN.png frames show both of Aliste's boxes): a wait
+# without film fast-forwards, and a log line that comes late lets the presses run past the boxes before a shot.
+#   python -I tools/quick_test.py --restart-each tests/quick/lionel-gate-last-words-1.txt
+name Aliste's last words at Lionel's gate, answer 1 (Reis taken)
+wait world depth=1 state=0 timeout=20
+copy roster 0 5 sprites=0x1F job=0x1F name_id=31 right_hand=0x13
+copy roster 0 6 sprites=0x0F job=0x0F name_id=15 right_hand=0x13
+send poke +0x11A7D10 03
+send poke +0x11A8C3E 02
+expect roster name_id=15 errand=2
+scenario 0x1D6
+wait log "formation: preset groups 1, required: roster slot 0, roster slot 5" timeout=120
+wait log "formation: screen open" timeout=150
+wait seconds 5
+key SPACE wait=1
+wait log "formation: Commence battle\? asked" timeout=15
+wait seconds 4
+key F wait=2
+wait log "scenario 0x1D6's first walk" timeout=60
+advance opening every=2 timeout=400
+wait unit present=1 turn=1 timeout=240
+expect var 0x15 0
+defeat battle_id=0xA6
+wait log "event 470.s message 17 shown" press=RETURN every=2 timeout=400 film=scene film_every=2
+wait log "event 470.s message 19 shown" press=RETURN every=2 timeout=90 film=chuckle
+wait log "event 470.s message 20 shown" press=RETURN every=2 timeout=90 film=last-words

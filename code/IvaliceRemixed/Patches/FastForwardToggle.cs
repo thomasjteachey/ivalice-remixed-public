@@ -72,6 +72,9 @@ internal static unsafe class FastForwardToggle
     /// wherever fast-forward can be, whatever the setting, so a case gets through a long scene quickly.</summary>
     internal static volatile int Forced;
 
+    /// <summary>The game's frames since the hook went in (one input frame a frame): TextProgress times its lines by them.</summary>
+    internal static long Frames;
+
     /// <summary>Where the input's frame, the mode and the GlobalWork pointer are, for the offline check.</summary>
     internal static nint FrameAt, ModeAt, GlobalWorkAt, InputManagerAt;
 
@@ -98,6 +101,7 @@ internal static unsafe class FastForwardToggle
     {
         var filled = *(byte*)(input + Filled) != 0;
         _frame(input, record);
+        Frames++;
         try
         {
             var forced = Forced;

@@ -15,7 +15,9 @@ downs the enemies (or those units, or with `defeat job=0x29` the units that matc
 wants those bytes at an address in the game's image; `expect reply 0x0 call +0x343AF8 9 8` wants that reply to a harness command (here: the world map's start check finds no event at Dorter); `orphan sprite job=0x29` takes that unit's sprite away from it
 (no sprite answers for the unit, as once its body has gone to a crystal); `expect roster name_id=0x76` wants exactly one roster record so, and
 `count=N` another number of them (`count=0`: a recruit turned down on its join screen isn't there).
-`expect not-peek ADDRESS BYTE...` checks that a raw value has changed when the result can vary. `show slots` (or
+`expect not-peek ADDRESS BYTE...` checks that a raw value has changed when the result can vary. `expect log-ms PATTERN
+MIN MAX` wants the time in the last mod-log line matching PATTERN (its first "N ms") from MIN to MAX, `expect
+log-frames` the same in its first "N frames". `show slots` (or
 `roster`) prints the battle units' roster slots and ids into the case's output, `show units` their
 jobs, skillsets, unlocked jobs and job fields (levels, learned abilities, JP); `copy roster 2 3`
 copies roster slot 2's record into slot 3, a party member more (`sprites=0x29 job=0x29 name_id=25 level=0` on the end make
@@ -797,13 +799,29 @@ def run_case(path: Path) -> None:
                     if kind == "not-peek" and actual_bytes == expected_bytes:
                         raise CaseFailure(f"peek {args[1]}: expected a value other than {expected_bytes.hex(' ')}")
                     print(f"PASS {case}: peek {args[1]} {'=' if kind == 'peek' else '!='} {actual_bytes.hex(' ')}")
+                elif kind in ("log-ms", "log-frames"):
+                    # expect log-ms PATTERN MIN MAX: the last mod-log line matching PATTERN (a regex) gives a time, its
+                    # first "N ms" (log-frames: "N frames"), from MIN to MAX: `expect log-frames "Our master.*starts
+                    # typing" 0 30`, how soon a line came in after the one before it was typed in full (TextProgress)
+                    unit = kind[4:]
+                    pattern, low, high = args[1], float(args[2]), float(args[3])
+                    hits = [line for line in harness.log_lines() if re.search(pattern, line)]
+                    if not hits:
+                        raise CaseFailure(f"no log line matched {pattern!r}")
+                    timed = re.search(r"(\d+) " + unit, hits[-1])
+                    if not timed:
+                        raise CaseFailure(f"{hits[-1].strip()!r} gives no time in {unit}")
+                    value = int(timed.group(1))
+                    if not low <= value <= high:
+                        raise CaseFailure(f"{pattern!r}: {value} {unit}, expected {low:g} to {high:g}")
+                    print(f"PASS {case}: {pattern!r} {value} {unit}")
                 elif kind == "field-visible":
                     flag = int.from_bytes(harness.peek_bytes(harness.image_base() + 0x2FF9E00, 4), "little")
                     if flag:
                         raise CaseFailure(f"battle renderer exit flag is {flag}; the field is hidden")
                     print(f"PASS {case}: battle renderer remains active")
                 else:
-                    raise CaseFailure("expect supports unit, entry, roster, var, peek, not-peek, or field-visible")
+                    raise CaseFailure("expect supports unit, entry, roster, var, peek, not-peek, log-ms, log-frames, or field-visible")
             else:
                 raise CaseFailure(f"unknown command {command!r}")
         except (IndexError, ValueError) as error:

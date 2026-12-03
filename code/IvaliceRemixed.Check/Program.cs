@@ -130,6 +130,7 @@ try
         problems += SelfTest.FastForwardToggleRules(game, log);
         problems += SelfTest.DeployedLevels(game, log);
         problems += SelfTest.EventLogStub(game, log);
+        problems += SelfTest.TextProgressRules(game, log);
         problems += SelfTest.RemixedEventScripts(game, log);
         problems += SelfTest.UnitLooksRule(game, log);
         problems += SelfTest.PerformerJobRules(game, log);
@@ -5238,6 +5239,27 @@ internal static unsafe class SelfTest
             try { Directory.Delete(folder, true); } catch (IOException) { }
         }
         return failures;
+    }
+
+    /// <summary>ReMixed's waits on its text (TextProgress): the typing step and the wait state where the game has them,
+    /// and a line's characters counted as the PS1's count, its tags and spaces left out.</summary>
+    public static int TextProgressRules(Game game, Log log)
+    {
+        long Off(nint at) => at == 0 ? -1 : at - game.Image.ImageStart;
+        var step = Off(IvaliceRemixed.Patches.TextProgress.StepAt);
+        var state = Off(IvaliceRemixed.Patches.TextProgress.StateAt);
+        var counts = new List<int>();
+        foreach (var (line, count) in new[] { ("<color=red>Dame</color> Agrias, I must object.", 99),
+                                              ("You cannot truly expect—", 99), ("hinder ou<invisible>r—", 9) })
+        {
+            var bytes = System.Text.Encoding.UTF8.GetBytes(line + " ");
+            fixed (byte* at = bytes)
+                counts.Add(IvaliceRemixed.Patches.TextProgress.Glyphs(at, Math.Min(count, bytes.Length - 1)));
+        }
+        var seen = $"the typing step at 0x{step:X}, the wait state at 0x{state:X}; characters {string.Join("/", counts)}";
+        var ok = seen == "the typing step at 0x2F0E68, the wait state at 0x3CD9DF8; characters 23/21/8";
+        log.Info($"self-test: ReMixed's text waits, {seen}{(ok ? "" : ": WRONG")}");
+        return ok ? 0 : 1;
     }
 
     /// <summary>The event script log's stub on a fake loader (returns its id + 1): the ids land in the ring, the

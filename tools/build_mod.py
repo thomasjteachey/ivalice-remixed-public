@@ -2015,8 +2015,8 @@ def menu_leads(lines: list[tuple[str, str]], menus: set[int],
     return out, leads
 
 
-def message_numbers(code: bytes, lengths: bytes,
-                    shown: list[tuple[int, int | None]] | None = None) -> dict[int, int | None]:
+def message_numbers(code: bytes, lengths: bytes, shown: list[tuple[int, int | None]] | None = None,
+                    choices: dict[int, tuple[int, frozenset[int]]] | None = None) -> dict[int, int | None]:
     """The message shown by each MESSAGE (0x10) and 0x51 whose number ReMixed's code writes in as it runs (0xE6), by its
     offset in code (the PS1 layout, SCRIPT_VERSION applied): the constants SET (0xAE), ADD (0xB0) and ZERO (0xBE) put in
     the variable the 0xE6 names, followed through IF/ELSE on a var 0 just set to a constant (both ways after any other
@@ -2024,7 +2024,13 @@ def message_numbers(code: bytes, lengths: bytes,
     so in many ways: var 0x71 raised by the other script's count for the PSP one (0x0F6) or for the PSX one (0x0F5,
     0x0F9, which put the PSP script first), the test inline or in a FUNCTION, var 0x78 (0x115). shown, when given, gets
     each MESSAGE and 0x51 the run reaches (not in an IF it knows is skipped), in turn: (its offset, the number it shows:
-    its own where nothing writes it in)."""
+    its own where nothing writes it in).
+    Both ways of an IF it can't decide, and every CASE of a SWITCH, are followed one after the other, so the number is
+    the last way's. choices, when given, gets each MESSAGE and 0x51 that can show more than one: (its offset: the
+    variable, every message the ways that meet before it can put there; the ways each from where they part, met at the
+    ENDIF, the ENDSWITCH or a GOTO's LABEL). 0x09D's SWITCH on who was taken picks Aliste's last words, 19 for Beowulf
+    (answer 1) or 33 for Reis (answers 2 and 3), both long lines, and the last CASE's 19 put its later page ("Farewell,
+    Beowulf... my lord...") after 33's first (a tester, 2026-12-03); fitted_boxes pages them by choices."""
     starts, at = [], 0
     while at < len(code):
         starts.append(at)
@@ -2032,9 +2038,22 @@ def message_numbers(code: bytes, lengths: bytes,
     bodies = {code[at + 1]: k + 1 for k, at in enumerate(starts) if code[at] == 0x0A}  # FUNCTION's label -> its body
     values: dict[int, int] = {}
     numbers: dict[int, int | None] = {}
+    held: dict[int, frozenset[int]] = {}  # each variable -> the constants the ways that reach here can put in it
+    jumps: dict[int, list[dict[int, frozenset[int]]]] = {}  # each LABEL ahead -> what its GOTOs bring
+    possible: dict[int, set[int]] = {}
+
+    def merged(ways: list[dict[int, frozenset[int]]]) -> dict[int, frozenset[int]]:
+        """Ways that meet: each variable with every constant a way that knows it has there."""
+        out: dict[int, set[int]] = {}
+        for way in ways:
+            for var, constants in way.items():
+                out.setdefault(var, set()).update(constants)
+        return {var: frozenset(constants) for var, constants in out.items()}
 
     def run(k: int, depth: int, called: bool) -> None:
+        nonlocal held
         stack: list[tuple[bool, bool | None]] = []  # each open IF: (active before it, its test: known or None)
+        ways: list[dict] = []  # each open IF and SWITCH: where its ways part (held), the ways ended, ...
         active, test, pending = True, None, []
         while k < len(starts):
             at, op = starts[k], code[starts[k]]
@@ -2052,14 +2071,44 @@ def message_numbers(code: bytes, lengths: bytes,
                 pending.append((code[at + 1] & 0x3F, code[at + 2]))
                 continue
             if op == 0x01:  # IF
+                ways.append({"if": True, "from": dict(held), "ended": [], "else": False,
+                             "both": active and test is None})
                 stack.append((active, test))
                 active = active and test is not False
-            elif op == 0x02 and stack:  # ELSEIF: a test not followed
-                active = stack[-1][0]
-            elif op == 0x03 and stack:  # ELSE
-                active = stack[-1][0] and stack[-1][1] is not True
+            elif op in (0x02, 0x03) and stack:  # ELSEIF: a test not followed; ELSE
+                if ways and ways[-1]["if"] and ways[-1]["both"]:
+                    ways[-1]["ended"].append(held)
+                    held = dict(ways[-1]["from"])
+                    ways[-1]["else"] |= op == 0x03
+                active = stack[-1][0] if op == 0x02 else stack[-1][0] and stack[-1][1] is not True
             elif op == 0x04 and stack:  # ENDIF
+                if ways and ways[-1]["if"]:
+                    way = ways.pop()
+                    if way["both"]:
+                        held = merged(way["ended"] + [held] + ([] if way["else"] else [way["from"]]))
                 active = stack.pop()[0]
+            elif op == 0x05:  # SWITCH: its CASEs each from here
+                ways.append({"if": False, "from": dict(held), "ended": [], "broke": True, "default": False})
+            elif op in (0x06, 0x07) and ways and not ways[-1]["if"]:  # CASE, DEFAULT
+                way = ways[-1]
+                # on from the CASE before when it had no BREAK
+                held = merged([held, way["from"]]) if not way["broke"] else dict(way["from"])
+                way["broke"] = False
+                way["default"] |= op == 0x07
+            elif op == 0x08 and any(not way["if"] for way in ways):  # BREAK: on at the ENDSWITCH
+                way = next(way for way in reversed(ways) if not way["if"])
+                way["ended"].append(dict(held))
+                way["broke"] |= way is ways[-1]
+            elif op == 0x09 and ways and not ways[-1]["if"]:  # ENDSWITCH
+                way = ways.pop()
+                held = merged(way["ended"] + ([] if way["broke"] else [held])
+                              + ([] if way["default"] else [way["from"]]))
+            elif op == 0x0D and active and code[at + 1] not in seen_labels:  # GOTO ahead: on at its LABEL
+                jumps.setdefault(code[at + 1], []).append(dict(held))
+            elif op == 0x0E:  # LABEL
+                seen_labels.add(code[at + 1])
+                if code[at + 1] in jumps:
+                    held = merged(jumps.pop(code[at + 1]) + [held])
             elif op == 0x0C and active and depth < 4 and code[at + 1] in bodies:  # CALL
                 run(bodies[code[at + 1]], depth + 1, True)
             elif op in (0x10, 0x51):
@@ -2068,24 +2117,33 @@ def message_numbers(code: bytes, lengths: bytes,
                     if offset == (2 if op == 0x10 else 1):
                         numbers[at] = values.get(var)
                         patched = True
+                        can = possible.setdefault(at, set())
+                        can |= held.get(var, frozenset())
+                        if choices is not None and len(can) > 1:
+                            choices[at] = (var, frozenset(can))
                 if shown is not None and active:
                     shown.append((at, numbers[at] if patched else u16(code, at + (3 if op == 0x10 else 2))))
             elif 0xAC <= op <= 0xBE and active:  # the variable operations
                 var = u16(code, at + 1)
                 if op == 0xAE:
                     values[var] = u16(code, at + 3)
+                    held[var] = frozenset([values[var]])
                 elif op == 0xB0 and var in values:
                     values[var] = (values[var] + u16(code, at + 3)) & 0xFFFF
+                    held[var] = frozenset((v + u16(code, at + 3)) & 0xFFFF for v in held.get(var, {values[var]}))
                 elif op == 0xBE:
                     values[var] = 0
+                    held[var] = frozenset([0])
                 else:
                     values.pop(var, None)
+                    held.pop(var, None)
                 if var == 0:
                     test = values[0] != 0 if 0 in values else None
             elif 0xA0 <= op <= 0xA5:  # a comparison, which IF tests then
                 test = None
             pending = []
 
+    seen_labels: set[int] = set()
     run(0, 0, False)
     return numbers
 
@@ -2290,7 +2348,9 @@ def fitted_boxes(code: bytes, lengths: bytes, sizes: dict[int, int],
     Returns the numbers of resized swaps, later pages and speech-box switches. sizes: each message's length (its
     line's characters), by number; menus, the messages that are lists of answers (a swap to or from one opens its box
     again). Acknowledged notices can page in box 3 as well. For numbers written in as ReMixed runs, message_numbers
-    works them out for the PSP script (SCRIPT_VERSION); where it can't, its valid template still reopens the box.
+    works them out for the PSP script (SCRIPT_VERSION); where it can't, its valid template still reopens the box. Where
+    the run picks one of a few (message_numbers' choices), the later pages shown are the picked one's, by a SWITCH on
+    the variable that writes it in (0x09D: Aliste's last words, 19 for Beowulf or 33 for Reis).
     ``close_at_end`` is false for a split battle copy: that entry jumps over every dialogue opener to the shared END,
     so emitting closes there creates an empty feather-cursor box instead of closing one. leads (menu_leads): a menu's
     lead, shown in its box before the menu opens it (counted with the later pages). The boxes (their openers, which
@@ -2299,7 +2359,9 @@ def fitted_boxes(code: bytes, lengths: bytes, sizes: dict[int, int],
     leads = leads or {}
     menu_open: dict[int, bool] = {}  # each box: whether a list of answers holds it
     active_speech: int | None = None
-    numbers = message_numbers(code, lengths)
+    choices: dict[int, tuple[int, frozenset[int]]] = {}
+    numbers = message_numbers(code, lengths, choices=choices)
+    choices = {at: (var, can) for at, (var, can) in choices.items() if any(pages.get(n) for n in can)}  # long ones
     branches = BoxBranches(None, lambda boxes: (dict(boxes[0]), dict(boxes[1]), boxes[2]))
     opened = False  # any box, on any path: each END closes them all
 
@@ -2327,6 +2389,23 @@ def fitted_boxes(code: bytes, lengths: bytes, sizes: dict[int, int],
             paged += 1
         if pages.get(message):
             openers[kind] = (opener, sizes.get(pages[message][-1], 0))
+
+    def picked_pages(kind: int, start: int, portrait: int) -> None:
+        """The later pages of the message the run picks for the instruction at start (choices): SWITCH its variable,
+        CASE each long one, its pages, BREAK."""
+        nonlocal paged
+        var, shown = choices[start]
+        long = [n for n in sorted(shown) if pages.get(n)]
+        opener, _ = openers[kind]
+        out.extend(bytes([0x05, var]))
+        for message in long:
+            out.extend(bytes([0x06]) + message.to_bytes(2, "little"))
+            for page in pages[message]:
+                out.extend(WAIT_FOR_MESSAGES + box(opener, page, portrait))
+                paged += 1
+            out.extend(bytes([0x08]))
+        out.extend(bytes([0x09]))
+        openers[kind] = (opener, max(sizes.get(pages[n][-1] if pages.get(n) else n, 0) for n in shown))
 
     while at < len(code):
         start, op = at, code[at]
@@ -2369,7 +2448,11 @@ def fitted_boxes(code: bytes, lengths: bytes, sizes: dict[int, int],
             menu_open[kind] = message in menus
             if kind in SPEECH_BOXES:
                 active_speech = kind
-            if message is not None and pageable(ins):
+            if start in choices and pageable(ins):
+                picked_pages(kind, start, ins[7])
+            elif start in choices:
+                UNSHOWN_PAGES.extend((ins[2], n) for n in sorted(choices[start][1]) if pages.get(n))
+            elif message is not None and pageable(ins):
                 later_pages(kind, message, ins[7])
             elif message is not None and pages.get(message):
                 UNSHOWN_PAGES.append((ins[2], message))
@@ -2407,7 +2490,9 @@ def fitted_boxes(code: bytes, lengths: bytes, sizes: dict[int, int],
             else:
                 out += b"".join(pending) + ins
             pending = []
-            if message is not None:
+            if start in choices:
+                picked_pages(ins[1], start, ins[4])
+            elif message is not None:
                 later_pages(ins[1], message, ins[4])
             continue
         out += b"".join(pending) + ins
@@ -3378,12 +3463,6 @@ EVENT_CODE_PATCHES: dict[int, list[tuple[bytes, bytes]]] = {
     # waits on 0xAE clear (CHAPTER_3_BRANCH).
     0x112: [(bytes([0xAE, 0x00, 0x00, 0x46, 0x00]),
              bytes([0xAE, 0x00, 0x00, HIRAME_NAME, 0x00]))],
-    # Grogh Heights' knight is interrupted twice. Hold the 24- and 62-character lines on screen long enough for
-    # the remaster to type them before the cut-ins. The animation mode and automatic interruptions are preserved.
-    0x113: [(bytes.fromhex(f"10 10 11 {message:02x} 00 80 00 00 00 00 00 00 00 00 03"),
-             bytes.fromhex(f"10 10 11 {message:02x} 00 80 00 00 00 00 00 00 00 00 03 f1")
-             + frames.to_bytes(2, "little"))
-            for message, frames in ((0x0D, 240), (0x28, 420))],
     # The branch renames Hirame in its battle data. Its victory event must recognize that name to return to the
     # battle's conditions for the closing dialogue. The original 0x59 is no longer her name ID.
     0x11B: [(bytes.fromhex("ae 00 00 59 00"), bytes([0xAE, 0, 0, HIRAME_NAME, 0]))],
@@ -6724,6 +6803,55 @@ def text_sync_waits(code: bytes, lengths: bytes, syncs: set[tuple[int, int]]) ->
     return bytes(out), made
 
 
+# ReMixed cuts a line off with the next speaker's: a line the event closes (its end FF), then, after a wait for its
+# text, a gesture or a pause, a MESSAGE into the same box (Grogh Heights' knight, twice, in 0x113 and its PSX twin
+# 0x0F1). On the PS1 the next box opens over the line as it finishes, so the line shows whole and the next comes in a
+# few frames after its last character (the emulator: 4 and 15 frames for the knight's). The remaster has no boxes over
+# each other: the MESSAGE replaced the line where it stood, its last words never typed (a tester: "the interruption
+# comes a bit too quick"), and the frame holds that followed (240 and 420 frames after the two) left the knight's
+# second line on screen about 4 s before Bryn's (the tester, 2026-12-02). Each such MESSAGE (and any PATCH_NEXTs aimed at it) now waits for the line typed in full first:
+# LINE_DONE_WAIT waits for variable 0x57's count at TextProgress.Done, which the code mod sets once the line of
+# ReMixed's typing is typed in full, or at the wait itself when none is typing. The line may run on past an If (its
+# EndIf, a wait, a gesture); anything else that could lead elsewhere or close the box ends it (CUT_LINE_ENDS).
+LINE_DONE_WAIT = bytes([WAIT_VALUE, 0x57, 0x00, 0x00, 0x80])
+CUT_LINE_ENDS = frozenset({0xE5, 0x51, 0xDB, 0xD1, 0xD2, 0x2F, 0x02, 0x03, *range(0x05, 0x10)})
+# ReMixed's events with such lines, and how many (the build stops on any other count): Grogh Heights' knight in the PSP
+# script's scene (0x113) and the PSX's (0x0F1), and 0x03F's first line ("...After him!"), which its second replaces.
+CUT_LINES = {0x3F: 1, 0xF1: 2, 0x113: 2}
+
+
+def whole_lines_before_cuts(code: bytes, lengths: bytes, closed: set[int]) -> tuple[bytes, list[tuple[int, int]]]:
+    """ReMixed's event code (the PS1 layout) with LINE_DONE_WAIT in front of each MESSAGE into the box of a line the
+    event closes (`closed`: their numbers, as the event shows them) that's still typing there, and the (line, next
+    line) pairs it was put between."""
+    numbers = message_numbers(code, lengths)
+    out, at, cuts = bytearray(), 0, []
+    typing = None  # (box, line): the line the event closes, last shown and not yet ended
+    patches = None  # where in `out` the PATCH_NEXTs in front of this instruction start
+    while at < len(code):
+        op = code[at]
+        ins = code[at:at + 1 + lengths[op]]
+        if op == 0xE6:
+            patches = len(out) if patches is None else patches
+        elif op == 0x10 and len(ins) == 15:
+            shown = numbers.get(at, u16(ins, 3))
+            if typing is not None and ins[2] & 3 == typing[0]:
+                where = len(out) if patches is None else patches
+                out[where:where] = LINE_DONE_WAIT
+                cuts.append((typing[1], shown))
+            typing = (ins[2] & 3, shown) if shown in closed else None
+        elif op in CUT_LINE_ENDS:
+            typing = None
+        if op != 0xE6:
+            patches = None
+        out += ins
+        at += len(ins)
+        if op == 0xDB:  # END: nothing after it is code
+            out += code[at:]
+            break
+    return bytes(out), cuts
+
+
 # ReMixed's PSP script (the translation the port shows, SCRIPT_VERSION) runs some lines together where its PSX script
 # has a message each, or splits one the PSX has whole, and its events name a PSP message as the PSX's number plus the
 # PSX's count, so from there on they showed the line after or before the one meant (seen on the PC in 0x0F4: its
@@ -7817,6 +7945,7 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
     next_line_id = PZD_FIRST_ID
     menus_shown = menus_all = 0  # ReMixed's menus (lists of answers), and those a MESSAGE names as it stands
     sync_sets = 0  # waits for ReMixed's text code made sets (TEXT_SYNC)
+    cut_lines = 0  # lines cut off by the next in their box, typed in full first (LINE_DONE_WAIT)
     boxes_reopened = 0  # swaps to a longer line made boxes of their own (CLOSE_BOX)
     pages_shown = 0  # long lines' later pages shown after their first (PAGE_CHARS)
     notices_closed = 0  # notice boxes closed after their wait (notice_boxes)
@@ -7859,6 +7988,7 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
     jobs += [(theirs, split, None) for theirs, split in AFTER_SPLITS.items()]  # their post-battle runs: as themselves
     jobs += [(theirs, ours, None) for theirs, ours in TAVERN_EVENTS.items()]  # events alone: no record of their own
     shared_text: dict[int, tuple] = {}  # a split's scene -> its text: (lines, menus, syncs, pages, leads)
+    closed_lines: dict[int, set[int]] = {}  # an event (ours) -> its lines the event closes (FF), by number
     menu_leads_shown = 0  # spoken menus past MENU_ROWS rows whose lead shows first (menu_leads)
     unit_presets: dict[int, bytes] = {}  # the mod's scenario -> its 16 units' presets (UNIT_PRESETS_FILE)
     menu_scenarios = {REMIXED_SCENARIOS[s] for s in MENU_BATTLES.values()}
@@ -8124,6 +8254,8 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
                 sys.exit(f"ReMixed's event 0x{theirs:X} shows a named line by units of other characters: "
                          + "; ".join(mixed) + " (EVENT_CODE_RUNS)")
             lines = [remixed_line(m, markup=theirs in SLOTTED) for m in messages]
+            closed_lines[ours] = {n for n, m in enumerate(messages, 1)
+                                  if m.endswith(bytes([0xFF])) and MENU_START not in m and lines[n - 1][1].strip()}
             for body, heading in credit_headings.items():
                 lines[body - 1] = ("", lines[heading - 1][1] + ": " + lines[body - 1][1])
             if theirs == 0xA3:
@@ -8381,6 +8513,11 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
             ps1 = close_kind_boxes(ps1, info_box, 3 if theirs == TRAINING_EVENT else 2)
         ps1, made = text_sync_waits(ps1, lengths, syncs)
         sync_sets += made
+        ps1, cuts = whole_lines_before_cuts(ps1, lengths, closed_lines.get(ours if scene is None else scene, set()))
+        if len(cuts) != CUT_LINES.get(theirs, 0):
+            sys.exit(f"ReMixed's 0x{theirs:X} cuts {len(cuts)} line(s) off with the next in their box "
+                     f"({', '.join(f'{a}>{b}' for a, b in cuts) or 'none'}), expected {CUT_LINES.get(theirs, 0)} (CUT_LINES)")
+        cut_lines += len(cuts)
         if marks := high_roster_marks(ps1, lengths):
             sys.exit(f"ReMixed's 0x{theirs:X} marks a roster unit's +0xD0 with {', '.join(f'0x{m:X}' for m in marks)}, "
                      "which the remaster takes for an errand (ROSTER_MARKS)")
@@ -8456,6 +8593,7 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
     done.append(write_scenario_texts(cfg, texts_written))
     done.append(f"{menus_all} menu(s), {menus_shown} named by a MESSAGE as it stands (the rest through 0xE6)")
     done.append(f"{sync_sets} wait(s) for ReMixed's text code made sets")
+    done.append(f"{cut_lines} line(s) cut off by the next in their box typed in full first (LINE_DONE_WAIT)")
     if UNSHOWN_PAGES:
         sys.exit(f"long lines whose box shows only their first page (box style, message): {sorted(set(UNSHOWN_PAGES))}; "
                  "page their box's kind (PAGED_KINDS)")
@@ -11401,7 +11539,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.83"
+RELEASE_VERSION = "0.9.84"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:
