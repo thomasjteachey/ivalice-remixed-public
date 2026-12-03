@@ -1,0 +1,21 @@
+# Milleuda's name in the Argath campaign's battle at location 17 (ReMixed's 0x010, the port's 0x314: "Defeat
+# Milleuda!"). Her unit (battle id 0x11, a female Knight's sprite set 0x81) is named 0x11 in ReMixed's data: its
+# Miluda, but vanilla's and the remaster's Gafgarion, so her card read "Gaffgarion" (found offline, 2026-12-03). The
+# build gives ReMixed's units the remaster's row for the same character (REMIXED_NAME_IDS: 0x11 -> 0x4B, the
+# remaster's Milleuda) and stops on any other name that reads differently (check_unit_names). Started at the scenario
+# from the world map: its scene, then its battle's run with the formation (story-flow-plan, "the same hand-off").
+# Her CT is raised so the first turn is hers (+0x41), and her turn is framed (`turn-NNNN`): her card, bottom left.
+# The name id is checked last, so a build without the fix still frames her card. On the laptop (2026-12-03, about
+# 300 s): an earlier build's card said Gaffgarion and failed the check; with the fix, Milleuda (the PS1 says Miluda).
+#   python -I tools/quick_test.py --start --stop tests/quick/milleuda-name-argath.txt
+name The Argath campaign's 0x314: Milleuda's card reads Milleuda
+wait world depth=1 state=0 timeout=30
+scenario 0x314
+wait log "formation: screen open" press=RETURN every=2 timeout=240
+formation units=5
+wait unit battle_id=0x11 present=1 timeout=60
+show units
+poke unit battle_id=0x11 offset=0x41 hex=64
+wait unit battle_id=0x11 turn=1 press=RETURN every=3 timeout=180 film=before film_every=1
+film turn 6 every=0.5
+expect unit battle_id=0x11 name=0x4B

@@ -193,6 +193,60 @@ class HiddenAddsTests(unittest.TestCase):
         self.assertEqual(build_mod.hidden_adds_erased(code, self.lengths(), {0x06}), (code, []))
 
 
+class ScenarioObjectiveTests(unittest.TestCase):
+    """The System Menu's objective row for one of ReMixed's battles (SCENARIO_OBJECTIVES, BATTLE_WINS)."""
+
+    @staticmethod
+    def preset(*sets: list[int]) -> bytes:
+        offsets, words = [], []
+        for condition_set in sets:
+            offsets.append(2 * len(words))
+            words += condition_set
+        data = b"".join(o.to_bytes(2, "little") for o in offsets).ljust(build_mod.REMIXED_PRESET_OFFSETS, b"\0")
+        data += b"".join(w.to_bytes(2, "little") for w in words)
+        return data.ljust(build_mod.REMIXED_PRESET_BYTES, b"\0")
+
+    @staticmethod
+    def lengths() -> bytes:
+        lengths = bytearray(256)
+        lengths[build_mod.DISPLAY_CONDITIONS] = 2
+        return bytes(lengths)
+
+    # Mount Bervenia's second fight (preset 0xF7): its opening, then the double's fall (flag 0x85 clear, unit 0x80's
+    # HP 0) running 0x0F7, and a copy's fall (0x83) running 0x117. No plain victory.
+    BERVENIA = ([1, 0x1FD, 1, 0x19, 0xF8], [1, 0x85, 0, 6, 0x80, 0, 0x19, 0xF7], [1, 0x86, 0, 6, 0x83, 0, 0x19, 0x117])
+
+    def test_a_fall_with_no_win_given_is_blank(self) -> None:
+        self.assertEqual(build_mod.scenario_objective(b"\xdb", self.lengths(), self.preset(*self.BERVENIA)),
+                         build_mod.NO_OBJECTIVE)
+
+    def test_the_bervenia_doppelganger(self) -> None:
+        win = build_mod.BATTLE_WINS[0x0F8]
+        self.assertEqual(build_mod.scenario_objective(b"\xdb", self.lengths(), self.preset(*self.BERVENIA), win),
+                         build_mod.DEFEAT_DOPPELGANGER)
+        self.assertEqual(build_mod.OBJECTIVE_ROWS[win[0]], "Defeat the doppelganger!")
+
+    def test_plain_victory_and_shown_conditions_come_first(self) -> None:
+        plain = self.preset([1, 0x1FD, 1, 0x19, 0xF7], [0x16, 0x19, 0xF7])
+        self.assertEqual(build_mod.scenario_objective(b"\xdb", self.lengths(), plain), build_mod.ALL_ENEMIES_OBJECTIVE)
+        shown = bytes([build_mod.DISPLAY_CONDITIONS, build_mod.CONDITIONS_OBJECTIVE_BASE + 24, 0x3C, 0xDB])
+        self.assertEqual(build_mod.scenario_objective(shown, self.lengths(), plain), 24)
+        with self.assertRaises(SystemExit):  # a win given where the battle's own conditions answer: out of date
+            build_mod.scenario_objective(b"\xdb", self.lengths(), plain, build_mod.BATTLE_WINS[0x0F8])
+
+    def test_a_win_on_a_unit_the_preset_doesnt_watch_stops_the_build(self) -> None:
+        with self.assertRaises(SystemExit):
+            build_mod.scenario_objective(b"\xdb", self.lengths(), self.preset(*self.BERVENIA),
+                                         (build_mod.DEFEAT_DOPPELGANGER, (0x81,)))
+
+    def test_the_mods_own_rows_follow_the_table(self) -> None:
+        # The remaster's BattleObjective ends at key 68 (rows 35-68 blank); the mod's rows are 69 on, unbroken.
+        own = sorted(row for row in build_mod.OBJECTIVE_ROWS if row > 68)
+        self.assertEqual(own, list(range(69, 69 + len(own))))
+        self.assertNotIn(build_mod.NO_OBJECTIVE, build_mod.OBJECTIVE_ROWS)
+        self.assertTrue({row for row, _ in build_mod.BATTLE_WINS.values()} <= set(build_mod.OBJECTIVE_ROWS))
+
+
 class MapMovementTests(unittest.TestCase):
     """The redrawn maps' moving parts in ReMixed's scenes (MAP_MOVEMENT_SCENES): made-up events on made-up maps."""
     LENGTHS = bytes(256)[:0x55] + bytes([2]) + bytes(256)[0x56:]  # only 0x55 has parameters (two bytes)

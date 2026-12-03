@@ -248,7 +248,8 @@ What the events need:
     first rounds, its side stories, its random battles), so each kept the last story battle's objective. Every
     ReMixed battle now sets its own as it starts: the one its opening shows if it has one; "Defeat all enemies!" where
     one of its endings waits for the enemies to be down (the Shrine Knights, most missions, random battles); otherwise a
-    blank line rather than a wrong one (Teioh, Nightmares and Be A Beta, which end on particular units, and scenes).
+    blank line rather than a wrong one (Teioh, Nightmares and Be A Beta, which end on particular units, and scenes;
+    those battles name their own wins since 2026-12-03, below).
     Random battles have no scenario setup of ReMixed's to set it in, so theirs goes in as their setup event loads.
     `tests/quick/shrine-knights-objective.txt`, `tests/quick/random-battle-objective.txt`
   - The second round never came. As a round ends, its event reloads the battle for the next round, and since
@@ -839,6 +840,21 @@ battle, Testing).
   offline for all of them. Seen in the laptop's game (2026-12-03, `tests/quick/dangerous-criminals-pause-place-name.txt`,
   `bervenia-pause-place-name.txt`, `mirror-match-pause-place-name.txt`): the System Menu reads Ziekden Fortress, Mount
   Bervenia and Secret Arena. *small*
+- [x] Mount Bervenia's second fight (the dark Agrias on the volcano) showed an Objective heading with nothing under
+  it in its System Menu (2026-12-03). The game only learns a battle's objective when the battle's opening shows its
+  conditions, which ReMixed's never do, so the mod picks one for each: "Defeat all enemies!" where the battle ends
+  once the enemies are down, and until now a blank line for the battles won by one particular fall. Twelve battles
+  were blank. Each now names its real win, read from ReMixed's own victory conditions and the scenes they run:
+  "Defeat the doppelganger!" at Mount Bervenia (new text; her lines call her a doppelganger, and the party's Agrias
+  is on the field too), "Defeat Teioh!", "Defeat the Lucavi!" (the five in the Lucavi mission), "Defeat Aliste!" and
+  "Defeat Bremondt!" (new text), and the remaster's own "Defeat Cletienne!", "Defeat Dycedarg!", "Defeat Zalbaag!",
+  "Defeat Argath!", "Defeat Milleuda!" and "Defeat Ultima!"; Be A Beta, which ends once all its testers are down,
+  says "Defeat all enemies!". The new lines are English only, like the mod's other added text. The build now stops
+  on any ReMixed battle whose objective would be blank, and checks each named fall against the battle's conditions.
+  The other battles that, like this one, run apart from their opening scene (Yardrow's undead room, 1-A's last
+  battle, Luso at Mandalia) were already right: each ends once the enemies are down. Self-tested offline. Seen in the laptop's game (2026-12-03,
+  `tests/quick/bervenia-pause-place-name.txt`): Mount Bervenia's System Menu at the first party turn reads "Mount
+  Bervenia" over "Objective: Defeat the doppelganger!". The other eleven aren't framed yet. *small*
 - [x] A name for the battles on maps the remaster never named, or named for something else: the Beoulve residence
   fight at Eagrose and the Secret Arena's four (the Depths of Murond's welcome, the Depths, the Treasure Wheel, Mirror
   Match) show an empty name; the Trebalt Tunnel shows "(Unused?) Lesalia Castle Perimeter", Lesalia's castle gate
@@ -1605,6 +1621,14 @@ Reported by a player:
   own function: a man's Black Mage, as a generic's). His name id (0x6B) is a blank row in the remaster's names, as were
   Aliste's, Bremondt's, Valens's, Govis's, Teioh's and the workers'; every blank row a unit of the port's battle data
   names takes ReMixed's name now (build_mod.py unit_name_rows, 20 rows). Not seen in the game yet. *small*
+- [x] Milleuda's unit in the Argath campaign's battle at location 17 was named Gaffgarion. ReMixed gave some of vanilla's
+  name numbers to other characters, and the remaster still names the old owner there: Milleuda read Gaffgarion (in
+  that battle, the scene after it and one of ReMixed's missions), Brave Story's hydra Zodiark read Serpentarius, and
+  An Ill Wind's ten Algus read Wright. They take the remaster's row for the same character now (Milleuda, Argath) or
+  one of their own (Zodiark), and the build stops if any of ReMixed's units reads a name other than ReMixed's or the
+  remaster's spelling of it (build_mod.py REMIXED_NAME_IDS, check_unit_names). Milleuda's card seen on the laptop
+  (tests/quick/milleuda-name-argath.txt), beside the PS1's Miluda; Zodiark and the Algus not seen in the game yet.
+  *small*
 - [x] Yardrow Armory (ReMixed's scenario 0xF4, the mod's event 511): Agrias's "So these are the fiends?" showed no
   portrait before its battle, where the scene before had them all (a tester on 0.9.22). After the town scene's "yes"
   the scene changes to the armory's map, which also brings in the units of the battle the scene names: on the PS1 the

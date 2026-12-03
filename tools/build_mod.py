@@ -2571,33 +2571,102 @@ EVENT_CODE_RUNS: dict[int, list[tuple[bytes, bytes]]] = {
 # and its random battles' setup (0x191) show none, so a battle of theirs kept the last battle's: "Protect Cloud!" in the
 # Shrine Knights' first round (a tester, 2026-11-28). The code mod sets each of ReMixed's battles' own as its scenario
 # is set up ("scenario-objectives"): the row its code shows, else "Defeat all enemies!" (row 0) where a set of its
-# conditions wants ReMixed's plain victory (type 0x16), as random battles do, else a row with no text (28) rather than
-# a wrong one.
+# conditions wants ReMixed's plain victory (type 0x16), as random battles do, else the fall its win waits on
+# (BATTLE_WINS). A battle with none of those would show a row with no text (28, NO_OBJECTIVE), which stops the build.
 SCENARIO_OBJECTIVES: dict[int, int] = {0x191: 0}  # the mod's scenario -> its objective row
 ALL_ENEMIES_OBJECTIVE, NO_OBJECTIVE = 0, 28
 DISPLAY_CONDITIONS, CONDITIONS_OBJECTIVE_BASE = 0x78, 8
 PLAIN_VICTORY = 0x16  # the condition "no enemy is left in the battle"
+UNIT_FALLS = (6, 8)  # the conditions "the unit's HP is at most n", "at most n percent" (0x09A's Cletienne at 20)
 # The halfwords after each condition type in ReMixed's records (BATTLE.BIN 0x801696BC; RemixedScenarios.RemixedRecordLengths).
 REMIXED_RECORD_LENGTHS = (0, 2, 2, 2, 1, 2, 2, 2, 2, 2, 2, 1, 1, 1, 2, 2, 3, 3, 2, 2, 2, 2, 0, 0, 4, 2, 8, 1, 2, 0, 0, 0, 0,
                           7, 7, 3, 3, 4, 2, 2)
+# The BattleObjective rows the build names (English, the mod's only text language), row -> text: the remaster's, which
+# write_battle_objectives checks still read so, and the mod's own from 69, right after the table's last key (68; rows
+# 28 and 35-68 have no text), added there as PLACE_TEXTS are to PlaceName. The System Menu's line (0x2037A0 ->
+# 0xFB5B0) and the formation's card look a row up by its key through the tables' own lookup (0x3D3AE8), as the place
+# names are.
+DEFEAT_ARGATH, DEFEAT_MILLEUDA, DEFEAT_CLETIENNE, DEFEAT_ULTIMA, DEFEAT_DYCEDARG, DEFEAT_ZALBAAG = 3, 4, 19, 23, 31, 32
+DEFEAT_DOPPELGANGER, DEFEAT_TEIOH, DEFEAT_LUCAVI, DEFEAT_ALISTE, DEFEAT_BREMONDT = 69, 70, 71, 72, 73
+OBJECTIVE_ROWS = {ALL_ENEMIES_OBJECTIVE: "Defeat all enemies!", DEFEAT_ARGATH: "Defeat Argath!",
+                  DEFEAT_MILLEUDA: "Defeat Milleuda!", DEFEAT_CLETIENNE: "Defeat Cletienne!",
+                  DEFEAT_ULTIMA: "Defeat Ultima!", DEFEAT_DYCEDARG: "Defeat Dycedarg!",
+                  DEFEAT_ZALBAAG: "Defeat Zalbaag!",
+                  DEFEAT_DOPPELGANGER: "Defeat the doppelganger!", DEFEAT_TEIOH: "Defeat Teioh!",
+                  DEFEAT_LUCAVI: "Defeat the Lucavi!", DEFEAT_ALISTE: "Defeat Aliste!",
+                  DEFEAT_BREMONDT: "Defeat Bremondt!"}
+# ReMixed's battles whose code shows no conditions and whose presets want no plain victory: the System Menu's
+# Objective line was empty in them (the second Mount Bervenia fight, the port's 0x2EB, a tester, 2026-12-03). Each is
+# won by a unit's fall that its preset watches (UNIT_FALLS) and whose block hands on as a won battle does (event 8's
+# vars 0x3A-0x3C, preset 7 and flag 0x8E, or a 0xCD on to the next scenario); ReMixed's scenario -> (the row, the
+# battle ids whose falls win it). Read in their presets and events 2026-12-03; names as the port's units show them
+# (CharaName, ReMixed's where the remaster's row is blank).
+BATTLE_WINS = {
+    # Mount Bervenia's second fight (the scene 0x1B6 and its battle 0x2EB): the double (0x80, named Agrias; ReMixed
+    # tags her lines "Agrias?" and calls her a doppelganger) falling runs 0x0F7's LABEL 17, event 8's victory return.
+    # Her five copies' falls (0x81-0x85) run 0x117's in-battle scenes.
+    0x0F8: (DEFEAT_DOPPELGANGER, (0x80,)),
+    # The missions: Teioh (0x82) in 0x0AB, on to the Treasure Wheel. 0x0B7's five Lucavi (Cúchulainn 0x43, Belias
+    # 0x3C, Adrammelech 0x45, Hashmal 0x40, Zalera 0x3E) each count var 0x7D up as they fall, the last two coming on
+    # for the first; at 5 the mission is won. Be A Beta (0x0C6): everyone down, Akashachi (0x83) last (set 2; felled
+    # sooner he's put back), the rest's flags set by their own falls.
+    0x0AB: (DEFEAT_TEIOH, (0x82,)),
+    0x0B7: (DEFEAT_LUCAVI, (0x43, 0x3C, 0x45, 0x40, 0x3E)),
+    0x0C6: (ALL_ENEMIES_OBJECTIVE, (0x83,)),
+    # Cletienne (0x27) brought to 20% of his HP sends the party to the world map; Meliadoul's fall (0x2A) loads the
+    # defeat preset (4).
+    0x09A: (DEFEAT_CLETIENNE, (0x27,)),
+    # Dycedarg's fall (0x09) runs 0x10E, the Adrammelech fight (0x374, its code shows "Defeat Adrammelech!").
+    0x06F: (DEFEAT_DYCEDARG, (0x09,)),
+    # Aliste (0xA6) on to the world map; Bremondt's second form (0xA8, after 0xA7's fall) on to 0x0A0.
+    0x09D: (DEFEAT_ALISTE, (0xA6,)),
+    0x09E: (DEFEAT_BREMONDT, (0xA7, 0xA8)),
+    # The temple (TEMPLE_SECOND_WAVE): Zalbaag (0x88) on to the Funeral; 0x10F's wave ends with the last Argath (0x8F).
+    0x073: (DEFEAT_ZALBAAG, (0x88,)),
+    0x10F: (DEFEAT_ARGATH, (0x8F,)),
+    # The Algus campaign's 0x010: Milleuda (0x11, ReMixed's "Miluda") on to 0x011.
+    0x010: (DEFEAT_MILLEUDA, (0x11,)),
+    # Ultima's second form (0x49) on to 0x07C.
+    0x07B: (DEFEAT_ULTIMA, (0x49,)),
+}
 
 
-def scenario_objective(code: bytes, lengths: bytes, preset: bytes) -> int:
-    """A ReMixed battle's objective row (SCENARIO_OBJECTIVES): the first its code shows, else by its preset."""
-    at = 0
-    while at < len(code):
-        if code[at] == DISPLAY_CONDITIONS and at + 1 < len(code) and code[at + 1] >= CONDITIONS_OBJECTIVE_BASE:
-            return code[at + 1] - CONDITIONS_OBJECTIVE_BASE
-        at += 1 + lengths[code[at]]
+def preset_records(preset: bytes) -> list[list[int]]:
+    """Each condition record (its type, then its halfwords) of a ReMixed preset's sets that run an event."""
     words = [u16(preset, REMIXED_PRESET_OFFSETS + 2 * k)
              for k in range((REMIXED_PRESET_BYTES - REMIXED_PRESET_OFFSETS) // 2)]
+    out = []
     for start, end, _ in remixed_preset_targets(preset):
         at = start
         while at < end - 2 and words[at] < len(REMIXED_RECORD_LENGTHS):  # its records before the 0x19
-            if words[at] == PLAIN_VICTORY:
-                return ALL_ENEMIES_OBJECTIVE
+            out.append(words[at:at + 1 + REMIXED_RECORD_LENGTHS[words[at]]])
             at += 1 + REMIXED_RECORD_LENGTHS[words[at]]
-    return NO_OBJECTIVE
+    return out
+
+
+def scenario_objective(code: bytes, lengths: bytes, preset: bytes, win: tuple[int, tuple[int, ...]] | None = None) -> int:
+    """A ReMixed battle's objective row (SCENARIO_OBJECTIVES): the first its code shows, else by its preset: its plain
+    victory, else its win (BATTLE_WINS: the row, and the units whose falls the preset must watch), else NO_OBJECTIVE.
+    A win given for a battle whose code or plain victory answers is out of date and stops the build."""
+    found = None
+    at = 0
+    while at < len(code):
+        if code[at] == DISPLAY_CONDITIONS and at + 1 < len(code) and code[at + 1] >= CONDITIONS_OBJECTIVE_BASE:
+            found = code[at + 1] - CONDITIONS_OBJECTIVE_BASE
+            break
+        at += 1 + lengths[code[at]]
+    records = preset_records(preset)
+    if found is None and any(record[0] == PLAIN_VICTORY for record in records):
+        found = ALL_ENEMIES_OBJECTIVE
+    if win is None:
+        return NO_OBJECTIVE if found is None else found
+    if found is not None:
+        sys.exit(f"BATTLE_WINS gives row {win[0]} to a battle whose own conditions give row {found}")
+    watched = {record[1] for record in records if record[0] in UNIT_FALLS}
+    if not set(win[1]) <= watched:
+        sys.exit(f"BATTLE_WINS names units whose falls the battle's preset doesn't watch: "
+                 + ", ".join(f"0x{u:X}" for u in sorted(set(win[1]) - watched)))
+    return win[0]
 
 
 def mismatched_speakers(code: bytes, lengths: bytes, messages: list[bytes], sprite_sets: dict[int, int]) -> list[str]:
@@ -4375,6 +4444,32 @@ def write_place_names(cfg: dict) -> str:
             + ", ".join(f"{key} {text}" for key, text in sorted(PLACE_TEXTS.items())))
 
 
+def write_battle_objectives(cfg: dict) -> str:
+    """The English BattleObjective table with the mod's rows (OBJECTIVE_ROWS past the game's last key, in order from
+    the key after it), and a check that the remaster's rows the build names still read so. Returns a line for the
+    report."""
+    def check(db: sqlite3.Connection) -> str:
+        have = dict(db.execute('select Key, Name from "BattleObjective-en"'))
+        last = max(have)
+        wrong = [f"{row} reads {have.get(row)!r}, not {text!r}" for row, text in sorted(OBJECTIVE_ROWS.items())
+                 if row <= last and have.get(row) != text]
+        if wrong:
+            sys.exit("BattleObjective rows OBJECTIVE_ROWS names: " + "; ".join(wrong))
+        own = sorted(row for row in OBJECTIVE_ROWS if row > last)
+        if own != list(range(last + 1, last + 1 + len(own))):
+            sys.exit(f"OBJECTIVE_ROWS' own rows {own} don't follow the BattleObjective table's last key ({last})")
+        return ""
+    unused = sorted(row for row in OBJECTIVE_ROWS if row not in SCENARIO_OBJECTIVES.values())
+    if unused:
+        sys.exit(f"OBJECTIVE_ROWS names rows no scenario shows: {unused}")
+    rows = {row: {"DLCFlags": 0, "Name": text, "Unknown8": 0, "IsProtectionMission": 0}
+            for row, text in sorted(OBJECTIVE_ROWS.items())}
+    named = sorted((BATTLE_SPLITS.get(theirs, REMIXED_SCENARIOS[theirs]), OBJECTIVE_ROWS[row])
+                   for theirs, (row, _) in BATTLE_WINS.items())
+    return (add_nxd_rows(cfg, "battleobjective.en", "BattleObjective-en", rows, "0004.en.pac", edit=check)
+            + "; battles won by a fall: " + ", ".join(f"0x{ours:03X} {text}" for ours, text in named))
+
+
 def insert_code(code: bytes, lengths: bytes, inserts: list[tuple[bytes, bytes]] | None) -> bytes:
     """ReMixed's event code (the PS1 layout) with instructions added after others (EVENT_CODE_INSERTS)."""
     for after, added in inserts or []:
@@ -4705,9 +4800,25 @@ REMIXED_OWN_NAME_SPRITES = {0x35, 0x36, 0x59}
 # These three 1-A recruits use name ids which are populated in ReMixed but blank in the remaster. Without rows of
 # their own their party cards are unnamed, and the remaster's job screen can dereference the missing name.
 BRYN_NAME, LORNE_NAME, WHITNEY_NAME = 0x69, 0x6A, 0x6C
+# ReMixed's units on a name id whose CharaName row reads someone else in the port: ReMixed's name id -> the port's
+# (write_remixed_scenarios; a sprite set's own name, REMIXED_SPRITE_SETS, comes first). check_unit_names stops the
+# build on any other unit of ReMixed's whose name reads differently in the port. Found 2026-12-03 (offline):
+# - 0x11, vanilla's (and the remaster's) Gafgarion, is ReMixed's Miluda: her unit card in the Algus campaign's 0x010
+#   (the port's 0x314 and 0x315) and ReMixed's mission 0x0B0 (0x1F4) read "Gaffgarion". She takes the remaster's own
+#   Milleuda, 0x4B (vanilla's Miluda; ReMixed left that entry empty).
+# - 0x77, vanilla's Elidibs (the remaster's "Serpentarius"), is ReMixed's Zodiark: the hydra of Brave Story's third
+#   round (ReMixed's 0x0BB, the port's 0x333). The remaster has no Zodiark, so he takes a row of his own: 0x4D, blank
+#   in vanilla, ReMixed and the remaster and named by no unit of theirs.
+# - 0x37, blank in vanilla, is ReMixed's second Algus: An Ill Wind's ten (ReMixed's 0x0C2, the port's 0x1FA, sprite
+#   set 0x5D) and three in 0x0C7's scene (0x355). The port's 0x37 is Wright's (WRIGHT_NAME), so they read "Wright";
+#   they take the remaster's Algus, 0x07 ("Argath"). Wright stays on 0x37, which a saved Wright's roster entry keeps.
+ZODIARK_NAME = 0x4D
+REMIXED_NAME_IDS = {0x11: 0x4B, 0x77: ZODIARK_NAME, 0x37: 0x07}
 CHARACTER_NAMES = {HIRAME_NAME: HIRAME_TEXT, WRIGHT_NAME: WRIGHT_TEXT,
                    LUSO_NAME: LUSO_TEXT, ASHLEY_NAME: ASHLEY_TEXT, BALTHIER_NAME: BALTHIER_TEXT,
-                   BRYN_NAME: "Bryn", LORNE_NAME: "Lorne", WHITNEY_NAME: "Whitney"}
+                   BRYN_NAME: "Bryn", LORNE_NAME: "Lorne", WHITNEY_NAME: "Whitney", ZODIARK_NAME: "Zodiark"}
+# ReMixed's units as the port has them, for check_unit_names: (where, unit, ReMixed's name id, the port's).
+REMIXED_UNIT_NAMES: list[tuple[str, int, int, int]] = []
 # The remaster's own units on a slot ReMixed made someone else's: sprite set -> (the sprite set they move to, the job
 # they take where theirs is the old slot's own, or None to keep it); the name and the battle id stay, so the remaster's
 # events still find the unit and name it. Each new sprite set draws the same art as the old one (the same enhanced
@@ -7333,11 +7444,38 @@ def battle_unit_name_ids() -> dict[int, set[int]]:
     return uses
 
 
+def special_names(disc: Path) -> list[bytes]:
+    """A disc's list of special names (EVENT/ATTACK.OUT, from REMIXED_NAME_LIST_START), by name id."""
+    with Disc(disc) as image:
+        attack = image.read(image.find("EVENT/ATTACK.OUT"))
+    return fft_text.read_list(attack, fft_text.find_list(attack, REMIXED_NAME_LIST_START), 0x100)
+
+
+def check_unit_names(cfg: dict, rows: dict[int, str], stock: dict[int, str]) -> str:
+    """Stops the build unless each of ReMixed's units (REMIXED_UNIT_NAMES) reads in the port (the CharaName rows as
+    built) the name ReMixed gives it, or the remaster's spelling of it: the remaster's row for the name id where vanilla
+    has that name (stock: the remaster's own rows; Miluda is vanilla's 0x4B, the remaster's Milleuda). A name id ReMixed
+    reused for someone else names the old owner in the remaster (REMIXED_NAME_IDS). Returns a note for the report."""
+    theirs = [fft_text.decode(n)[0] for n in special_names(remixed_bin(cfg))]
+    vanilla = [fft_text.decode(n)[0] for n in special_names(vanilla_bin(cfg))]
+    spellings = {(text, stock[k]) for k, text in enumerate(vanilla) if text and stock.get(k)}
+    wrong: dict[tuple[int, int, str, str], list[str]] = {}
+    for where, unit, their_id, our_id in REMIXED_UNIT_NAMES:
+        if their_id in NO_NAME_IDS:
+            continue
+        want, shown = theirs[their_id], rows.get(our_id) or ""
+        if want != shown and (want, shown) not in spellings:
+            wrong.setdefault((their_id, our_id, want, shown), []).append(f"{where} unit {unit}")
+    if wrong:
+        sys.exit("ReMixed's units whose name reads differently in the port (REMIXED_NAME_IDS):\n  " + "\n  ".join(
+            f"ReMixed's 0x{t:X} {want!r} reads 0x{o:X} {shown!r}: {', '.join(sorted(set(at)))}"
+            for (t, o, want, shown), at in sorted(wrong.items())))
+    return f"; all {len(REMIXED_UNIT_NAMES)} of ReMixed's units read ReMixed's names (check_unit_names)"
+
+
 def unit_name_rows(cfg: dict, blank: set[int]) -> dict[int, str]:
     """ReMixed's name for each of the blank CharaName rows the port's units name (battle_unit_name_ids)."""
-    with Disc(remixed_bin(cfg)) as patched:
-        attack = patched.read(patched.find("EVENT/ATTACK.OUT"))
-    names = fft_text.read_list(attack, fft_text.find_list(attack, REMIXED_NAME_LIST_START), 0x100)
+    names = special_names(remixed_bin(cfg))
     rows, unclean = {}, []
     for key in sorted(set(battle_unit_name_ids()) & blank):
         text, clean = fft_text.decode(names[key])
@@ -7358,7 +7496,8 @@ def write_character_names(cfg: dict) -> str:
     line for the report."""
     def name(db: sqlite3.Connection) -> str:
         notes = []
-        blank = {k for (k,) in db.execute('select Key from "CharaName-en" where Name is null or Name = ""')}
+        stock = dict(db.execute('select Key, Name from "CharaName-en"'))
+        blank = {k for k, text in stock.items() if not text}
         named = {**unit_name_rows(cfg, blank - set(CHARACTER_NAMES)), **CHARACTER_NAMES}
         for key, text in sorted(named.items()):
             if key not in blank:
@@ -7366,8 +7505,9 @@ def write_character_names(cfg: dict) -> str:
             db.execute('update "CharaName-en" set Name = ? where Key = ?', (text, key))
             notes.append(f"0x{key:X} named {text}")
         missing = sorted(k for k in battle_unit_name_ids() if k in blank and k not in named)
+        checked = check_unit_names(cfg, dict(db.execute('select Key, Name from "CharaName-en"')), stock)
         return "; " + ", ".join(notes) + (f"; blank and unnamed by ReMixed: {', '.join(f'0x{k:X}' for k in missing)}"
-                                          if missing else "")
+                                          if missing else "") + checked
     return add_nxd_rows(cfg, "charaname.en", "CharaName-en", {}, "0004.en.pac", edit=name)
 
 
@@ -7727,6 +7867,8 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
     entry_units: dict[int, bytes] = {}  # ReMixed's battle entry -> its 16 units as the port builds them (MAP_RELOAD)
     named_reloads: list[tuple[int, int, int]] = []  # (ReMixed's event, the mod's scenario, the entry its reload names)
     job_slots: dict[int, int] = {}  # the mod's scenario -> the entry number its record names
+    wins_used: set[int] = set()  # BATTLE_WINS' battles met
+    blank_objectives: list[str] = []  # battles whose System Menu would show no objective (NO_OBJECTIVE)
     for theirs, ours, scene in jobs:
         record = bytearray(SCENARIO_SIZE if theirs in TAVERN_EVENTS else records[theirs])
         if theirs == 0x104 and ours == CHAPTER_3_BRANCH[0x104]:
@@ -7787,7 +7929,10 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
         preset_number = u16(record, 0x16)
         if preset_number < REMIXED_PRESETS:
             SCENARIO_OBJECTIVES[ours] = scenario_objective(
-                raw_code, lengths, presets[preset_number * REMIXED_PRESET_BYTES:(preset_number + 1) * REMIXED_PRESET_BYTES])
+                raw_code, lengths, presets[preset_number * REMIXED_PRESET_BYTES:(preset_number + 1) * REMIXED_PRESET_BYTES],
+                BATTLE_WINS.get(theirs))
+            if theirs in BATTLE_WINS:
+                wins_used.add(theirs)
         # Its battle entry, into the added entries, with abilities the mod holds back left to chance.
         entry = u16(record, 7)
         saves_guest = False  # a unit the write-back saves for a later scene (ENTD_JOINS and ENTD_SAVES)
@@ -7816,15 +7961,19 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
                 # 0x38) is the remaster's Bard, its Dark Knight (0x5B, a woman's 0x37) the remaster's; their skillsets
                 # likewise. Left as they are, job 0x38 is a Lucavi in the remaster (seen on the Deck: Hashmal).
                 at = u * UNIT_SIZE
+                their_name = units[at + ENTD_NAME]
+                units[at + ENTD_NAME] = REMIXED_NAME_IDS.get(their_name, their_name)
                 if units[at] in REMIXED_SPRITE_SETS:
                     sprites, name, job, gender = REMIXED_SPRITE_SETS[units[at]]
-                    if units[at + ENTD_NAME] in (0, units[at]) or units[at] in REMIXED_OWN_NAME_SPRITES:
+                    if their_name in (0, units[at]) or units[at] in REMIXED_OWN_NAME_SPRITES:
                         units[at + ENTD_NAME] = name
                     if units[at + ENTD_JOB] in (0, units[at]):
                         units[at + ENTD_JOB] = job
                     if not units[at + ENTD_FLAGS] & ENTD_GENDER:
                         units[at + ENTD_FLAGS] |= gender
                     units[at] = sprites
+                if units[at]:
+                    REMIXED_UNIT_NAMES.append((f"0x{ours:X}", u, their_name, units[at + ENTD_NAME]))
                 units[at + ENTD_JOB] = REMIXED_UNIT_JOBS.get(units[at + ENTD_JOB], units[at + ENTD_JOB])
                 units[at + ENTD_SECONDARY] = REMIXED_UNIT_SKILLSETS.get(units[at + ENTD_SECONDARY], units[at + ENTD_SECONDARY])
                 units[at + ENTD_PRIMARY] = remixed_primary(units[at + ENTD_PRIMARY], units[at + ENTD_JOB], units[at + ENTD_FLAGS])
@@ -7945,6 +8094,10 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
             formations.append(bytes(theirs_f))
         if (u16(record, 9) or u16(record, 11)) and ours not in AFTER_SPLITS.values() and theirs not in TAVERN_EVENTS:
             BATTLE_MAPS[ours] = record[2]
+        # A battle (formations of its own, its menu run's included) whose objective row has no text (BATTLE_WINS).
+        if (u16(record, 9) and theirs not in TAVERN_EVENTS and ours not in AFTER_SPLITS.values()
+                and SCENARIO_OBJECTIVES.get(ours) == NO_OBJECTIVE):
+            blank_objectives.append(f"0x{theirs:03X} (the port's 0x{ours:03X})")
         # A battle played after a scene (MENU_BATTLES): its formations are for its second run, which the code mod sets
         # up; the record (the scene's run) has none.
         if ours in menu_scenarios and scene is None:
@@ -8337,6 +8490,13 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
     if dropped_groups:
         sys.exit("second formation group(s) ReMixed's code sets that the mod leaves out: "
                  + ", ".join(f"0x{e:X}" for e in sorted(set(dropped_groups))))
+    # Every battle's System Menu names an objective: its code's, its plain victory or its win (BATTLE_WINS).
+    if blank_objectives:
+        sys.exit("ReMixed's battles with no objective line (their wins in BATTLE_WINS): " + ", ".join(blank_objectives))
+    if set(BATTLE_WINS) - wins_used:
+        sys.exit("BATTLE_WINS names scenarios the build doesn't write: "
+                 + ", ".join(f"0x{t:03X}" for t in sorted(set(BATTLE_WINS) - wins_used)))
+    done.append(f"{len(SCENARIO_OBJECTIVES)} objective rows ({len(wins_used)} battles won by a unit's fall, BATTLE_WINS)")
     data = (len(scenarios).to_bytes(2, "little") + b"".join(scenarios)
             + len(formations).to_bytes(2, "little") + b"".join(formations)
             + len(places).to_bytes(2, "little") + b"".join(k.to_bytes(2, "little") + s.to_bytes(2, "little")
@@ -11062,6 +11222,7 @@ def merge_entd(files: FilePair, held: dict[int, str], names: Names) -> EntdResul
                 unit[1] &= ~WHOLE_UNIT_FLAGS_DROPPED & 0xFF
                 unit[32] = merged[at + 32]  # the remaster's events name the unit by its id
                 merged[at:at + UNIT_SIZE] = unit
+                REMIXED_UNIT_NAMES.append((f"entry 0x{entry:X}", slot, unit[ENTD_NAME], unit[ENTD_NAME]))
                 result.whole_units += 1
         # The remaster's units off the slots ReMixed gave someone else (REMASTER_MOVED_SPRITE_SETS); ReMixed's own
         # scenarios' units go in later (write_remixed_scenarios), on their own slots.
@@ -11165,7 +11326,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.81"
+RELEASE_VERSION = "0.9.82"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:
@@ -11595,6 +11756,7 @@ def main() -> None:
               + check_algus_campaign(eiu_events.read_lengths(battle_new), presets))
         print(f"  {'Map looks':24} " + write_map_looks(cfg))
         print(f"  {'Place names (English)':24} " + write_place_names(cfg))
+        print(f"  {'Battle objectives':24} " + write_battle_objectives(cfg))
         from check_story_regressions import check as check_story_regressions
         print(f"  {'Story exits (offline)':24} " + "; ".join(check_story_regressions()))
         from audit_battle_units import audit as audit_battle_units

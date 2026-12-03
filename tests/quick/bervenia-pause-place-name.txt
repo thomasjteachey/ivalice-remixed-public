@@ -3,8 +3,11 @@
 # and, mid-battle, through the battle's mark (var 0x4E) when var 0x27 is an event the battle ran. Started at the
 # battle itself (bervenia-map-title.txt), the party kept for the player (`testmode record`); Tab at the first party
 # turn's command menu (the battle menu's state, 0xC6B1CC, 4) opens the System Menu (state 8), framed as `system-menu`.
+# Its Objective line is the battle's own (BATTLE_WINS: the double's fall wins it): the mod's BattleObjective row 69,
+# "Defeat the doppelganger!", held at 0xD3AD54 (RemixedScenarios.Objective), which the menu reads (0x2037A0 ->
+# 0xFB5B0). Until 2026-12-03 it was row 28, which has no text: an Objective heading with nothing under it.
 #   python -I tools/quick_test.py --start --stop tests/quick/bervenia-pause-place-name.txt
-name Mount Bervenia's System Menu: Mount Bervenia
+name Mount Bervenia's System Menu: Mount Bervenia, Defeat the doppelganger!
 send testmode record
 wait world depth=1 state=0 timeout=30
 setvar 0x2EC 1
@@ -15,6 +18,7 @@ formation units=5
 wait peek +0xC6B1CC 04 00 00 00 press=RETURN every=4 timeout=300
 send var 0x27
 send var 0x4E
+expect peek +0xD3AD54 45 00 00 00
 # A Tab right as the menu comes up is lost (0.9.80 on the laptop: the menu stayed at state 4); menu-battle-retry.txt
 # waits 12 s. Tab every 3 s, from 6 s on, until the System Menu is up.
 wait seconds 3
