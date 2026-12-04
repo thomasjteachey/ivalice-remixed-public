@@ -368,7 +368,8 @@ with each one's text beside it:
   game-over menu (Retry Battle, Return to Title Screen, Return to World Map), or 0x005; the mod ships neither, so the
   preset's sets can't fire and the word of 0 left the battle going with its enemies down: the closing ran again each
   turn (The Guarded Temple's block 7, seen on the PC). The build now treats such an idle preset as it does preset 7:
-  the empty preset instead, and the hand-off to the world map (`RETRY_MENU`, `idle_presets`). Six scenarios have
+  the empty preset instead, and the hand-off to the remaster's Game Over screen (`RETRY_MENU`, `idle_presets`,
+  `GAME_OVER_WORD`; the world map until 2026-12-04). Six scenarios have
   that path: Chocobo Defense (twice), Treasure Hunt, Desert Minefield, The Guarded Temple, 0x006 and 0x119.
 
 ## The Preparation Menu and Dispatch Missions (read 2026-11-11)

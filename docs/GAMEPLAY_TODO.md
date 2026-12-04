@@ -306,9 +306,12 @@ What the events need:
   and its first three rounds hand on in the game (below); its later rounds still need the same pass. *medium*
 - [x] A ReMixed battle's scripted failure (2026-11-07): ReMixed sends it to its own game-over menu (Retry Battle,
   Return to Title Screen, Return to World Map), which the mod doesn't have, so the battle went on with its enemies
-  down and its closing ran again and again (seen on the PC with The Guarded Temple). It now goes back to the world
-  map, ReMixed's third choice. In Chocobo Defense, Treasure Hunt, Desert Minefield, The Guarded Temple, the Algus
-  campaign's first battle and side chapter 1-A's last.
+  down and its closing ran again and again (seen on the PC with The Guarded Temple). It went back to the world
+  map, ReMixed's third choice, until 2026-12-04; a tester's Guarded Temple loss then went straight there with no way
+  to retry, and the user chose a Retry: it now opens the remaster's own Game Over screen ("Retry this battle?", Load,
+  Return to Title Screen), as a wiped-out party's does (`GAME_OVER_WORD`; `tests/quick/scripted-loss-game-over.txt`).
+  In Chocobo Defense, Treasure Hunt, Desert Minefield, The Guarded Temple, the Algus campaign's first battle and side
+  chapter 1-A's last.
 - [x] Balthier's remaining side-event start: his 0x098 battle is shipped at Dorter with ReMixed's proven world-map
   conditions (flag 0xB7 set, 0xB8 clear), but nothing in ReMixed's events sets 0xB7 (a player on 0.9.45, 2026-11-28:
   "i never got a rumor to start the Balthier recruitment scenario"). Found 2026-11-28: ReMixed's tavern rumors set

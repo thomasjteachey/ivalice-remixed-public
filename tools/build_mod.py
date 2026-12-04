@@ -6366,10 +6366,14 @@ MENU_ENTRY_VAR, MENU_MAP_VAR = 0x32, 0x33
 GOTO_END = bytes([0x0D, 0xFF])  # GOTO ff: ReMixed's events end at LABEL ff, END
 # ReMixed's game-over menu (its 0x190: Retry Battle, Return to Title Screen, Return to World Map), which a battle's
 # scripted failure reaches through a preset (4: "... -> 0x190") loaded before a 0xCD 00 00 00. The mod ships neither, so
-# that preset runs nothing (an idle preset, idle_presets), and the hand-off goes back to the world map, ReMixed's third
-# choice. Left as it was, the battle went on with its enemies down and the closing ran again and again (seen on the PC
-# with The Guarded Temple, 2026-11-07).
+# that preset runs nothing (an idle preset, idle_presets). Left as it was, the battle went on with its enemies down and
+# the closing ran again and again (seen on the PC with The Guarded Temple, 2026-11-07). From then the hand-off went back
+# to the world map, ReMixed's third choice; since 2026-12-04 (the user: "Yes, add Retry", after a tester's Guarded Temple
+# loss went straight to the world map) it goes to the remaster's own Game Over screen (GAME_OVER_WORD: "Retry this
+# battle?" with Change Formation and Retry or Retry from Start of Battle, Load, Return to Title Screen; docs/REMASTER.md
+# "The Game Over after a scenario"), as a wiped-out party's does. The remaster's 20 words of mode 0x82 name no scenario.
 RETRY_MENU = 0x190
+GAME_OVER_WORD = (0x82, 0, 0)
 
 
 def idle_presets(presets: bytes, events: dict[int, int]) -> set[int]:
@@ -6441,7 +6445,7 @@ def location_scenario_code(code: bytes, lengths: bytes, unsafe: set[int], empty:
     other hand-offs to scenarios the mod ships (0xCD with mode 0x81-0x83, and SET var 0x27) are renumbered, and those to
     ReMixed's main-story scenes go to the remaster's (REMASTER_HAND_OFFS). A 0xCE that loads an idle preset (a scripted
     failure, on to ReMixed's game-over menu, RETRY_MENU) loads the empty one too, and the 0xCD 00 00 00 after it goes
-    back to the world map. A hand-off to event 8 that returns to the battle's
+    to the remaster's Game Over screen (GAME_OVER_WORD). A hand-off to event 8 that returns to the battle's
     events (AFTER_BATTLE_RETURN) loads the preset event 8 would have loaded instead (or the copy return_presets names
     for it), and the word stays 0; with returned_to (an event such a preset runs), each hand-off to the world map clears
     AFTER_BATTLE_FLAG before it. A hand-off to one of WORLD_MAP_ENDS goes back to the world map, and one of mode
@@ -6516,7 +6520,7 @@ def location_scenario_code(code: bytes, lengths: bytes, unsafe: set[int], empty:
         elif op == 0xAE and (handed or failed) and u16(ins, 1) == AFTER_BATTLE_FLAG:
             ins[3:5] = bytes(2)  # SET flag 0x8E, 0
         elif op == 0xCD and failed and ins[1:4] == bytes(3):
-            ins = bytearray([0xBE]) + AFTER_BATTLE_VARS[0].to_bytes(2, "little") + bytes([0xCD, *WORLD_MAP_WORD])
+            ins = bytearray([0xBE]) + AFTER_BATTLE_VARS[0].to_bytes(2, "little") + bytes([0xCD, *GAME_OVER_WORD])
             failed = False
         elif op == 0xAE and u16(ins, 1) == 0x27 and scenarios and u16(ins, 3) in scenarios:
             named = scenarios[u16(ins, 3)]
@@ -7734,6 +7738,8 @@ def check_algus_campaign(lengths: bytes, presets: bytes) -> str:
         c = code(theirs)
         hands = [(p[0] & 0xF3, (p[2] << 8) + p[1]) for op, p in instructions(c) if op == 0xCD]
         for mode, to in hands:
+            if (mode, to) == (GAME_OVER_WORD[0], 0):  # a scripted loss: the Game Over screen, no scenario
+                continue
             if mode in (0x81, 0x82, 0x83) and to not in allowed and to not in ALGUS_DEAD_HAND_OFFS.get(theirs, ()):
                 wrong.append(f"{name(theirs)} hands on to 0x{to:X} (mode 0x{mode:X}), not a scenario of the mod's")
         if theirs == DEPTHS:
@@ -11842,7 +11848,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.90"
+RELEASE_VERSION = "0.9.91"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:

@@ -333,6 +333,14 @@ class WorldQueueTests(unittest.TestCase):
         out, _ = build_mod.location_scenario_code(code, self.LENGTHS, set(), 0x1FF, {0x9D: 0x1D6})
         self.assertEqual(bytes([0xBE, 0x55, 0, 0xB0, 0x55, 0, 0xD6, 0x01, 0x43, 6, 0xCD, 0x80, 0, 0, 0xDB]), out)
 
+    def test_a_scripted_failure_goes_to_the_game_over_screen(self) -> None:
+        # The Guarded Temple's self-destruct: an idle preset (ReMixed's own game-over menu) and a 0 word after it go to
+        # the remaster's Game Over screen (Retry this battle?), not the world map.
+        code = bytes([0xCE, 4, 0, 0xCD, 0, 0, 0, 0xDB])
+        out, target = build_mod.location_scenario_code(code, self.LENGTHS, set(), 0x1FF, {}, idle={4})
+        self.assertIsNone(target)
+        self.assertEqual(bytes([0xCE, 0xFF, 0x01, 0xBE, 0x3A, 0, 0xCD, 0x82, 0, 0, 0xDB]), out)
+
 
 class BoxBranchesTests(unittest.TestCase):
     def test_a_branch_that_jumps_away_leaves_no_opener_behind(self) -> None:

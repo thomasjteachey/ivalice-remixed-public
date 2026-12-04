@@ -1,0 +1,32 @@
+# A ReMixed battle's scripted loss goes to the remaster's Game Over screen ("Retry this battle?"), not the world map
+# (the user, 2026-12-04, after a tester's Guarded Temple loss went straight to the world map). Chocobo Defense (0x1ED,
+# ReMixed's 0x0A8) is the quickest of the six with one: preset 0xA7's set 2 runs block 2 when Boco (battle id 0x88)
+# falls, and block 2 loads preset 4 (ReMixed's own game-over menu) and a word of 0, which the build turns into
+# GAME_OVER_WORD (0x82). The Guarded Temple, Treasure Hunt, Desert Minefield, 0x006 and 0x119 take the same path.
+#   python -I tools/laptop.py run --as SESSION --restart tests/quick/scripted-loss-game-over.txt
+name A scripted loss opens the Game Over screen with Retry
+wait world depth=1 state=0 timeout=20
+scenario 0x1ED
+wait log "formation: screen open" timeout=150
+wait seconds 4
+formation units=5
+wait log "condition set 0 fires" timeout=90
+advance opening timeout=120
+shot battle
+defeat battle_id=0x88
+wait log "condition set 2 fires" timeout=90
+wait seconds 8
+shot boco-falls
+key RETURN wait=4
+key RETURN wait=4
+wait seconds 15
+shot game-over
+key RETURN wait=3
+shot retry-menu
+key RETURN wait=3
+shot retry-choices
+key DOWN wait=1
+key RETURN wait=2
+wait seconds 15
+shot retried
+show units

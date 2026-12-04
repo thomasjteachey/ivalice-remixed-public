@@ -501,6 +501,8 @@ def check() -> list[str]:
                 handoffs.append((path.name, at, bytes(params)))
                 if len(params) >= 3 and params[0] == 0x81:
                     direct_handoffs.append((int(path.stem[5:]), int.from_bytes(params[1:3], "little")))
+                elif len(params) >= 3 and params[0] == 0x82 and params[1:3] == bytes(2):
+                    pass  # a scripted loss: the remaster's Game Over screen, naming no scenario (GAME_OVER_WORD)
                 elif len(params) >= 3 and params[0] & 0xF3 in (0x82, 0x83):
                     unsupported_direct_modes.append((path.name, at, params[0], int.from_bytes(params[1:3], "little")))
         if WORLD + clear in code:
