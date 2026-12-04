@@ -2043,6 +2043,19 @@ def menu_leads(lines: list[tuple[str, str]], menus: set[int],
     return out, leads
 
 
+# The instructions other than the variable operations (0xAC-0xBE) that write a variable, by opcode: the parameter byte
+# that names it, or 0 for var 0 (docs/analysis/remixed-event-opcodes.md). The compares put their result in var 0,
+# HAS_CHARACTER (0xC7) whether a character is in the roster, 0xE7 the unit on a tile; RANDOM (0xBF), PEEK (0xC1) and
+# the tile read 0xE8 their first parameter, UNIT_ADDRESS, ROSTER_ADDRESS (0xC2, 0xC3) and 0xC5 their second. Native
+# code (0xCF) is taken to write var 0, as a CALL message_numbers doesn't follow is. message_numbers kept var 0's value
+# across them, so an IF on one tested the SET before it: 0xEB's "roster has room?" (C7 c0 12 00, Luso at Mandalia) went
+# by an earlier var 0 = 0, its ELSE counted as never run, and its 14 lines kept their template number, 50: no speaker's
+# name, and Luso's "Oh, yeah, no worries! This one hunt just got away from me..." and "Under no circumstances..." with
+# no second page. The same in 0x2D, 0x73 and 0x107 (14 boxes in all; 2026-12-03).
+VARIABLE_WRITES = {**dict.fromkeys(range(0xA0, 0xA6), 0), 0xBF: 1, 0xC1: 1, 0xC2: 2, 0xC3: 2, 0xC5: 2, 0xC7: 0,
+                   0xCF: 0, 0xE7: 0, 0xE8: 1}
+
+
 def message_numbers(code: bytes, lengths: bytes, shown: list[tuple[int, int | None]] | None = None,
                     choices: dict[int, tuple[int, frozenset[int]]] | None = None) -> dict[int, int | None]:
     """The message shown by each MESSAGE (0x10) and 0x51 whose number ReMixed's code writes in as it runs (0xE6), by its
@@ -2137,8 +2150,13 @@ def message_numbers(code: bytes, lengths: bytes, shown: list[tuple[int, int | No
                 seen_labels.add(code[at + 1])
                 if code[at + 1] in jumps:
                     held = merged(jumps.pop(code[at + 1]) + [held])
-            elif op == 0x0C and active and depth < 4 and code[at + 1] in bodies:  # CALL
-                run(bodies[code[at + 1]], depth + 1, True)
+            elif op == 0x0C and active:  # CALL: on with var 0 as the FUNCTION leaves it
+                if depth < 4 and code[at + 1] in bodies:
+                    run(bodies[code[at + 1]], depth + 1, True)
+                else:
+                    values.pop(0, None)
+                    held.pop(0, None)
+                test = values[0] != 0 if 0 in values and held.get(0) == frozenset([values[0]]) else None
             elif op in (0x10, 0x51):
                 patched = False
                 for offset, var in pending:
@@ -2167,8 +2185,12 @@ def message_numbers(code: bytes, lengths: bytes, shown: list[tuple[int, int | No
                     held.pop(var, None)
                 if var == 0:
                     test = values[0] != 0 if 0 in values else None
-            elif 0xA0 <= op <= 0xA5:  # a comparison, which IF tests then
-                test = None
+            elif op in VARIABLE_WRITES and active:  # a value the code can't know (a comparison's, which IF tests then)
+                var = code[at + VARIABLE_WRITES[op]] if VARIABLE_WRITES[op] else 0
+                values.pop(var, None)
+                held.pop(var, None)
+                if var == 0:
+                    test = None
             pending = []
 
     seen_labels: set[int] = set()
@@ -11567,7 +11589,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.85"
+RELEASE_VERSION = "0.9.86"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:

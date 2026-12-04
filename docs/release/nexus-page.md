@@ -4,7 +4,7 @@ The mod's page on Nexus Mods: https://www.nexusmods.com/finalfantasytacticstheiv
 (published 2026-11-14 with 0.9.1; the Event Instruction Upgrade has its own page, mod 186). Its text, ready to paste. Nexus's
 description editor takes BBCode. ReMixed's author, Nyzer, gave his permission on 2026-11-12 ("Sure, go nuts", in reply to
 the user on Discord); the credits link ReMixed's thread on FFHacktics.
-Written for release 0.9.85 (2026-12-03); update the "What's in it" and "Not ported yet" lists from
+Written for release 0.9.86 (2026-12-03); update the "What's in it" and "Not ported yet" lists from
 [GAMEPLAY_TODO.md](../GAMEPLAY_TODO.md) for each release. Keep story spoilers off the page: no plot turns (who lives or
 dies, who turns out to be what), no endings, no late-game places or events; name characters and features, not what
 happens in them. After editing, paste the description into Nexus's editor too (Manage, Mod details, Full description):
@@ -14,7 +14,7 @@ the release workflow uploads files only, not the page text.
 
 - **Name:** Ivalice ReMixed
 - **Category:** Overhauls (or Gameplay)
-- **Version:** 0.9.85
+- **Version:** 0.9.86
 - **Language:** English
 - **Requirements** (Nexus's requirements tab):
   - FFT Mod Loader by Nenkai: https://www.nexusmods.com/finalfantasytacticstheivalicechronicles/mods/4

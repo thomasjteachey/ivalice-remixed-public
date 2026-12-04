@@ -808,6 +808,10 @@ battle, Testing).
   Enter, the scene, and story 2. *small*
 - [x] "To falsely claim the title title of Lionsguard" in Grogh Heights' second scene (a tester on 0.9.45): a slip in
   ReMixed's own text (its PSP script), put right in the port (fixed 2026-11-28, checked in the build). *small*
+- [x] Luso turned down at Mandalia, or with no room for him (2026-12-03; found by a scan of every scene): his lines and
+  the others' had no speaker's name, and his two long lines lost their second page ("Think I'll swing by the
+  Soldier Office..."). Fixed, and the same in three other scenes (14 boxes in all). Seen in the laptop's game
+  (`tests/quick/mandalia-luso-declined-lines.txt`). *small*
 - [x] The speaker "Dancer" over "We are players in a company of minstrels..." in Bryn and Lorne's scene (a tester
   on 0.9.45; reopened on 0.9.51, bug 21: "Only these two lines are an issue"). The name is ReMixed's (Bryn is the
   Dancer until she gives her name), but her line's two pages showed beside Lorne's face. ReMixed swaps the line into

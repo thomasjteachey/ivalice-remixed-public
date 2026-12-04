@@ -415,6 +415,53 @@ class PickedMessageTests(unittest.TestCase):
         self.assertEqual(1, out.count(page))
 
 
+class VariableWriteTests(unittest.TestCase):
+    """message_numbers forgets a variable the event code writes with a value it can't know (VARIABLE_WRITES)."""
+
+    @staticmethod
+    def lengths() -> bytes:
+        lengths = bytearray(256)
+        for op, size in {0x0A: 1, 0x0C: 1, 0x10: 14, 0xAE: 4, 0xC1: 5, 0xC7: 3, 0xE6: 2}.items():
+            lengths[op] = size
+        return bytes(lengths)
+
+    @staticmethod
+    def message(number: int) -> bytes:
+        return bytes([0xE6, 0x42, 0x71, 0x10, 0x10, 0x11]) + number.to_bytes(2, "little") + bytes(11)
+
+    @staticmethod
+    def set_var(var: int, value: int) -> bytes:
+        return bytes([0xAE, var, 0]) + value.to_bytes(2, "little")
+
+    def both_ways(self, check: bytes) -> bytes:
+        """var 0 set to 0, then check, and an IF on it: message 40's number written in, else 58's."""
+        return (self.set_var(0, 0) + check + bytes([0x01]) + self.set_var(0x71, 40) + self.message(50)
+                + bytes([0x03]) + self.set_var(0x71, 58) + self.message(50) + bytes([0x04, 0xDB]))
+
+    def numbers(self, code: bytes) -> list[int | None]:
+        shown: list = []
+        build_mod.message_numbers(code, self.lengths(), shown)
+        return [number for _, number in shown]
+
+    def test_an_if_on_has_character_runs_both_ways(self) -> None:
+        # 0xEB, Luso at Mandalia: "roster has room?" (C7 c0 12 00) after an earlier var 0 = 0. Its ELSE's 14 lines
+        # counted as never run kept their template's number: no speaker's name, and no second page for two.
+        self.assertEqual([40, 58], self.numbers(self.both_ways(bytes([0xC7, 0xC0, 0x12, 0x00]))))
+
+    def test_a_peek_into_var_0_is_unknown(self) -> None:
+        self.assertEqual([40, 58], self.numbers(self.both_ways(bytes([0xC1, 0x00, 0x48, 0x00, 0x00, 0x01]))))
+
+    def test_a_peek_into_another_variable_leaves_var_0(self) -> None:
+        self.assertEqual([58], self.numbers(self.both_ways(bytes([0xC1, 0x05, 0x48, 0x00, 0x00, 0x01]))))
+
+    def test_an_if_after_a_call_tests_what_its_function_left(self) -> None:
+        function = bytes([0x0A, 0x07]) + self.set_var(0, 1) + bytes([0x0B])
+        self.assertEqual([40], self.numbers(function + self.both_ways(bytes([0x0C, 0x07]))))
+
+    def test_a_call_to_no_function_leaves_var_0_unknown(self) -> None:
+        self.assertEqual([40, 58], self.numbers(self.both_ways(bytes([0x0C, 0x07]))))
+
+
 class ScenePortraitTests(unittest.TestCase):
     def test_rescue_uses_the_speaker_portrait_and_patches_the_message_number(self) -> None:
         # Agrias's "You were cast down" message in 0x112. The port resolves her face from the unit at runtime.

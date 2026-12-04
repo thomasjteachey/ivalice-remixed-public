@@ -1,0 +1,29 @@
+# Luso turned down at Mandalia (ReMixed's 0x0EB, here event 124): the lines of the way where he doesn't join, which
+# ReMixed also takes when the roster has no room for him (its HAS_CHARACTER test after the join screen, C7 c0 12 00).
+# Until 2026-12-03 the build took that test for the SET of var 0 before it and the way for one never run: its PSP lines
+# kept their template's number, so 14 of them showed no speaker's name, and Luso's long "Oh, yeah, no worries! This one
+# hunt just got away from me..." had no second page ("Think I'll swing by the Soldier Office..."). As
+# mandalia-luso-declined.txt to the join screen's second answer, then a frame a second (decline-NNNN.png) through to
+# Argath's "What in the bloody hell is a "rodeo"?" (message 57). The PS1's frames of the same lines (the PSP script,
+# flag 0xB2 set: poke 80057922 04 from the state luso-started): work/psx/run/shots/lu3-*.png and lu4-*.png.
+# Needs a fresh save (--restart).
+name Mandalia's lines when Luso is turned down have their speakers and pages
+wait world depth=1 state=0 timeout=20
+scenario 0x34D
+formation units=1
+wait log "condition set 0 fires" press=RETURN every=2 timeout=90
+wait unit battle_id=0x86 timeout=20
+wait seconds 20
+defeat
+wait log "loading event 124" press=RETURN every=3 timeout=120
+wait log "to the join screen" press=RETURN every=3 timeout=240
+wait seconds 5
+key DOWN wait=1
+shot decline-chosen
+key RETURN
+wait log "event 124's message (28|57) shown" press=RETURN every=2 timeout=150 film=decline
+wait seconds 3
+shot rodeo
+advance world timeout=200
+expect var 0x93 1
+expect roster name_id=0x38 count=0
