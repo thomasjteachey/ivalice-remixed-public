@@ -3418,6 +3418,40 @@ SCRIPT_VERSION = (bytes([0xAF, 0x00, 0x00, 0xB2, 0x00]), bytes([0xAE, 0x00, 0x00
 # run, as SCRIPT_VERSION has the events read (the code of each pair is the same but for the preset it loads, and four
 # small changes in 0x113).
 SCRIPT_VERSION_SET = (1, 0x1FD, 1, 1, 0xB2)  # such a set's words before the flag's value (then 0x19, the event)
+# var 0x6C is the Depths of Murond's state once the party has been there: 0x0A3 packs its flags and Completion Points
+# into it as the party leaves (var 0x7D << 16 | var 0x7E: 0x40000 a clear counted, 0x30000 every job open), and its New
+# Game+ clears the story's variables but that one. 31 of ReMixed's shipped events test it whole (SET_VAR var 0, var
+# 0x6C; IF) and take a way of ReMixed's own when it's set: 1-A's start shows no explanation, declines the chapter
+# outright unless the PS1's guest slots 18 and 19 are empty (party slots in the remaster: a roster of 19 or more fills
+# them), and played so leaves the party out of its lockout; 1-A's battles drop their second groups; chapter 1's and the
+# Algus campaign's scenes go other ways. The port's New Game+ is the title's, which starts the event variables afresh,
+# and everything the port does for a New Game+ party (SideChapterRoster) is built on those events' first-game ways. A
+# New Game+ from the Depths (since 0.9.77) kept var 0x6C, so a tester's loop had 1-A's start decline at once: the scene
+# began dark, faded out, and chapter 2 came (0.9.84, 2026-12-03). So the story reads var 0x6C as 0, as after the
+# title's New Game+ (the user's choice, 2026-12-04: "Same as title NG+"): every shipped event but the two that read its
+# bits, the Depths and its welcome with the credits' skip (0x0A2: the 0x40000 of a clear counted), whose state stays.
+STORY_EXTRAS = (bytes([0xAF, 0x00, 0x00, 0x6C, 0x00]), bytes([0xAE, 0x00, 0x00, 0x00, 0x00]))
+DEPTHS_STATE_EVENTS = {0xA2, 0xA3}
+
+
+def story_reads(event: int) -> list[tuple[bytes, bytes]]:
+    """The patches every shipped event of ReMixed's gets for what it reads (SCRIPT_VERSION; STORY_EXTRAS but in the
+    Depths' own events)."""
+    return [SCRIPT_VERSION] + ([] if event in DEPTHS_STATE_EVENTS else [STORY_EXTRAS])
+
+
+def depths_state_reads(code: bytes, lengths: bytes) -> list[int]:
+    """The offsets of code's instructions (the PS1 layout) that read var 0x6C into another variable: SET_VAR and the
+    odd arithmetic ops (0xAF-0xBD) with it as their source."""
+    found, at = [], 0
+    while at < len(code):
+        op = code[at]
+        if op in range(0xAF, 0xBE, 2) and lengths[op] >= 4 and u16(code, at + 3) == STORY_EXTRAS[0][3]:
+            found.append(at)
+        at += 1 + lengths[op]
+    return found
+
+
 # Separate PSP and PSX scripts with matching dialogue numbers.
 SCRIPT_COUNTERPARTS = {0x111: 0xEC, 0x113: 0xF1}
 # 1-A's roster with a party that has 1-A's Agrias already (New Game+; code SideChapterRoster). ReMixed's start makes a
@@ -8375,11 +8409,11 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
             lines, pages = paged_lines(lines, whole, len(messages))
             patches = [p for p in EVENT_CODE_PATCHES.get(theirs, []) if isinstance(p, tuple)]
             # the twins as the shipped code runs: a patch can change which line a MESSAGE shows (0x11B's KNIGHT_SORRY)
-            twins = script_twins(patched_instructions(raw_code, lengths, patches), lengths)
+            twins = script_twins(patched_instructions(raw_code, lengths, [*story_reads(theirs)[1:], *patches]), lengths)
             if theirs not in SLOTTED:
                 lines, made = twin_speakers(lines, twins, pages)
                 twin_named += made
-            fixed = patched_instructions(raw_code, lengths, [SCRIPT_VERSION, *patches])
+            fixed = patched_instructions(raw_code, lengths, [*story_reads(theirs), *patches])
             speakers = [speaker for speaker, _ in lines[:len(messages)]]
             slips = (ramza_box_slips(fixed, lengths, speakers)
                      + speaker_box_slips(fixed, lengths, speakers, twins))
@@ -8454,7 +8488,7 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
             elif templated:  # only its speakers' names (NEMESIS_SPEAKER)
                 slot_events.append({"event": ours, "first": first, "lines": {str(n): t for n, t in templated.items()},
                                     "twins": {}, "layout": [], "plain": [], "parts": {}})
-        patches = [SCRIPT_VERSION, *EVENT_CODE_PATCHES.get(theirs, [])]
+        patches = [*story_reads(theirs), *EVENT_CODE_PATCHES.get(theirs, [])]
         if theirs in MENU_FIRST_FORMATIONS:
             # The scene sets the formation variable before the menu opens. Use the relocated formation ID there too,
             # so its preset group resolves to the same record that the remaster's formation screen draws.
@@ -8504,6 +8538,9 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
                                         patches=patches, idle=idle - unsafe,
                                         returned_to=ours in returned_to, return_presets=return_presets,
                                         defer_return_writeback=theirs in DEFER_RETURN_WRITE_BACK)
+        if theirs not in DEPTHS_STATE_EVENTS and (left := depths_state_reads(ps1, lengths)):
+            sys.exit(f"ReMixed's event 0x{theirs:X} still reads var 0x6C, the Depths' state, at "
+                     + ", ".join(f"+0x{at:X}" for at in left) + " (STORY_EXTRAS)")
         if theirs == 0x114:
             # The adjacent IF and HP read distinguish the living Lorne check from the closing scene's graphics read.
             # Resolve the formation's Lorne by name, keeping the original presence and positive-HP checks.
@@ -11617,7 +11654,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.87"
+RELEASE_VERSION = "0.9.88"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:

@@ -169,7 +169,7 @@ internal static unsafe class RemixedEvents
         {
             _log.Error($"remixed events: the job growths aren't found; 1-A's New Game+ knights keep their levels: {e.Message}");
         }
-        SideChapterRoster.AddRoutines(api.GetVariable, api.AddRoutine, roster, text => _log.Info("remixed events: " + text),
+        SideChapterRoster.AddRoutines(api.AddRoutine, roster, text => _log.Info("remixed events: " + text),
                                       () => RemixedScenarios.FlowManagerAt != 0
                                             && RemixedScenarios.NewGamePlus(*(nint*)RemixedScenarios.FlowManagerAt),
                                       jobGrowths);

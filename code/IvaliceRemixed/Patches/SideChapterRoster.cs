@@ -16,11 +16,12 @@ namespace IvaliceRemixed.Patches;
 /// is, though, under the mark it has just given her (it looks her up again as sprite set 0x22, its young Agrias's, to
 /// take it off; the build has it look her up as 0x1E, the remaster's), and Ramza's slot 0, the one the remaster's
 /// formation won't commence without and calls "Ramza", went to the first who joined: Whitney (the same tester:
-/// "Whitney is my main character?", her battles' lines from an Agrias who wasn't there). ReMixed does that in its replay
-/// of the chapter (var 0x6C), where its roster swap puts the roster's Agrias in Ramza's slot; <see cref="Aside"/> does
-/// it in the chapter itself: the roster's Agrias goes into slot 0, empty since Ramza went aside. She stays the Holy
-/// Knight she is (ReMixed makes her its young Agrias, job 0x22, which is the remaster's Mustadio's: the build leaves
-/// that out), as 1-A's own Agrias is one in the port.</para>
+/// "Whitney is my main character?", her battles' lines from an Agrias who wasn't there). ReMixed does that in its own
+/// way of the chapter (taken with var 0x6C set, which the port's events never take: build_mod.py STORY_EXTRAS), where
+/// its roster swap puts the roster's Agrias in Ramza's slot; <see cref="Aside"/> does it in the chapter itself: the
+/// roster's Agrias goes into slot 0, empty since Ramza went aside. She stays the Holy Knight she is (ReMixed makes her
+/// its young Agrias, job 0x22, which is the remaster's Mustadio's: the build leaves that out), as 1-A's own Agrias is
+/// one in the port.</para>
 /// </summary>
 internal static unsafe class SideChapterRoster
 {
@@ -34,10 +35,8 @@ internal static unsafe class SideChapterRoster
     internal const byte Away = 0x08;
     /// <summary>The PS1's roster slots, the ones ReMixed's own steps reach.</summary>
     internal const int Ps1Slots = 20;
-    /// <summary>ReMixed's replay of an event (var 0x6C set): its start and end leave the roster alone then.</summary>
-    internal const int Replay = 0x6C;
 
-    /// <summary>After 1-A's start has marked the PS1's 20 slots away (not in a replay): every other unit marked too, and
+    /// <summary>After 1-A's start has marked the PS1's 20 slots away: every other unit marked too, and
     /// an Agrias the roster has moved into Ramza's slot 0, which his setting aside left empty, and not away. Returns how
     /// many were marked and the slot Agrias came from (−1: none moved).</summary>
     internal static (int Marked, int Agrias) Aside(byte* roster)
@@ -200,13 +199,17 @@ internal static unsafe class SideChapterRoster
         return growths;
     }
 
-    /// <summary>Gives the routines to the Event Instruction Upgrade.</summary>
-    internal static void AddRoutines(Func<int, int> variable, Action<uint, Action> add, byte* roster, Action<string> note,
-                                     Func<bool> newGamePlus, byte* jobGrowths)
+    /// <summary>Gives the routines to the Event Instruction Upgrade. They run whenever the chapter's start and end call
+    /// them: the events read var 0x6C (the Depths of Murond's state, kept by its New Game+) as 0, as after the title's
+    /// New Game+ (build_mod.py STORY_EXTRAS), so ReMixed's own way of the chapter with it set, which left the roster
+    /// alone, never runs. Until 2026-12-04 they did nothing with it set, and a New Game+ from the Depths with a roster
+    /// of 19 or more had the chapter declined at once (the PS1's slots 18 and 19 not made empty).</summary>
+    internal static void AddRoutines(Action<uint, Action> add, byte* roster, Action<string> note, Func<bool> newGamePlus,
+                                     byte* jobGrowths)
     {
         add(KnightsRoutine, () =>
         {
-            if (variable(Replay) != 0 || !newGamePlus())
+            if (!newGamePlus())
                 return;
             var raised = RaiseKnights(roster, jobGrowths);
             note(raised.Count == 0
@@ -216,23 +219,17 @@ internal static unsafe class SideChapterRoster
         });
         add(AsideRoutine, () =>
         {
-            if (variable(Replay) != 0)
-                return;
             var (marked, agrias) = Aside(roster);
             note($"1-A's start: {marked} unit(s) past the PS1's 20 slots marked away"
                  + (agrias >= 0 ? $"; the roster's Agrias moved from slot {agrias} into Ramza's slot 0" : ""));
         });
         add(RoomRoutine, () =>
         {
-            if (variable(Replay) != 0)
-                return;
             foreach (var (from, to) in MakeRoom(roster))
                 note($"1-A's start: roster slot {from} moved to slot {to}, as the chapter wants the PS1's 18 and 19 empty");
         });
         add(BackRoutine, () =>
         {
-            if (variable(Replay) != 0)
-                return;
             note($"1-A's end: {Back(roster)} unit(s) past the PS1's 20 slots back from away");
         });
     }

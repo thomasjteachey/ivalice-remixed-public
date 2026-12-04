@@ -1,0 +1,37 @@
+# 1-A's offer in a New Game+ begun from the Depths of Murond (var 0x6C kept: tests/quick/chapter-1-offer-depths-loop.txt
+# has why), answered "Continue to Chapter Two": on to the remaster's chapter 2 (ReMixed's 0x01B, the remaster's 0x074,
+# REMASTER_HAND_OFFS). The party a cleared game carries: Agrias (0x1E) in slot 15, Alicia (a generic woman named 0x79)
+# in 16, Lavian (0x78) in 17, and Mustadio and Beowulf in 18 and 19 (a roster of 19 or more fills them). The offer is
+# started straight (scenario 0x193, as side-chapter-new-game-plus.txt does); chapter-1-offer-depths-loop.txt comes to it
+# through chapter 1's end and its save screen. Each page is pressed on once it has typed in full
+# (Patches/TextProgress.cs logs it), and RETURN on the question takes its first answer, all at the game's own speed
+# (fast-forward off: under the harness's ×5 the remaster moves the pages on by itself, and a press meant for a page
+# answers the question). Chapter 2's start (the remaster's 0x074) then goes on to its own 0x075 and its join screens
+# (Ladd's first); its opening is filmed for a minute, RETURN after each frame. Run with
+#   python -I tools/quick_test.py --restart --stop tests/quick/chapter-1-offer-depths-loop-decline.txt
+name 1-A's offer from the Depths, declined: chapter 2
+fast-forward off
+wait world depth=1 state=0 timeout=30
+copy roster 0 15 sprites=0x1E job=0x1E name_id=0x1E right_hand=0x13
+copy roster 0 16 sprites=0x81 job=0x4C name_id=0x79
+copy roster 0 17 sprites=0x81 job=0x4C name_id=0x78
+copy roster 0 18 sprites=0x22 job=0x22 name_id=0x22
+copy roster 0 19 sprites=0x1F job=0x1F name_id=0x1F
+setvar 0x6C 0x40000
+scenario 0x193
+wait log "text progress: .Chapter 1 has been completed" film=offer film_every=2 timeout=120
+wait log "new side chapter.. typed in full" timeout=60
+shot explanation
+key RETURN wait=1
+wait log "after you finish.. typed in full" timeout=60
+shot explanation-2
+key RETURN wait=1
+wait log "Play Chapter 1-A. typed in full" timeout=60
+wait seconds 2
+shot question
+expect var 0x27 0x2F0
+key RETURN wait=2
+film declined 16 every=2
+wait var 0x27 0x74 timeout=120
+expect var 0x6C 0x40000
+film chapter-2 60 every=3 press=RETURN

@@ -5,7 +5,9 @@
 # Enter picks that save and asks "Overwrite this save data?", whose No is the default, and the third Enter takes it.
 # The screen is closed and the offer comes up to its question (its scene stays dark for about 25 s, then fades in, as
 # it does without the save: tests/quick/side-chapter-new-game-plus.txt's frames; two pages of explanation first,
-# the second slow to type out on the laptop).
+# the second slow to type out on the laptop). Each page and the question must type in full (Patches/TextProgress.cs
+# logs their lines), each page pressed on once it has, and the scenario must still be 1-A's start at the question
+# (var 0x27 0x2F0, the PSP script's 0x111), not chapter 2's.
 # Then the game is restarted with the saves kept, Continue loads the new save (the newest; the boot presses Enter
 # only until it's in, the autopilot's until-loaded), and it's filmed coming back: the save is the remaster's "Between
 # Sequential Battles" kind with var 0x27 = 0x193, which loads into the Units screen; its Escape ("Return to World Map")
@@ -33,20 +35,30 @@ wait log "the save screen closed" press=ESCAPE every=3 timeout=30
 wait log "scenario 0x193 sets up after the save screen" timeout=60
 wait seconds 20
 shot fading-in
-wait seconds 20
+wait log "new side chapter.. typed in full" timeout=90
 shot explanation
-key RETURN wait=25
+key RETURN wait=1
+wait log "after you finish.. typed in full" timeout=60
 shot explanation-2
-key RETURN wait=8
+key RETURN wait=1
+wait log "Play Chapter 1-A. typed in full" timeout=60
+wait seconds 2
 shot question
+expect var 0x27 0x2F0
+show state
 restart keep-saves
 expect var 0x27 0x193
 shot loaded
 key ESCAPE wait=1
 wait log "scenario 0x193 sets up" timeout=30
-wait seconds 40
+wait log "new side chapter.. typed in full" timeout=90
 shot loaded-explanation
-key RETURN wait=25
+key RETURN wait=1
+wait log "after you finish.. typed in full" timeout=60
 shot loaded-explanation-2
-key RETURN wait=8
+key RETURN wait=1
+wait log "Play Chapter 1-A. typed in full" timeout=60
+wait seconds 2
 shot loaded-question
+expect var 0x27 0x2F0
+show state

@@ -1,0 +1,44 @@
+# Side chapter 1-A's offer in a New Game+ begun from the Depths of Murond (a tester on 0.9.83/0.9.84, 2026-12-03: "the
+# end of chapter 1 going in to the chapter 1-A/2 selection screen, no scene anymore and goes straight to chapter 2").
+# The Depths' New Game+ (ReMixed's 0x0A3, the mod's scenario 0x1B4's menu) clears the story's variables but var 0x6C,
+# whose 0x40000 counts a clear (and whose other bits are ReMixed's Extra Options); the title's New Game+ starts the
+# event variables afresh. With var 0x6C set, ReMixed's 1-A start takes its own New Game+ way: no explanation, and the
+# chapter declined outright (straight on to chapter 2) unless the PS1's guest slots 18 and 19 are empty, which in the
+# remaster are party slots: a roster of 19 or more fills them, and the routine that empties them for the chapter
+# (SideChapterRoster.MakeRoom) did nothing while var 0x6C was set. The tester saw the scene begin dark, fade out, and
+# chapter 2. The test save gets what such a party has: var 0x6C 0x40000, Agrias (sprite set, job and name id 0x1E) in
+# slot 15 as tests/quick/side-chapter-new-game-plus.txt has her, and units in slots 18 and 19 (Mustadio, Beowulf).
+# Chapter 1's end is reached the fast way, as tests/quick/chapter-1-save.txt does (0x59's word pointed at 0x5A, event 90
+# under speed 5); its save screen is closed unsaved (Escape). The port's events read var 0x6C as 0, as after the title's
+# New Game+ (build_mod.py STORY_EXTRAS), so the offer must come as it does in a first game: the explanation (two pages:
+# its text logs as it types, Patches/TextProgress.cs), then the question at Orlandu, with the chapter's scenario still
+# 1-A's (var 0x27 0x2F0, the PSP script's 0x111). Run with
+#   python -I tools/quick_test.py --restart --stop tests/quick/chapter-1-offer-depths-loop.txt
+name 1-A's offer in a New Game+ from the Depths
+wait world depth=1 state=0 timeout=30
+copy roster 0 15 sprites=0x1E job=0x1E name_id=0x1E right_hand=0x13
+copy roster 0 18 sprites=0x22 job=0x22 name_id=0x22
+copy roster 0 19 sprites=0x1F job=0x1F name_id=0x1F
+setvar 0x6C 0x40000
+send speed 5
+send poke +0xD3FA02 5A 81
+scenario 0x59 event=0x5A
+wait log "opens the save screen before 0x193" press=RETURN every=2 timeout=420
+send speed off
+wait seconds 4
+shot save-screen
+wait log "the save screen closed" press=ESCAPE every=3 timeout=30
+wait log "scenario 0x193 sets up after the save screen" timeout=60
+wait log "1-A's start: roster slot 18 moved" timeout=90
+wait log "text progress: .Chapter 1 has been completed" film=offer film_every=2 timeout=90
+wait log "new side chapter.. typed in full" timeout=60
+shot explanation
+key RETURN wait=1
+wait log "after you finish.. typed in full" timeout=60
+shot explanation-2
+key RETURN wait=1
+wait log "Play Chapter 1-A. typed in full" timeout=60
+wait seconds 2
+shot question
+show state
+expect var 0x27 0x2F0

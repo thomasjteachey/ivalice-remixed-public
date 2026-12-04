@@ -531,6 +531,52 @@ class KnightSorryTests(unittest.TestCase):
         self.assertNotIn(32, build_mod.script_twins(self.code(), self.lengths()))
 
 
+class DepthsStateTests(unittest.TestCase):
+    """var 0x6C, the Depths of Murond's state, which its New Game+ keeps: the story reads it as 0, as after the title's
+    New Game+ (STORY_EXTRAS), and the Depths' own events read it as it is."""
+
+    @staticmethod
+    def lengths() -> bytes:
+        lengths = bytearray(256)
+        for op in range(0xAC, 0xBE):
+            lengths[op] = 4
+        lengths[0xBE] = 2
+        lengths[0x10] = 14
+        return bytes(lengths)
+
+    @staticmethod
+    def offer() -> bytes:
+        """1-A's start as ReMixed has it: SET_VAR var 0, var 0x6C; IF (its own way, the guest slots' check); ELSE (the
+        first game's); then SET_VAR var 0, var 0x6C; IF; ELSE; MESSAGE 26, the explanation; ENDIF."""
+        read = bytes([0xAF, 0x00, 0x00, 0x6C, 0x00])
+        explanation = bytes([0x10, 0x10, 0xE1, 0x1A, 0x00]) + bytes(10)
+        return (read + bytes([0x01]) + bytes([0xAE, 0x17, 0x00, 0x12, 0x12]) + bytes([0x03, 0x04])
+                + read + bytes([0x01, 0x03]) + explanation + bytes([0x04, 0xDB]))
+
+    def test_the_story_reads_it_as_after_the_titles_new_game_plus(self) -> None:
+        code = self.offer()
+        self.assertEqual([0, 13], build_mod.depths_state_reads(code, self.lengths()))
+        for event in (0xEC, 0x111, 0x0EE, 0x11A, 0x006, 0x106):
+            shipped = build_mod.patched_instructions(code, self.lengths(), build_mod.story_reads(event))
+            self.assertEqual([], build_mod.depths_state_reads(shipped, self.lengths()))
+            self.assertEqual(2, shipped.count(build_mod.STORY_EXTRAS[1]))
+            self.assertEqual(len(code), len(shipped))  # nothing moves: the labels and jumps stay where they were
+
+    def test_the_depths_and_its_welcome_read_its_bits(self) -> None:
+        # The Depths packs its flags and CP into var 0x6C (SET_VAR var 0x6C, var 0x7D; OR_VAR var 0x6C, var 0x7E) and
+        # reads them back (SET_VAR var 0x7E, var 0x6C); its welcome tests the 0x40000 of a clear counted.
+        depths = bytes([0xAF, 0x6C, 0x00, 0x7D, 0x00, 0xBD, 0x6C, 0x00, 0x7E, 0x00, 0xAF, 0x7E, 0x00, 0x6C, 0x00])
+        welcome = bytes([0xAF, 0x00, 0x00, 0x6C, 0x00, 0xAD, 0x01, 0x00, 0x04, 0x00, 0xBB, 0x00, 0x00, 0x01, 0x00])
+        for event, code in ((0xA3, depths), (0xA2, welcome)):
+            self.assertEqual(code, build_mod.patched_instructions(code, self.lengths(), build_mod.story_reads(event)))
+        self.assertEqual([10], build_mod.depths_state_reads(depths, self.lengths()))
+        self.assertEqual([0], build_mod.depths_state_reads(welcome, self.lengths()))
+
+    def test_every_event_still_reads_the_script_version(self) -> None:
+        for event in (0x111, 0xA2, 0xA3):
+            self.assertEqual(build_mod.SCRIPT_VERSION, build_mod.story_reads(event)[0])
+
+
 class ScenePortraitTests(unittest.TestCase):
     def test_rescue_uses_the_speaker_portrait_and_patches_the_message_number(self) -> None:
         # Agrias's "You were cast down" message in 0x112. The port resolves her face from the unit at runtime.

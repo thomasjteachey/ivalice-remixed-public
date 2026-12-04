@@ -1,0 +1,45 @@
+# 1-A's offer in a New Game+ begun from the Depths of Murond (var 0x6C kept: tests/quick/chapter-1-offer-depths-loop.txt
+# has why), answered "Play Chapter 1-A": the chapter as a New Game+ from the title plays it
+# (tests/quick/side-chapter-new-game-plus.txt, var 0x6C 0 there), which this checks the same way. The party: Agrias
+# (sprite set, job and name id 0x1E) in slot 15, Mustadio (0x22) in 16, a Lv 8 Alicia (a generic woman named 0x79) in
+# 25, past the PS1's 20 slots, and Beowulf (0x1F) in 19, the slot 1-A sets Ramza aside in. Each page is pressed on once
+# it has typed in full (Patches/TextProgress.cs logs it); on the question DOWN moves to "Play Chapter 1-A" and RETURN
+# takes it. Then 1-A's start sets the party aside (its log), the opening plays under speed 5 to the world map at
+# Zeltennia (1-A's objective line), and the roster is as side-chapter-new-game-plus.txt has it: Agrias in Ramza's
+# slot 0 and not away, Mustadio and Beowulf away (+0x11E 0x08), the roster's Alicia 1-A's (not away, no second one),
+# Whitney joined. The Depths' state stays in var 0x6C. Run with
+#   python -I tools/quick_test.py --restart --stop tests/quick/chapter-1-offer-depths-loop-take.txt
+name 1-A's offer from the Depths, taken: 1-A as a New Game+ plays it
+wait world depth=1 state=0 timeout=30
+copy roster 0 15 sprites=0x1E job=0x1E name_id=0x1E right_hand=0x13
+copy roster 0 16 sprites=0x22 job=0x22 name_id=0x22
+copy roster 0 25 sprites=0x81 job=0x4C name_id=0x79
+copy roster 0 19 sprites=0x1F job=0x1F name_id=0x1F
+setvar 0x6C 0x40000
+scenario 0x193
+wait log "1-A's start: roster slot 19 moved" timeout=90
+wait log "text progress: .Chapter 1 has been completed" timeout=120
+wait log "new side chapter.. typed in full" timeout=60
+key RETURN wait=1
+wait log "after you finish.. typed in full" timeout=60
+key RETURN wait=1
+wait log "Play Chapter 1-A. typed in full" timeout=60
+wait seconds 2
+key DOWN wait=1
+shot question-play
+key RETURN wait=1
+send speed 5
+wait log "past the PS1's 20 slots marked away" press=RETURN every=1.5 timeout=700
+wait log "objective line is 1-A's \(the story's progress is 0x0" press=RETURN every=1.5 timeout=600
+send speed off
+wait seconds 10
+shot opening-ends-on-world-map
+expect var 0x6E 0
+expect var 0x6C 0x40000
+show roster
+expect roster name_id=0x1E slot=0 errand=0
+expect roster name_id=0x1E count=1
+expect roster name_id=0x22 errand=0x08
+expect roster name_id=0x1F slot=20 errand=0x08
+expect roster name_id=0x79 count=1 errand=0
+expect roster name_id=0x6C count=1

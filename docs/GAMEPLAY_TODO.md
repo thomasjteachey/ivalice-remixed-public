@@ -2207,6 +2207,14 @@ In order:
   done (`tests/quick/depths-new-game-plus.txt`). Not seen in the game: chapter 1's join in the second story (read
   in the remaster's code: it keeps the party's goods once the mark is set, as after its own New Game+). A save
   that took the Depths' New Game+ on an older build stays unmarked. *small*
+- [x] 1-A's offer in a New Game+ from the Depths of Murond (2026-12-04; a tester on 0.9.84: at chapter 1's end, after
+  the save screen and the roster, the scene began dark, faded out and chapter 2 came, with no offer). The Depths' New
+  Game+ kept the Depths' own record (the clears counted, ReMixed's Extra Options), and with it ReMixed's events took
+  the ways ReMixed keeps for its own replays: no explanation, and 1-A turned down at once for a party of 19 or more.
+  The story's events now see a New Game+ from the Depths as one from the title (the user's choice: "Same as title
+  NG+"); only the Depths and its welcome, with the credits' skip, still read that record. Seen on the laptop with a
+  party of 19 or more: the explanation, the question at Orlandu, and each answer (chapter 2, or 1-A on to Zeltennia)
+  (`tests/quick/chapter-1-offer-depths-loop*.txt`). *small*
 - [x] The ending going back to the world map instead of on to the Depths of Murond (2026-12-02; a tester's New
   Game+ clear: after the credits they were on the world map with Orbonne gone and nothing left to do, with no New
   Game+, Continue+ or Regular Ending, which is why they asked whether New Game+ could be looped). The Depths tell a
