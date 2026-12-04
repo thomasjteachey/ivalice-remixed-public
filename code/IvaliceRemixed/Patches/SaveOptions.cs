@@ -125,9 +125,15 @@ internal static unsafe class SaveOptions
                 _log.Info(changed);
             if (_words == null || *_words == null)
                 return;
-            var options = Step(Read, Write, Options.Settings, adopt, ref _seen, out var note);
+            // A New Game+ from the title: the cleared save's options and paid maps, for the first check that may
+            // write (NewGamePlusCarry).
+            var carried = adopt && NewGamePlusCarry.Waiting && (Read(Rates) & Marker) == 0
+                ? NewGamePlusCarry.TakePending() : null;
+            var options = Step(Read, Write, Options.Settings, adopt, ref _seen, out var note, carried);
             if (note != null)
                 _log.Info(note);
+            if (carried != null)
+                _log.Info($"new game+ carry: the title's New Game+ keeps {NewGamePlusCarry.Describe(carried)}");
             _waited |= note == WaitingNote;
             if (options == null)
                 return;
@@ -149,12 +155,16 @@ internal static unsafe class SaveOptions
                                         + "from a save or begun again is set up before its variables are put back): "
                                         + "nothing written, the options in effect stay until the battle's first walk";
 
+    internal const string CarriedNote = "options: a New Game+ from the title keeps the cleared save's options";
+
     /// <summary>One check of the save's variables (<paramref name="read"/>, <paramref name="write"/>): the options to
     /// put in effect, or null when they are as last <paramref name="seen"/>. Variables without the marker take
-    /// <paramref name="settings"/> as their own when <paramref name="adopt"/> is set; otherwise they are left alone,
-    /// with the options in effect as they are, and the next check reads afresh.</summary>
+    /// <paramref name="settings"/> as their own when <paramref name="adopt"/> is set (or a New Game+'s
+    /// <paramref name="carried"/> values, <see cref="NewGamePlusCarry"/>, when they hold options); otherwise they are
+    /// left alone, with the options in effect as they are, and the next check reads afresh.</summary>
     internal static Options? Step(Func<int, int> read, Action<int, int> write, Options settings, bool adopt,
-                                  ref (int Rates, int Powers, int Nemesis, long Flags) seen, out string? note)
+                                  ref (int Rates, int Powers, int Nemesis, long Flags) seen, out string? note,
+                                  int[]? carried = null)
     {
         note = null;
         if ((read(Rates) & Marker) == 0)
@@ -165,8 +175,13 @@ internal static unsafe class SaveOptions
                 note = WaitingNote;
                 return null;
             }
-            Encode(settings, read, write);
-            note = AdoptedNote;
+            if (carried != null && NewGamePlusCarry.Put(carried, read, write).Options)
+                note = CarriedNote;
+            else
+            {
+                Encode(settings, read, write);
+                note = AdoptedNote;
+            }
         }
         long flags = 0;
         for (var k = 0; k < Flags.Length; k++)

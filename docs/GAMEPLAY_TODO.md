@@ -789,15 +789,34 @@ battle, Testing).
   her gear to the inventory, Ramza back in his place; seen in the laptop's game, `tests/quick/whitney-as-ramza-repair.txt`). 1-A's Agrias becoming chapter 2's guest
   at her own level, with a fixed set of chapter-2 gear and her own going to the inventory (the tester's Excalibur),
   is ReMixed's own end of 1-A. *small*
-- [x] In New Game+, Alicia and Lavian join 1-A at Agrias's level (a tester's idea on 0.9.48, which the user took,
+- [x] (Replaced 2026-12-04 by the item above: 1-A's units come back as the last game left them, not at Agrias's
+  level.) In New Game+, Alicia and Lavian join 1-A at Agrias's level (a tester's idea on 0.9.48, which the user took,
   2026-11-29: "Maybe in New Game + their levels scale with Agrias?"). Agrias leads 1-A at her own level, and the
   knights came at theirs: a new pair at 1-A's, or the party's own from the last game (Lv 8). Now, once 1-A's start
   has made its party join, each knight who is 1-A's (not set aside) and under Agrias's level is raised to it, every
   level's stats grown as the game's own level-up grows them (by her job's growth), EXP to 0. A knight at Agrias's
   level or higher keeps hers (the tester's worry: players who use Alicia and Lavian), and a first game is unchanged.
-  Self-tested offline. Seen in the laptop's game (2026-11-29, `tests/quick/side-chapter-knights-level.txt`,
+  Self-tested offline. Seen in the laptop's game (2026-11-29, `tests/quick/side-chapter-knights-level.txt`, since removed,
   `--new-game-plus`): a Lv 40 Agrias, the party's Lv 8 Alicia and a new Lavian (who joined at Lv 1) both at Lv 40 on
   the Units screen. *small*
+- [x] In New Game+, 1-A's units come back as the last game left them: Alicia, Lavian, Whitney, Bryn, Lorne, Valmafra
+  and Elias, with their levels, jobs, JP, abilities and stats, like any other story character (the tester's follow-up,
+  2026-11-30: "The 1-A disposable units didn't sync"; the user, 2026-12-04: "these 'disposable' characters should be
+  treated like any other special character and sync up between playthroughs ... instead of regressing to some level
+  mean"). ReMixed has Whitney, Alicia and Lavian join at 1-A's start, Bryn and Lorne in Lesalia (0x0ED), all at Lv 1,
+  and Valmafra and Elias at 0x0F3 at Lv 5 and 4; its own New Game+ has none of them join (the joins wait for var 0x6C,
+  the Depths' New Game+, to be 0), its old party playing the chapter. Most of them leave before a game ends (Bryn and
+  Lorne at the river camp, Elias at 0x118, Whitney at 1-A's end; Valmafra is a guest, whose slots New Game+ doesn't
+  copy), so a New Game+ had nothing of theirs. Now the mod keeps the last record of each, taken as each of ReMixed's
+  events loads and as the game saves, in a file beside the save (as the Poachers' Den's Buyback gear is kept), through
+  a New Game+'s reset; after each of the three joins, in a New Game+, a unit behind its kept record takes it, but for
+  its slot and the gear it joined with (the old unit's gear went to the inventory as it left). Alicia and Lavian, who
+  stay in the party, keep what they have. This replaces 0.9.52's raise to Agrias's level (the item below). Self-tested
+  offline (the take, the file's bytes read back, the restore). Seen in the laptop's game (2026-12-04,
+  `tests/quick/ngplus-1a-units.txt`, `--new-game-plus`): the last game's Whitney kept at Lv 23, a new one joining 1-A's
+  start at Lv 1 and back at Lv 23 on the Units screen, the party's own Alicia still Lv 8, a new Lavian Lv 1, and the
+  save after keeping the three. Not seen: a title-screen New Game+ reading the cleared save's file (the save-buffer read follows
+  NewGamePlusCarry's), and the Bryn/Lorne and Valmafra/Elias joins. *medium*
 - [ ] 1-A's roads on the world map were drawn backwards, from the place just shown to the party (a tester on 0.9.45,
   with arrows drawn on a screenshot; the Argath campaign's two roads too). 0.9.5 had turned the road data round; the
   remaster's own roads name where the party is first. Fixed 2026-11-28. Seen in the laptop's game (2026-11-29,
@@ -826,14 +845,14 @@ battle, Testing).
   needs the remaster's save screen found. You chose it (2026-11-29); a first try handed chapter 1's end on with the
   remaster's other way of ending a scene, which turned out to be its Game Over screen, so it's back as it was and
   the save screen is still to find. *medium*
-- [ ] ReMixed's Extra Options and the maps paid for with Reveal Treasures start afresh in New Game+ (a tester on
-  0.9.45; they asked whether it's by design). Both are kept in the save's story variables, as ReMixed keeps them,
-  and New Game+ starts those afresh; a new save takes the mod's settings (Configure Mod) as its options. Carrying
-  them over needs the mod to tell a New Game+ start from a new game and read the cleared save's variables, which
-  hasn't been looked into. Until then, setting Configure Mod's options as wanted before New Game+ gives them to it.
-  Still to do (2026-11-29): the remaster starts a New Game+ with the variables cleared and the mod first sees them on
-  the world map, so it needs the cleared slot's variables read as the title loads it (the slot layout is known to
-  tools/harness.py; the load isn't found). The paid Move-Find maps are the same kind of state. *medium*
+- [x] ReMixed's Extra Options and the maps paid for with Reveal Treasures start afresh in New Game+ (a tester on
+  0.9.45, again in the bug doc: "ReMixed options need to be set up again on NewGame+ start. Also lost all paid
+  unlocked move-find arrows"). Both New Game+ ways now keep them (2026-12-04): the options (JP and EXP rates, power
+  mode, every Extra Options choice, the Nemesis System on or off) and every map paid for. Nothing else carries: the
+  story, the Nemesis itself and the Depths' record start afresh as before. The Depths of Murond's New Game+ was seen
+  keeping them on the laptop (`tests/quick/new-game-plus-carry-depths.txt`). The title's New Game+ is checked only
+  outside the game so far: the mod reads the cleared save as the title starts it, but the test save couldn't be made
+  to show the title's New Game + row (`tests/quick/new-game-plus-carry-title.txt` says what's missing). *medium*
 - [x] Luso's battle at Mandalia plays again in New Game+ (a tester on 0.9.45: could it make a second Luso, or write
   the new one over the old?). ReMixed's own: its events make the battle's Luso a guest and offer his join only when
   the party hasn't him, whichever answer started the battle (the giant chocobo's or the man's), and the mod keeps a

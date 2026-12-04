@@ -862,7 +862,7 @@ def run_case(path: Path) -> None:
 
 
 def start_game(location: int | None = None, boot_timeout: float = 160, new_game_plus: bool = False,
-               title: bool = False, keep_saves: bool = False) -> None:
+               title: bool = False, keep_saves: bool = False, cleared: str | None = None) -> None:
     """Start the hidden game from the clean save and wait for its world map; with title, leave it at the title (no
     autopilot to the world map: the title's own cases, such as tests/quick/title-plaque.txt); with keep_saves, from the
     saves as the last run left them."""
@@ -871,7 +871,7 @@ def start_game(location: int | None = None, boot_timeout: float = 160, new_game_
             raise CaseFailure("the game is running without the quick-test harness; stop it first")
         return
     args = argparse.Namespace(world=not title, script=None, timeout=120.0, keep_saves=keep_saves, location=location,
-                              new_game_plus=new_game_plus, until_loaded=keep_saves)
+                              new_game_plus=new_game_plus, until_loaded=keep_saves, cleared=cleared)
     harness.start(args)
     if title:
         return
@@ -914,6 +914,9 @@ def main() -> int:
                         help="start the save as a New Game+ (the remaster's, as from a cleared save)")
     parser.add_argument("--title", action="store_true",
                         help="leave the started game at the title instead of going on to the world map")
+    parser.add_argument("--cleared", nargs="?", const="", metavar="ID=VALUE,...",
+                        help="start the save as a cleared game (the title's New Game+ lists it), with these event "
+                             "variables and flags in it (harness.py start --cleared)")
     parser.add_argument("--keep-saves", action="store_true",
                         help="start from the saves as the last run left them (one it made itself loads with Continue)")
     parser.add_argument("--boot-timeout", type=float, default=160,
@@ -962,7 +965,7 @@ def run_each(args: argparse.Namespace) -> int:
             problem = harness.stop_game()
             if problem:
                 raise CaseFailure(f"the old game could not be stopped: {problem}")
-            start_game(location, args.boot_timeout, args.new_game_plus, args.title)
+            start_game(location, args.boot_timeout, args.new_game_plus, args.title, cleared=args.cleared)
             booted = time.monotonic()
             run_case(case)
             final_frame(case, "pass")
@@ -1002,7 +1005,7 @@ def run_cases(args: argparse.Namespace) -> int:
             if problem:
                 raise CaseFailure(f"the old game could not be stopped: {problem}")
         if args.start or args.restart:
-            start_game(args.location, args.boot_timeout, args.new_game_plus, args.title, args.keep_saves)
+            start_game(args.location, args.boot_timeout, args.new_game_plus, args.title, args.keep_saves, args.cleared)
         elif not harness.answering():
             raise CaseFailure("no warm harness game; pass --start")
         for case in args.cases:

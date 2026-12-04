@@ -1048,6 +1048,8 @@ internal static unsafe class RemixedScenarios
             _watch--;
             _log.Info($"remixed scenarios: loading event {number}");
         }
+        // 1-A's units as they are before this event can dismiss one, kept for a New Game+ (SideChapterCarry).
+        SideChapterCarry.Snapshot(number);
         // A random battle's setup event (401, ReMixed's 0x191) has no scenario setup of ReMixed's to set its objective
         // in (Setup), and shows no conditions: its own goes in as it loads (seen on the laptop, 2026-11-29: a random
         // battle kept the last battle's "Protect Cloud!").

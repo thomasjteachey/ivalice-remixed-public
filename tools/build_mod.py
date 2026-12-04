@@ -3613,12 +3613,17 @@ SIDE_CHAPTER_A_BACK = (bytes.fromhex("b0 01 00 00 01 0d 20 04 04"), bytes.fromhe
 # the offer. As the check begins (in the replay test's ELSE: SET_VAR var 0, flag 0x1FC; IF; ELSE) a routine of the
 # mod's (0xCB, SideChapterRoster.MakeRoom) moves those two units to free party slots past 20.
 SIDE_CHAPTER_A_ROOM = (bytes.fromhex("af 00 00 fc 01 01 03"), bytes.fromhex("cf cb 00 00 00"))
-# In a New Game+ the roster's Agrias leads 1-A at her own level, and the knights Alicia and Lavian came at theirs (a
-# new pair at 1-A's level, or the party's own, Lv 8 from the last game). Once the start has made its party join and
-# taken the away mark off its four (op43 1, then the four POKEs), a routine of the mod's (0xCC,
-# SideChapterRoster.RaiseKnights) raises a knight under Agrias's level to it, never down (a tester's idea, which the user
-# took, 2026-11-29). It goes after SET flag 0x92, 1, the step after those POKEs; it does nothing in a first game.
-SIDE_CHAPTER_A_KNIGHTS = (bytes.fromhex("ae 92 00 01 00"), bytes.fromhex("cf cc 00 00 00"))
+# In a New Game+ 1-A's own units come back as the last game left them, as any other story character does (the user,
+# 2026-12-04): once each of 1-A's joins has made its units join (the start: op43 1, then the four POKEs, then SET flag
+# 0x92, 1; 0x0ED, Bryn and Lorne: SET flag 0x3F8, 1; 0x0F3, Valmafra and Elias: SET flag 0x3C1, 8), a routine of the
+# mod's (0xCC, SideChapterCarry.Restore) gives each the record the last game had of it, kept beside the save; it does
+# nothing in a first game. ReMixed's own New Game+ (var 0x6C set) has none of them join, its old party playing the
+# chapter; the port reads 0x6C as 0 there (STORY_EXTRAS). 0.9.52-0.9.91 raised Alicia and Lavian to Agrias's level
+# instead.
+SIDE_CHAPTER_A_CARRY_ROUTINE = bytes.fromhex("cf cc 00 00 00")
+SIDE_CHAPTER_A_CARRY = (bytes.fromhex("ae 92 00 01 00"), SIDE_CHAPTER_A_CARRY_ROUTINE)
+SIDE_CHAPTER_A_PERFORMERS = (bytes.fromhex("ae f8 03 01 00"), SIDE_CHAPTER_A_CARRY_ROUTINE)
+SIDE_CHAPTER_A_MAGES = (bytes.fromhex("ae c1 03 08 00"), SIDE_CHAPTER_A_CARRY_ROUTINE)
 # 0x11B's knight 0x88: "Oh! Terribly sorry. I didn't mean to interrupt..." to whoever stands in his door (message 8,
 # its number from var 0x78; the one at its other door has the tail f6 ff).
 KNIGHT_SORRY = bytes.fromhex("10 10 11 08 00 88 00 00 f8 ff f4 ff 00 00 01")
@@ -4096,6 +4101,14 @@ EVENT_BOXES[DEPTHS][DEPTHS_INFO_STYLE] = (0x99, 0, 0, 1)  # as the Treasure Whee
 DEPTHS_NEW_GAME_PLUS_ROUTINE = 0x000000D0
 DEPTHS_NEW_GAME_PLUS = (bytes.fromhex("c4 03 07 00 02 01 04"),
                         bytes([0xCF]) + DEPTHS_NEW_GAME_PLUS_ROUTINE.to_bytes(4, "little"))
+# What a New Game+ carries over (the user's wish, 2026-12-04; a tester: the options "need to be set up again", the paid
+# Reveal Treasures arrows lost): the event's clears take vars 0x14 and 0x16, var 0x40 and the paid maps' flags
+# 0x100-0x17F (ReMixed's own clears them: its Extra Options' first run then sets the defaults again). A routine of the
+# mod's (NATIVE_CALL 0xD1, the code mod's NewGamePlusCarry) takes them before the first clear, between its range's two
+# SETs (its CALL 10 reads vars 4 and 5, which the routine doesn't touch), and the 0xD0 routine puts them back.
+DEPTHS_CARRY_ROUTINE = 0x000000D1
+DEPTHS_CARRY = (bytes.fromhex("ae 04 00 80 00 ae 05 00 91 00"),
+                bytes([0xCF]) + DEPTHS_CARRY_ROUTINE.to_bytes(4, "little"))
 # Instructions the port adds to ReMixed's events, by event: (an instruction, what goes after it). 0.9.8 to 0.9.46 put the
 # remaster's display state 8 before the 1-A / chapter-2 question (78 08 ... 78 00), taken for its save prompt; it is
 # its battle's objective banner ("Objective: Defeat all enemies!" over Cid alone in the scene; a tester on 0.9.45, and
@@ -4107,7 +4120,9 @@ EVENT_CODE_INSERTS: dict[int, list[tuple[bytes, bytes]]] = {
     0xEC: [SIDE_CHAPTER_A_ROOM,
            (bytes([0x0E, 0x04]), bytes([0x77, 0x3E, 0x02, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0x80, 0x00,
                                         0xF1, 0x80, 0x00])),
-           SIDE_CHAPTER_A_ASIDE, SIDE_CHAPTER_A_KNIGHTS],
+           SIDE_CHAPTER_A_ASIDE, SIDE_CHAPTER_A_CARRY],
+    0x0ED: [SIDE_CHAPTER_A_PERFORMERS],
+    0xF3: [SIDE_CHAPTER_A_MAGES],
     0x11A: [SIDE_CHAPTER_A_BACK],
     # The Algus campaign's way out (0x102, Algus giving up: on to the remaster's end of chapter 1, REMASTER_HAND_OFFS)
     # clears its flag: the remaster's world starts wait for flag 0xAF to be 0 (write_world_starts).
@@ -4180,7 +4195,7 @@ EVENT_CODE_INSERTS: dict[int, list[tuple[bytes, bytes]]] = {
     # finishes her walk and is erased: gone off the map's edge before Valmafra's "It is not time."
     0xF7: [(bytes.fromhex("28 92 00 08 09 00 00 08 01 79 92 00 02 00 29 92 00 2d 92 00 04 00 00 00"),
             bytes.fromhex("29 90 00 46 90 00"))],
-    DEPTHS: [DEPTHS_NEW_GAME_PLUS]}
+    DEPTHS: [DEPTHS_CARRY, DEPTHS_NEW_GAME_PLUS]}
 # 0x111, 1-A's start in the PSP script (SCRIPT_VERSION_SET), is 0x0EC's code but for the preset it loads: its fixes too.
 for _fixes in (EVENT_CODE_PATCHES, EVENT_CODE_MOVES, QUESTION_BOXES, EVENT_CODE_INSERTS):
     _fixes[0x111] = _fixes[0xEC]
@@ -7752,6 +7767,12 @@ def check_algus_campaign(lengths: bytes, presets: bytes) -> str:
                 wrong.append(f"{name(theirs)}'s New Game+ doesn't call the mod's routine "
                              f"0x{DEPTHS_NEW_GAME_PLUS_ROUTINE:X} just before its one hand-off to scenario 1 "
                              "(DEPTHS_NEW_GAME_PLUS)")
+            carry = (0xCF, DEPTHS_CARRY_ROUTINE.to_bytes(4, "little"))
+            takes = [k for k, ins in enumerate(listed) if ins == carry]
+            clears = [k for k, (op, p) in enumerate(listed) if op == 0xAE and p == bytes.fromhex("04 00 80 00")]
+            if len(takes) != 1 or len(clears) != 1 or takes[0] != clears[0] + 2:
+                wrong.append(f"{name(theirs)}'s New Game+ doesn't call the mod's routine 0x{DEPTHS_CARRY_ROUTINE:X} "
+                             "once, before its first clear (DEPTHS_CARRY): the options and paid maps wouldn't carry over")
         if theirs in ALGUS_BATTLES:
             loads = [u16(p, 0) for op, p in instructions(c) if op == 0xCE]
             preset = presets[loads[0] * REMIXED_PRESET_BYTES:(loads[0] + 1) * REMIXED_PRESET_BYTES] if loads else None
@@ -11848,7 +11869,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.91"
+RELEASE_VERSION = "0.9.92"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:

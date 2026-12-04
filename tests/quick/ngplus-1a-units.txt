@@ -1,0 +1,55 @@
+# Side chapter 1-A in a New Game+: its units come back as the last game left them, as any other story character does
+# (the user, 2026-12-04, on the tester's "The 1-A disposable units didn't sync"). The test save gets a carried-over
+# party's Agrias (sprite set, job and name id 0x1E) at Lv 40 in slot 15, Mustadio (0x22) in 16, the party's own Lv 8
+# Alicia (a Knight named 0x79) in 25, Beowulf (0x1F) in 19 (the slot 1-A sets Ramza aside in), and the last game's
+# Whitney (0x6C) at Lv 23 in 30. As the game next saves, or 1-A's start (0x0EC, the mod's 0x193) loads, the mod keeps
+# Alicia and Whitney (SideChapterCarry); once its first check has run, Whitney leaves (her
+# slot emptied, as DismissUnit leaves it), so a new one joins at Lv 1 and takes the kept record (the mod's routine 0xCC
+# after the join): Lv 23. Alicia, the party's own, stays Lv 8; Lavian, with nothing kept, joins new at Lv 1. Then the
+# party list (Esc, Units). Run as a New Game+ (the routine does nothing in a first game):
+#   python -I tools/quick_test.py --restart --new-game-plus --stop tests/quick/ngplus-1a-units.txt
+name 1-A's units from the last game come back in a New Game+
+wait world depth=1 state=0 timeout=30
+copy roster 0 15 sprites=0x1E job=0x1E name_id=0x1E right_hand=0x13 level=40
+copy roster 0 16 sprites=0x22 job=0x22 name_id=0x22
+copy roster 0 25 sprites=0x81 job=0x4C name_id=0x79 level=8
+copy roster 0 19 sprites=0x1F job=0x1F name_id=0x1F
+copy roster 0 30 sprites=0x81 job=0x4C name_id=0x6C level=23
+show roster
+setvar 0x6C 0
+scenario 0x193
+wait log "1-A carry: kept (for a game save|as event [0-9]+ loads): .*Whitney Lv 23" timeout=60
+wait log "1-A's start: roster slot 19 moved" timeout=90
+copy roster 30 30 free=1
+wait seconds 12
+key DOWN wait=1
+key RETURN wait=8
+key DOWN wait=1
+key RETURN wait=8
+key DOWN wait=1
+key RETURN wait=8
+key DOWN wait=1
+key RETURN wait=8
+key DOWN wait=1
+key RETURN wait=8
+key DOWN wait=1
+key RETURN wait=8
+key DOWN wait=1
+key RETURN wait=8
+key DOWN wait=1
+key RETURN wait=8
+send speed 5
+wait log "1-A's party \(New Game\+\): .*Whitney back at level 23" press=RETURN every=1.5 timeout=700
+show roster
+expect roster name_id=0x1E slot=0 level=40
+expect roster name_id=0x79 count=1 errand=0 level=8
+expect roster name_id=0x78 count=1 errand=0 level=1
+expect roster name_id=0x6C count=1 errand=0 level=23
+wait log "objective line is 1-A's \(the story's progress is 0x0" press=RETURN every=1.5 timeout=600
+send speed off
+wait seconds 10
+shot world-map
+key ESCAPE wait=2
+wait world depth=2 state=1 timeout=20
+wait seconds 3
+shot units

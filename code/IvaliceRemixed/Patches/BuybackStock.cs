@@ -37,7 +37,6 @@ internal static unsafe class BuybackStock
     private static readonly byte[] Stock = new byte[TakenEquipment.Items];
     private static Game _game = null!;
     private static string? _directory;
-    private static byte* _manualSlots, _currentSlot;
     private static delegate* unmanaged<nint, void> _build;
     private static delegate* unmanaged<nint, int, int*, void> _frame;
     private static delegate* unmanaged<nint, nint, int, int, void> _notify;
@@ -57,11 +56,6 @@ internal static unsafe class BuybackStock
     private static delegate* unmanaged<int, int, nint> _poachItem;
     private static delegate* unmanaged<nint, nint, byte*, nint> _append;
     private static delegate* unmanaged<nint, int, int, void> _store;
-    private static delegate* unmanaged<nint, int, int, void> _saveSlot;
-    private static delegate* unmanaged<nint, int, void> _loadSlot;
-    private static delegate* unmanaged<nint, int, nint> _saveAuto;
-    private static delegate* unmanaged<nint, void> _loadAuto;
-    private static delegate* unmanaged<int, void> _freshGame;
     private static delegate* unmanaged<nint, void> _resolveText;
     private static delegate* unmanaged<nint, nint, nint, nint, nint, void> _setImageTexture;
     private static int _failed;
@@ -87,17 +81,13 @@ internal static unsafe class BuybackStock
         var image = game.Image;
         // Check all sites before installing any hook. These offsets are from the enhanced exe documented in
         // docs/REMASTER.md; the signatures reject another build before writing to it.
+        SaveFiles.Install(game); // its own sites checked before any hook of its own
         var build = Site(image, 0x1AFFC4, "48 8B C4 48 89 58 08 48 89 70 10 48 89 78 18");
         var frame = Site(image, 0x1AF7CC, "48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 48 89 78 20 41 56 48 83 EC 20 " +
                                           "49 8B F8 48 8B F1 83 FA 26");
         var notify = Site(image, 0x1AEEF0, "48 89 5C 24 10 55 56 57 41 54 41 55");
         var poachItem = Site(image, 0x3DBC74, "40 53 48 83 EC 20 8B DA 8B D1");
         var store = Site(image, 0x0D6FB0, "40 53 48 83 EC 30 4C 63 DA 48 8D 1D");
-        var saveSlot = Site(image, 0x0C4420, "48 89 5C 24 18 48 89 74 24 20 57 48 81 EC 70 01 00 00");
-        var loadSlot = Site(image, 0x0C45A0, "48 89 5C 24 08 57 48 83 EC 70");
-        var saveAuto = Site(image, 0x217EF8, "48 8B C4 48 89 58 08 48 89 70 10 48 89 78 18");
-        var loadAuto = Site(image, 0x2D03D8, "48 83 EC 28 33 D2 E8");
-        var freshGame = Site(image, 0x284500, "48 89 5C 24 08 56 48 83 EC 20 8B D9 E8 C3 ED 02 00 48 8D 05 F9 37 F2 00 BA 36");
         var append = Site(image, 0x066164, "48 89 5C 24 18 55 56 57 41 54");
         var sell = Site(image, 0x1AFDE4, "48 89 5C 24 08 48 89 74 24 10");
         var uiText = Site(image, 0x3DBE88, "48 83 EC 28 8B D1 B9 13 00 00 00");
@@ -106,10 +96,7 @@ internal static unsafe class BuybackStock
         var poachDetail = Site(image, 0x2A29F4, "48 89 5C 24 18 57 48 83 EC 40");
         var resolveText = Site(image, 0x3F1234, "48 89 5C 24 08 57 48 83 EC 20 8B 91 2C 01 00 00 48 8B D9");
         var setImageTexture = Site(image, 0x29BC00, "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 30 49 8B F8");
-        _manualSlots = (byte*)(image.ImageStart + 0x2C8B970);
-        _currentSlot = (byte*)(image.ImageStart + 0x2E80450);
-        _directory = Options.Settings.FilePath is { } path
-            ? Path.Combine(Path.GetDirectoryName(path)!, "Buyback") : null;
+        _directory = SaveFiles.Folder("Buyback");
         _append = (delegate* unmanaged<nint, nint, byte*, nint>)append;
         _poachItem = (delegate* unmanaged<int, int, nint>)poachItem;
         _getVariable = (delegate* unmanaged<int, int>)(image.ImageStart + 0x2332D8);
@@ -145,16 +132,9 @@ internal static unsafe class BuybackStock
             build, (nint)(delegate* unmanaged<nint, void>)&Build, "the Poachers' Den's list");
         _store = (delegate* unmanaged<nint, int, int, void>)game.Hooks.Hook(
             store, (nint)(delegate* unmanaged<nint, int, int, void>)&Store, "the Poachers' Den's stock");
-        _saveSlot = (delegate* unmanaged<nint, int, int, void>)game.Hooks.Hook(
-            saveSlot, (nint)(delegate* unmanaged<nint, int, int, void>)&SaveSlot, "saving a slot's buyback stock");
-        _saveAuto = (delegate* unmanaged<nint, int, nint>)game.Hooks.Hook(
-            saveAuto, (nint)(delegate* unmanaged<nint, int, nint>)&SaveAuto, "saving an autosave's buyback stock");
-        _loadSlot = (delegate* unmanaged<nint, int, void>)game.Hooks.Hook(
-            loadSlot, (nint)(delegate* unmanaged<nint, int, void>)&LoadSlot, "loading a slot's buyback stock");
-        _loadAuto = (delegate* unmanaged<nint, void>)game.Hooks.Hook(
-            loadAuto, (nint)(delegate* unmanaged<nint, void>)&LoadAuto, "loading an autosave's buyback stock");
-        _freshGame = (delegate* unmanaged<int, void>)game.Hooks.Hook(
-            freshGame, (nint)(delegate* unmanaged<int, void>)&FreshGame, "clearing buyback stock for a new game");
+        SaveFiles.Saved += slot => Save((byte*)slot);
+        SaveFiles.Loaded += slot => Load((byte*)slot);
+        SaveFiles.FreshGame += FreshGame;
         Available = true;
     }
 
@@ -590,56 +570,10 @@ internal static unsafe class BuybackStock
         _store(manager, key, delta);
     }
 
-    /// <summary>The save job (0xC4420): the game serialized into its slot, so the slot holds the save's bytes.</summary>
-    [UnmanagedCallersOnly]
-    private static void SaveSlot(nint manager, int slot, int kind)
-    {
-        _saveSlot(manager, slot, kind);
-        try
-        {
-            if ((uint)slot < 50)
-                Save(_manualSlots + slot * SaveBytes);
-        }
-        catch (Exception e) { Failed("saving manual stock", e); }
-    }
-
-    [UnmanagedCallersOnly]
-    private static nint SaveAuto(nint target, int kind)
-    {
-        var result = _saveAuto(target, kind);
-        if (kind == 0)
-            try { Save(_currentSlot); }
-            catch (Exception e) { Failed("saving autosave stock", e); }
-        return result;
-    }
-
-    /// <summary>The load job (0xC45A0): the slot it deserialized is unchanged, the bytes the save job hashed.</summary>
-    [UnmanagedCallersOnly]
-    private static void LoadSlot(nint manager, int slot)
-    {
-        _loadSlot(manager, slot);
-        try
-        {
-            if ((uint)slot < 50)
-                Load(_manualSlots + slot * SaveBytes);
-        }
-        catch (Exception e) { Failed("loading manual stock", e); }
-    }
-
-    [UnmanagedCallersOnly]
-    private static void LoadAuto(nint argument)
-    {
-        _loadAuto(argument);
-        try { Load(_currentSlot); }
-        catch (Exception e) { Failed("loading autosave stock", e); }
-    }
-
     /// <summary>The game's fresh state (0x284500, the mode: 0 a new game, 2 a New Game+), which also empties the
     /// inventory and the Den's carcass counts; a save loaded afterwards brings its own stock back.</summary>
-    [UnmanagedCallersOnly]
     private static void FreshGame(int mode)
     {
-        _freshGame(mode);
         if (Stock.Any(v => v != 0))
             _game.Log.Info($"buyback: a new game (mode {mode}) clears the stock");
         Clear();
@@ -647,10 +581,7 @@ internal static unsafe class BuybackStock
 
     private static string? FileFor(byte* slot)
     {
-        if (_directory == null || slot[0] != 'S' || slot[1] != 'C')
-            return null;
-        var hash = SHA256.HashData(new ReadOnlySpan<byte>(slot, SaveBytes));
-        return Path.Combine(_directory, Convert.ToHexString(hash) + ".bin");
+        return SaveFiles.FileFor(slot, _directory);
     }
 
     private static void Save(byte* slot)

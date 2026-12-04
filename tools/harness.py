@@ -2,6 +2,7 @@
 
     python -I tools/harness.py start --world --location 2                # boots a disposable save at Eagrose
     python -I tools/harness.py start --world --new-game-plus             # the same save made a New Game+
+    python -I tools/harness.py start --cleared 0x14=0x1002C8C8,0xDD=1    # a cleared game for the title's New Game+
     python -I tools/harness.py send key F                                  # one command, its answer printed
     python -I tools/harness.py send peek +0x782A94 4
     python -I tools/harness.py shot work/harness/now.png                   # a screenshot of its window
@@ -141,6 +142,52 @@ def patch_save_data_new_game_plus(data: bytearray) -> int:
     return changed
 
 
+# A cleared game (its save from the ending): the cleared byte, the manager's +0x57 (slot +0x9460 + 0x57 - 0x18) and its
+# summary's +0x119, which the title's New Game+ list asks of a slot (docs/REMASTER.md, New Game+).
+SAVE_CLEARED, SAVE_CLEARED_SUMMARY = 0x9460 + 0x57 - 0x18, 0x119
+
+
+def parse_save_vars(text: str) -> dict[int, int]:
+    """"0x14=0x1002C8C8,0xDD=1" as {id: value}: event variables (under 0x80) and flags (0x80-0x35F)."""
+    found = {}
+    for item in filter(None, (part.strip() for part in text.split(","))):
+        name, _, value = item.partition("=")
+        found[int(name, 0)] = int(value, 0)
+        if not 0 <= int(name, 0) < 0x360:
+            raise ValueError(f"--cleared: 0x{int(name, 0):X} is not an event variable or flag")
+    return found
+
+
+def patch_save_data_cleared(data: bytearray, variables: dict[int, int]) -> int:
+    """Make every occupied manual-save slot a cleared game, with the given event variables and flags in its own
+    (at +EVENTS: vars a word each, flags a bit each from +0x200), and rebuild its checksum: the fixture for the
+    title's New Game+ (tests/quick/new-game-plus-carry-title.txt)."""
+    if len(data) != SAVE_HEADER + SAVE_SLOTS * SAVE_SLOT or struct.unpack_from("<I", data, 0)[0] != SAVE_HEADER:
+        raise ValueError("not the enhanced manual-save layout")
+    if zlib.crc32(data[SAVE_HEADER:]) != struct.unpack_from("<I", data, 4)[0]:
+        raise ValueError("the manual save's CRC does not match")
+    changed = 0
+    for slot in range(SAVE_SLOTS):
+        base = SAVE_HEADER + slot * SAVE_SLOT
+        if data[base:base + 2] != b"SC":
+            continue
+        data[base + SAVE_CLEARED] = 1
+        data[base + SAVE_CLEARED_SUMMARY] = 1
+        for var, value in variables.items():
+            if var < 0x80:
+                struct.pack_into("<I", data, base + SAVE_EVENTS + var * 4, value & 0xFFFFFFFF)
+            else:
+                at = base + SAVE_EVENTS + 0x200 + (var - 0x80) // 32 * 4
+                bit = 1 << (var - 0x80) % 32
+                word = struct.unpack_from("<I", data, at)[0]
+                struct.pack_into("<I", data, at, word | bit if value else word & ~bit)
+        changed += 1
+    if not changed:
+        raise ValueError("the manual save has no occupied slots")
+    struct.pack_into("<I", data, 4, zlib.crc32(data[SAVE_HEADER:]))
+    return changed
+
+
 def patch_packed_save_location(path: Path, location: int) -> int:
     """Patch one restored private harness save through the repository's configured save packer."""
     return patch_packed_save(path, lambda data: patch_save_data_location(data, location))
@@ -167,7 +214,7 @@ def patch_packed_save(path: Path, patch) -> int:
     return changed
 
 
-def restore_saves(location: int | None = None, new_game_plus: bool = False) -> str:
+def restore_saves(location: int | None = None, new_game_plus: bool = False, cleared: str | None = None) -> str:
     """The save folder as START_SAVES has it, optionally relocated or made a New Game+ only in its disposable restored
     copy."""
     folders = [p for p in SAVES.iterdir() if p.is_dir()] if SAVES.exists() else []
@@ -191,6 +238,11 @@ def restore_saves(location: int | None = None, new_game_plus: bool = False) -> s
     if new_game_plus:
         changed = patch_packed_save(folder / "enhanced.png", patch_save_data_new_game_plus)
         result += f"; {changed} manual slot(s) made a New Game+"
+    if cleared is not None:
+        variables = parse_save_vars(cleared)
+        changed = patch_packed_save(folder / "enhanced.png", lambda data: patch_save_data_cleared(data, variables))
+        result += f"; {changed} manual slot(s) made a cleared game with {len(variables)} variable(s) set"
+        new_game_plus = True  # the autosave goes aside too: the title's lists show the manual slots
     if location is not None or new_game_plus:
         auto = folder / "autoenhanced.png"
         if auto.exists():
@@ -240,10 +292,11 @@ def start(args: argparse.Namespace) -> None:
     mod = mods / MOD_ID
     (mod / "crash.txt").unlink(missing_ok=True)
     new_game_plus = getattr(args, "new_game_plus", False)
-    if args.keep_saves and (args.location is not None or new_game_plus):
-        sys.exit("--location and --new-game-plus need the disposable restored save; remove --keep-saves")
+    cleared = getattr(args, "cleared", None)
+    if args.keep_saves and (args.location is not None or new_game_plus or cleared is not None):
+        sys.exit("--location, --new-game-plus and --cleared need the disposable restored save; remove --keep-saves")
     if not args.keep_saves:
-        print(restore_saves(args.location, new_game_plus))
+        print(restore_saves(args.location, new_game_plus, cleared))
     if args.script:
         shutil.copy(args.script, mod / "autopilot.txt")
     else:
@@ -1341,6 +1394,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--location", type=int, help="relocate the disposable restored manual save before launch (0-255)")
     p.add_argument("--new-game-plus", action="store_true",
                    help="make the disposable restored manual save a New Game+ (the remaster's) before launch")
+    p.add_argument("--cleared", nargs="?", const="", metavar="ID=VALUE,...",
+                   help="make the disposable restored manual save a cleared game (the title's New Game+ lists it), "
+                        "with these event variables and flags in it")
     p = sub.add_parser("send")
     p.add_argument("command", nargs="+")
     p = sub.add_parser("shot")

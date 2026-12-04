@@ -5553,52 +5553,46 @@ internal static unsafe class SelfTest
         ok &= during == (-1, 0) && early == (-1, 0) && whitneyFix == (12, 12) && whitneyAgain == (-1, 0)
               && roster[0] == 0x02 && roster[1] == 0 && roster[OldGuests.RosterErrand] == 0 && roster[12 * size + 1] == 0xFF
               && inventory[0x24] == 1;
-        // New Game+: Agrias (Lv 30) leads; a Lv 28 Alicia rises to 30 as the game's level-up grows her, a Lv 45 Lavian
-        // keeps her level, an Alicia set aside (away) is left alone.
+        // New Game+: 1-A's units the last game had come back as they were. Whitney (Lv 12, a JP byte to tell her by)
+        // and the party's own Alicia (Lv 20) are kept, the file's bytes read back; then a new Whitney joins at Lv 1 in
+        // her gear and takes the kept record but for her slot, errand byte and gear; the party's Alicia (now Lv 22,
+        // ahead of what was kept) and an Elias with nothing kept stay as they are.
         for (var k = 0; k < UnitTables.RosterSlots; k++)
             roster[k * size + 1] = 0xFF;
-        const byte knight = 0x4C;
-        var growths = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(0x100 * Growth.JobRecord);
-        growths[knight * Growth.JobRecord] = 12; // HP's growth; the others 0, taken as 1
-        void Raw(byte* r, int stat, int value)
-        {
-            var at = r + SideChapterRoster.RosterRaw + 3 * stat;
-            (at[0], at[1], at[2]) = ((byte)value, (byte)(value >> 8), (byte)(value >> 16));
-        }
-        int RawOf(byte* r, int stat)
-        {
-            var at = r + SideChapterRoster.RosterRaw + 3 * stat;
-            return at[0] | at[1] << 8 | at[2] << 16;
-        }
-        Record(0, OldGuests.Agrias, OldGuests.Agrias, 0)[OldGuests.RosterLevel] = 30;
-        var alicia = Record(3, 0x81, OldGuests.Alicia, 0);
-        alicia[OldGuests.RosterLevel] = 28;
-        alicia[OldGuests.RosterJob] = knight;
-        alicia[SideChapterRoster.RosterExp] = 77;
-        Raw(alicia, 0, 400000);
-        Raw(alicia, 1, 100);
-        var lavian = Record(4, 0x81, OldGuests.Lavian, 0);
-        lavian[OldGuests.RosterLevel] = 45;
-        lavian[OldGuests.RosterJob] = knight;
-        Raw(lavian, 0, 900000);
-        var awayAlicia = Record(25, 0x81, OldGuests.Alicia, SideChapterRoster.Away);
-        awayAlicia[OldGuests.RosterLevel] = 5;
-        awayAlicia[OldGuests.RosterJob] = knight;
-        var knights = SideChapterRoster.RaiseKnights(roster, growths);
-        var knightsAgain = SideChapterRoster.RaiseKnights(roster, growths);
-        ok &= knights.Count == 1 && knights[0] == (3, 28, 30) && knightsAgain.Count == 0
-              && alicia[OldGuests.RosterLevel] == 30 && alicia[SideChapterRoster.RosterExp] == 0
-              && RawOf(alicia, 0) == 420000 && RawOf(alicia, 1) == 106
-              && lavian[OldGuests.RosterLevel] == 45 && RawOf(lavian, 0) == 900000
-              && awayAlicia[OldGuests.RosterLevel] == 5;
-        System.Runtime.InteropServices.NativeMemory.Free(growths);
+        SideChapterCarry.Kept.Clear();
+        var oldWhitney = Record(30, 0x81, OldGuests.Whitney, 0);
+        oldWhitney[OldGuests.RosterLevel] = 12;
+        oldWhitney[0x100] = 0x5A;
+        *(ushort*)(oldWhitney + OldGuests.Equipment) = 0x77;
+        var keptAlicia = Record(3, 0x81, OldGuests.Alicia, 0);
+        keptAlicia[OldGuests.RosterLevel] = 20;
+        var took = SideChapterCarry.Take(roster);
+        var tookAgain = SideChapterCarry.Take(roster);
+        var file = SideChapterCarry.Serialize();
+        var readBack = SideChapterCarry.Deserialize(file) && SideChapterCarry.Kept.Count == 2;
+        roster[30 * size + 1] = 0xFF; // Whitney dismissed
+        keptAlicia[OldGuests.RosterLevel] = 22;
+        var newWhitney = Record(31, 0x81, OldGuests.Whitney, 0);
+        newWhitney[OldGuests.RosterLevel] = 1;
+        newWhitney[OldGuests.RosterErrand] = 0x04;
+        *(ushort*)(newWhitney + OldGuests.Equipment) = 0x24;
+        var newElias = Record(32, 0x80, OldGuests.Elias, 0);
+        newElias[OldGuests.RosterLevel] = 4;
+        var restored = SideChapterCarry.Restore(roster);
+        var restoredAgain = SideChapterCarry.Restore(roster);
+        ok &= took == 2 && tookAgain == 0 && readBack && !SideChapterCarry.Deserialize([1, 2, 3])
+              && restored.Count == 1 && restored[0] == (31, "Whitney", 1, 12) && restoredAgain.Count == 0
+              && newWhitney[OldGuests.RosterLevel] == 12 && newWhitney[0x100] == 0x5A && newWhitney[1] == 31
+              && newWhitney[OldGuests.RosterErrand] == 0x04 && *(ushort*)(newWhitney + OldGuests.Equipment) == 0x24
+              && keptAlicia[OldGuests.RosterLevel] == 22 && newElias[OldGuests.RosterLevel] == 4;
+        SideChapterCarry.Kept.Clear();
         System.Runtime.InteropServices.NativeMemory.Free(inventory);
         System.Runtime.InteropServices.NativeMemory.Free(roster);
         log.Info($"self-test: 1-A's start with a New Game+ party marks {marked} unit(s) past the PS1's 20 away and moves "
                  + $"Agrias from slot {from} into slot 0, its end brings {back} back; a first game's moves nobody; a full "
                  + $"party's 18 and 19 make room ({string.Join(", ", room.Select(m => $"{m.From} to {m.To}"))}); an earlier build's "
                  + $"Whitney as Ramza after 1-A: dismissed from {whitneyFix.Whitney}, Ramza back from {whitneyFix.Ramza}; "
-                 + $"New Game+ knights raised to Agrias's level: {string.Join(", ", knights.Select(r => $"slot {r.Slot} {r.From} to {r.To}"))}"
+                 + $"New Game+ 1-A units back as kept: {string.Join(", ", restored.Select(r => $"slot {r.Slot} {r.Name} {r.From} to {r.To}"))}"
                  + (ok ? "" : ": WRONG"));
         return ok ? 0 : 1;
     }
@@ -11521,6 +11515,36 @@ internal static unsafe class SelfTest
         Check("a save with no options takes the mod's settings where the check may write, with the marker",
               adopted != null && Options.Same(adopted, settings) && adoptNote == SaveOptions.AdoptedNote
               && (Read(SaveOptions.Rates) & SaveOptions.Marker) != 0);
+        // A New Game+ (NewGamePlusCarry): the last game's options and paid maps, taken before the clears, go in at the
+        // first check that may write, in place of the mod's settings; the Nemesis itself and other flags don't.
+        save.Clear();
+        SaveOptions.Encode(all, Read, Write);
+        Write(SaveOptions.NemesisWord, Read(SaveOptions.NemesisWord) | 0x30801234);
+        save[RevealTreasures.PaidFlags + 0x09] = 1;
+        save[RevealTreasures.PaidFlags + 0x7F] = 1;
+        save[RevealTreasures.PaidFlags + 0x80] = 1; // past the maps: not carried
+        save[0x1A4] = 1;
+        var last = NewGamePlusCarry.Take(Read);
+        var lastFlags = SaveOptions.Flags.Select(Read).ToArray();
+        save.Clear();
+        seen = (-1, -1, -1, -1L);
+        var kept = SaveOptions.Step(Read, Write, settings, adopt: true, ref seen, out var keptNote, last);
+        Check("a New Game+ keeps the last game's options, not the mod's settings",
+              kept != null && keptNote == SaveOptions.CarriedNote && Options.Same(kept, SaveOptions.Decode(Read, settings))
+              && kept.PlayerDeaths == Options.PlayerDeathRule.ReviveAfterBattle && kept.JpGain == 200
+              && SaveOptions.Flags.Select(Read).SequenceEqual(lastFlags));
+        Check("a New Game+ keeps the maps paid for, and the Nemesis-off bit without the Nemesis",
+              Read(RevealTreasures.PaidFlags + 0x09) == 1 && Read(RevealTreasures.PaidFlags + 0x7F) == 1
+              && Read(RevealTreasures.PaidFlags + 0x80) == 0 && Read(0x1A4) == 0
+              && Read(SaveOptions.NemesisWord) == SaveOptions.NemesisOff);
+        save.Clear();
+        seen = (-1, -1, -1, -1L);
+        var none = new int[NewGamePlusCarry.Ids.Length];
+        none[^1] = 1;
+        var fresh = SaveOptions.Step(Read, Write, settings, adopt: true, ref seen, out var freshNote, none);
+        Check("a New Game+ from a save with no options takes the mod's settings, and still its maps paid for",
+              fresh != null && freshNote == SaveOptions.AdoptedNote && Options.Same(fresh, settings)
+              && Read(RevealTreasures.PaidFlags + 0x7F) == 1);
         return failures;
     }
 

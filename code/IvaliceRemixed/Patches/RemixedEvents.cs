@@ -160,19 +160,17 @@ internal static unsafe class RemixedEvents
         // The remaster's own map-animation instruction (0xCD), which one of ReMixed's events can't carry.
         MapMovements.AddRoutine(api);
         // Side chapter 1-A's start and end on the remaster's bigger roster (the build's SIDE_CHAPTER_A_ROSTER).
-        byte* jobGrowths = null;
+        SideChapterRoster.AddRoutines(api.AddRoutine, roster, text => _log.Info("remixed events: " + text),
+                                      () => RemixedScenarios.FlowManagerAt != 0
+                                            && RemixedScenarios.NewGamePlus(*(nint*)RemixedScenarios.FlowManagerAt));
         try
         {
-            jobGrowths = Growth.FindJobGrowths(game.Image);
+            SideChapterCarry.Install(game, roster);
         }
         catch (Exception e)
         {
-            _log.Error($"remixed events: the job growths aren't found; 1-A's New Game+ knights keep their levels: {e.Message}");
+            _log.Error($"remixed events: 1-A's units aren't kept for a New Game+: {e.Message}");
         }
-        SideChapterRoster.AddRoutines(api.AddRoutine, roster, text => _log.Info("remixed events: " + text),
-                                      () => RemixedScenarios.FlowManagerAt != 0
-                                            && RemixedScenarios.NewGamePlus(*(nint*)RemixedScenarios.FlowManagerAt),
-                                      jobGrowths);
         // The Depths' New Game+ in the remaster: its own New Game+ mark, the roster past the PS1's 20, the hidden items.
         byte* found = null;
         try
@@ -183,8 +181,22 @@ internal static unsafe class RemixedEvents
         {
             _log.Error($"remixed events: the hidden items found aren't located; the Depths' New Game+ leaves them found: {e.Message}");
         }
-        api.AddRoutine(DepthsNewGamePlus.Routine, () => _log.Info("remixed events: " + DepthsNewGamePlus.Begin(
-            RemixedScenarios.FlowManagerAt == 0 ? 0 : *(nint*)RemixedScenarios.FlowManagerAt, roster, found)));
+        api.AddRoutine(DepthsNewGamePlus.Routine, () =>
+        {
+            _log.Info("remixed events: " + DepthsNewGamePlus.Begin(
+                RemixedScenarios.FlowManagerAt == 0 ? 0 : *(nint*)RemixedScenarios.FlowManagerAt, roster, found));
+            _log.Info("new game+ carry: the Depths' New Game+: " + NewGamePlusCarry.PutDepths());
+        });
+        // What a New Game+ carries over, from the title's and the Depths' (the Depths' taken by a routine before the
+        // event's clears, put back by the one above).
+        try
+        {
+            NewGamePlusCarry.Install(game, api.AddRoutine);
+        }
+        catch (Exception e)
+        {
+            _log.Error($"new game+ carry: a New Game+ from the title starts the options and paid maps afresh ({e.Message})");
+        }
         api.AddRoutine(LiveBattleWriteBack, () =>
         {
             // What it returns is the joiners it queued for a join screen, which this call doesn't show: none join.
