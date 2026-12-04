@@ -2205,6 +2205,17 @@ def message_numbers(code: bytes, lengths: bytes, shown: list[tuple[int, int | No
 # cancel button works to say no", on Agrias's "1. Aye, that shall suffice. 2. Nay, keep your coin."; "a number of text
 # blocks without a name associated... this weird shadow where a name would go"). Each such line takes the name its PSX
 # twin has: the message the same MESSAGE shows with flag 0xB2 at 0.
+def patched_instructions(code: bytes, lengths: bytes, patches: list[tuple[bytes, bytes]]) -> bytes:
+    """code with each instruction equal to one of patches' first bytes (the first that is) made its second, as the
+    shipped event has them (EVENT_CODE_PATCHES, SCRIPT_VERSION)."""
+    out, at = bytearray(), 0
+    while at < len(code):
+        ins = code[at:at + 1 + lengths[code[at]]]
+        out += next((now for was, now in patches if ins == was), ins)
+        at += len(ins)
+    return bytes(out)
+
+
 def script_twins(code: bytes, lengths: bytes) -> dict[int, int]:
     """Each PSP-script message ReMixed's event code shows -> the PSX-script message its MESSAGE (or 0x51) shows instead
     with flag 0xB2 at 0 (code in the PS1 layout, as ReMixed has it). Runs of the two that don't reach the same
@@ -3438,6 +3449,9 @@ SIDE_CHAPTER_A_ROOM = (bytes.fromhex("af 00 00 fc 01 01 03"), bytes.fromhex("cf 
 # SideChapterRoster.RaiseKnights) raises a knight under Agrias's level to it, never down (a tester's idea, which the user
 # took, 2026-11-29). It goes after SET flag 0x92, 1, the step after those POKEs; it does nothing in a first game.
 SIDE_CHAPTER_A_KNIGHTS = (bytes.fromhex("ae 92 00 01 00"), bytes.fromhex("cf cc 00 00 00"))
+# 0x11B's knight 0x88: "Oh! Terribly sorry. I didn't mean to interrupt..." to whoever stands in his door (message 8,
+# its number from var 0x78; the one at its other door has the tail f6 ff).
+KNIGHT_SORRY = bytes.fromhex("10 10 11 08 00 88 00 00 f8 ff f4 ff 00 00 01")
 EVENT_CODE_PATCHES: dict[int, list[tuple[bytes, bytes]]] = {
     # The Shrine Knights' last round: its reinforcement scene brings 0x85-0x87 in, the camera on each in turn (0x1F, the
     # unit and the one to face), and the third names 0x8B, a unit the round hasn't (its first two: 0x85 on 0x85, 0x86 on
@@ -3515,7 +3529,17 @@ EVENT_CODE_PATCHES: dict[int, list[tuple[bytes, bytes]]] = {
              bytes([0xAE, 0x00, 0x00, HIRAME_NAME, 0x00]))],
     # The branch renames Hirame in its battle data. Its victory event must recognize that name to return to the
     # battle's conditions for the closing dialogue. The original 0x59 is no longer her name ID.
-    0x11B: [(bytes.fromhex("ae 00 00 59 00"), bytes([0xAE, 0, 0, HIRAME_NAME, 0]))],
+    # Its third door (knight 0x88 at tile 6,5, "What the? Um, hello?") answers by who stands in it: an enemy (base
+    # team, PS1 +0x1BA & 0x30, in var 0x72) "Hello yourself! What are you doing?!", a party unit "Uh... hi there?
+    # ... Could you excuse us?"; and after his "Oh! Terribly sorry... I'll come back later" an IF on the same var 0
+    # was to have the enemy shout "T-that's not what I meant, you moron!!" and the party unit say "I cannot believe
+    # that actually worked." ReMixed's script-version check between them (var 0 = flag 0xB2, SCRIPT_VERSION) leaves
+    # var 0 at the flag, so on the PS1 the PSX script always says the second and the PSP script, the port's, always
+    # the first, whoever is there. var 0 = var 0x72 again after his line picks the one ReMixed meant (an intended
+    # difference from ReMixed's PS1 build: docs/REMASTER.md). script_twins reads this one too, so the knight's
+    # line (PSP 32) takes its PSX twin's name.
+    0x11B: [(bytes.fromhex("ae 00 00 59 00"), bytes([0xAE, 0, 0, HIRAME_NAME, 0])),
+            (KNIGHT_SORRY, KNIGHT_SORRY + bytes.fromhex("af 00 00 72 00"))],
     # 0x01D marks Agrias's and Gafgarion's errand byte (OR 3: roster +0xD0, the remaster's +0x11E) as ReMixed's chapter-2
     # battles do, until its 0x025 clears it; the port runs the remaster's battles around it, so they'd stay away for
     # good: the OR is 0 (ARAGUAY_LUSO).
@@ -5261,16 +5285,12 @@ def mission_unlock_reads(code: bytes, lengths: bytes) -> list[tuple[bytes, bytes
 # the mod posts the missions in the taverns.
 # A slip in ReMixed's own text, put right: Grogh Heights' second scene in the PSP script (0x113, Agrias's knight on
 # the Lionsguard) has "the title title of Lionsguard", over a line break (a tester on 0.9.45).
-# The Depths of Murond's sale and Transmigration's help put a glyph between two numbers (D9 BB: "CP: 200 > 230", "a
-# full level 99 > 1 cycle") that the remaster's text has nothing for, so the two ran together over a double space. It
-# reads "to" there (the glyph shows in other events too, so it isn't one of REMIXED_TEXT_PAIRS).
 LINE_CHANGES = {0xA4: {"Check out \"Bonus Content\" in the Brave Story if you're thinking about giving them a try!":
                        "Look over the Missions in any tavern if you're thinking about giving them a try!",
                        "New Bonus Content unlocked! Check it out in the Brave Story.":
                        "Rendezvous missions are now posted under Missions in taverns."},
                 WHEEL: {"Start: Cash In": "<keyicon=select> Cash In"},  # its cash-in on Select (EVENT_CODE_PATCHES)
-                0x113: {"to falsely claim the title title of Lionsguard": "to falsely claim the title of Lionsguard"},
-                DEPTHS: {"</color>  <color=61>": "</color> to <color=61>", "level 99  1 cycle": "level 99 to 1 cycle"}}
+                0x113: {"to falsely claim the title title of Lionsguard": "to falsely claim the title of Lionsguard"}}
 
 
 def changed_line(event: int, text: str) -> str:
@@ -6575,7 +6595,16 @@ REMIXED_TEXT_PAIRS = {b"\xda\x74": ",", b"\xd1\x1d": "-", b"\xd1\x29": "*", b"\x
                       # D9 C7: the Triangle button (the Treasure Wheel's "Press <D9><C7> to pay gil...", read on
                       # Triangle, 0x0010), as the remaster's own text shows a button: its key icon by its input action
                       # (UIKeyAssign 30, "menu", which the code mod reads as Triangle: Ps1Pad.Actions).
-                      b"\xd9\xc7": "<keyicon=menu>"}
+                      b"\xd9\xc7": "<keyicon=menu>",
+                      # The Depths of Murond's (0x0A2, 0x0A3), as ReMixed's FONT.BIN draws them (vanilla's D9 C6 is a
+                      # "?"): D9 C6 a slash (the review link, "https://tlw.ffhacktics.com/review", which lost its
+                      # three), D9 BA and D9 BB arrows (around the link; "CP: 200 → 230", "a full level 99 → 1
+                      # cycle"), D9 CA a heart ("making it! ♥ - The Lion War Team") and D1 1F a cross (the zodiac
+                      # chart's good and bad columns), D9 C5 a tilde. The remaster's fonts (ffto_*.fnt) have all of
+                      # them but D9 C2 and D9 C3, corner brackets around a slot ("「200 CP」", "into a 「Dragon」?"),
+                      # which take square ones.
+                      b"\xd9\xc6": "/", b"\xd9\xba": "←", b"\xd9\xbb": "→", b"\xd9\xca": "♥", b"\xd1\x1f": "×",
+                      b"\xd9\xc5": "~", b"\xd9\xc2": "[", b"\xd9\xc3": "]"}
 # The tavern's own look, kept in its text (markup): ReMixed's colours (E3 xx: 08 red, its names and emphasis; 04 grey,
 # a menu row that can't be picked; 00 the text's own again) as the remaster's text colours, UIColor rows (AABBGGRR):
 # 61 a red (183, 72, 72) and 116 a dark grey (115, 98, 86, the remaster's own "No active equipment effects."); its
@@ -7047,10 +7076,11 @@ def remixed_line(message: bytes, slots: bool = False, markup: bool = False) -> t
         if pair in REMIXED_TEXT_PAIRS:
             ch = REMIXED_TEXT_PAIRS[pair]
             at += 2
-        elif markup and b in TWO_BYTE_CHARACTERS:
+        elif b in TWO_BYTE_CHARACTERS:  # one it has no character for shows nothing, its second byte with it (read
+            # alone, D1 1F's showed a "V")
             glyph = b << 8 | message[at + 1] if at + 1 < len(message) else 0
             k = glyph - ZODIAC_GLYPH_FIRST
-            ch = f"<icon={ZODIAC_ICON_FIRST + k}>" if 0 <= k < ZODIAC_GLYPHS else ""
+            ch = f"<icon={ZODIAC_ICON_FIRST + k}>" if markup and 0 <= k < ZODIAC_GLYPHS else ""
             at += 2
         elif b == 0xF8:
             at += 1
@@ -8343,18 +8373,16 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
             if theirs == DEPTHS:  # whole in one box each: pages would wait between them, and lose their slots' numbers
                 whole = whole | DEPTHS_NOTICES | DEPTHS_INFO
             lines, pages = paged_lines(lines, whole, len(messages))
+            patches = [p for p in EVENT_CODE_PATCHES.get(theirs, []) if isinstance(p, tuple)]
+            # the twins as the shipped code runs: a patch can change which line a MESSAGE shows (0x11B's KNIGHT_SORRY)
+            twins = script_twins(patched_instructions(raw_code, lengths, patches), lengths)
             if theirs not in SLOTTED:
-                lines, made = twin_speakers(lines, script_twins(raw_code, lengths), pages)
+                lines, made = twin_speakers(lines, twins, pages)
                 twin_named += made
-            fixes = [SCRIPT_VERSION, *(p for p in EVENT_CODE_PATCHES.get(theirs, []) if isinstance(p, tuple))]
-            fixed, k = bytearray(), 0
-            while k < len(raw_code):
-                ins = raw_code[k:k + 1 + lengths[raw_code[k]]]
-                fixed += next((now for was, now in fixes if ins == was), ins)
-                k += len(ins)
+            fixed = patched_instructions(raw_code, lengths, [SCRIPT_VERSION, *patches])
             speakers = [speaker for speaker, _ in lines[:len(messages)]]
-            slips = (ramza_box_slips(bytes(fixed), lengths, speakers)
-                     + speaker_box_slips(bytes(fixed), lengths, speakers, script_twins(raw_code, lengths)))
+            slips = (ramza_box_slips(fixed, lengths, speakers)
+                     + speaker_box_slips(fixed, lengths, speakers, twins))
             if slips:
                 sys.exit(f"ReMixed's event 0x{theirs:X} shows a line in another speaker's box: {'; '.join(slips)} "
                          "(EVENT_CODE_PATCHES: a ChangeDialog to the speaker's own box)")
@@ -11589,7 +11617,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.86"
+RELEASE_VERSION = "0.9.87"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:

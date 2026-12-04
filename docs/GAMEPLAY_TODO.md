@@ -808,6 +808,20 @@ battle, Testing).
   Enter, the scene, and story 2. *small*
 - [x] "To falsely claim the title title of Lionsguard" in Grogh Heights' second scene (a tester on 0.9.45): a slip in
   ReMixed's own text (its PSP script), put right in the port (fixed 2026-11-28, checked in the build). *small*
+- [x] Six side-chapter scenes where ReMixed's own PSP script is a line out of step show the line ReMixed meant, in its
+  speaker's box (your call, 2026-12-03: an intended difference from ReMixed's PS1 build, which shows them as below).
+  Five have been in step here since 2026-11-07, found again by a scan of every scene (2026-12-03) and checked in the
+  build: the cursed armory (on the PS1 its question comes a box early and its last box is empty), the doppelganger
+  (an empty last box), the pickpocket and Bryn and Lorne (a line never shown), and a knight's thanks to Agrias (his
+  split line in her box, her own never shown). New: in Dangerous Criminals, when a knight comes out of the building
+  to find one of your units in his way, it says "I cannot believe that actually bore fruit." once he leaves, as
+  ReMixed meant; the PS1 has the enemy's "T-that is not what I meant, you addlepated fool!!" whoever stands there.
+  Seen in the laptop's game (`tests/quick/dangerous-criminals-door-answer.txt`). *small*
+- [x] The Depths of Murond's symbols, as on the PS1 (2026-12-03; found by the same scan): the welcome ends "...making
+  it! ♥ - The Lion War Team", the sale reads "CP: 200 → 230" and Transmigration's help "a full level 99 → 1 cycle"
+  (they were dropped, or read "to"), and the Change Zodiac Sign chart keeps its ♥ and × columns. The CP box's corner
+  brackets ("「200 CP」"), which the remaster's fonts don't have, are square ("[200 CP]"). Seen in the laptop's game
+  (`tests/quick/depths-welcome-glyphs.txt`, `tests/quick/depths-notices.txt`). *small*
 - [x] Luso turned down at Mandalia, or with no room for him (2026-12-03; found by a scan of every scene): his lines and
   the others' had no speaker's name, and his two long lines lost their second page ("Think I'll swing by the
   Soldier Office..."). Fixed, and the same in three other scenes (14 boxes in all). Seen in the laptop's game

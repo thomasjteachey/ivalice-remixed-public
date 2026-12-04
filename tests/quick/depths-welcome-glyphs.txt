@@ -1,0 +1,24 @@
+# The Depths of Murond's welcome (ReMixed's 0x0A2, here scenario 0x1B2) ends "We hope you enjoyed FFT:TLW as much as
+# we enjoyed making it! ♥ - The Lion War Team": ReMixed's two-byte glyph D9 CA, a heart in its FONT.BIN, which the
+# build dropped until 2026-12-03 (with the → in the Depths' sale, "CP: 200 → 230", that read "to", and the corner
+# brackets around its CP box's points, square here: tools/build_mod.py REMIXED_TEXT_PAIRS). From the world map with
+# flag 0x2D0 clear, as after the ending, and var 0x6C's 0x40000 set (a clear counted before: ReMixed then asks whether
+# to skip the credits, RETURN taking the choice under the cursor; without it they play whole, 6 minutes at x5), then the
+# welcome's pages at the game's own speed, a frame a second (welcome-NNNN.png), to its last page's MESSAGE (the trace's
+# steps are 4 past event434.e's offsets: its first page's at 0x93B, its last's at 0xA5D), then that page as it types
+# in, a frame a second (last-NNNN.png), until the log says it has typed in full ("...making it! ♥ - The Lion War
+# Team", 8 s on; it goes a moment later: the heart matched as one character, which quick_test can print on the
+# laptop's console, where a dropped one leaves two spaces). PS1 frames: work/psx/run/shots/tlw4-*.png (state
+# tlw4-pre). Run with --restart.
+name The Depths' welcome ends with ReMixed's heart
+wait world depth=1 state=0 timeout=20
+setvar 0x2D0 0
+setvar 0x6C 0x40000
+send speed 5
+send trace on
+scenario 0x1B2
+wait log "scenario 0x1B2 sets up" timeout=120
+wait log "step 0x93F op 0x10" press=RETURN every=1.5 timeout=600
+send speed off
+wait log "step 0xA61 op 0x10" press=RETURN every=4 timeout=120 film=welcome film_every=1
+wait log "making it! [^ ] - The Lion War Team. typed in full" timeout=30 film=last film_every=1

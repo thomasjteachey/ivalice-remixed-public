@@ -462,6 +462,75 @@ class VariableWriteTests(unittest.TestCase):
         self.assertEqual([40, 58], self.numbers(self.both_ways(bytes([0x0C, 0x07]))))
 
 
+class RemixedGlyphTests(unittest.TestCase):
+    """ReMixed's two-byte glyphs as its font draws them (REMIXED_TEXT_PAIRS), in plain and markup lines."""
+
+    @staticmethod
+    def text(*parts: str | bytes) -> bytes:
+        return b"".join(build_mod.fft_text.encode(p) if isinstance(p, str) else p for p in parts) + b"\xfe"
+
+    def test_the_review_link_keeps_its_slashes_and_arrows(self) -> None:
+        # 0x0A2's second message: "TLW 2.0 ♥" ... "→ https://tlw.ffhacktics.com/review ←" (it showed
+        # "https:tlw.ffhacktics.comreview")
+        slash = b"\xd9\xc6"
+        message = self.text(b"\xd9\xbb", " https:", slash, slash, "tlw.ffhacktics.com", slash, "review ", b"\xd9\xba")
+        self.assertEqual("→ https://tlw.ffhacktics.com/review ←", build_mod.remixed_line(message)[1])
+
+    def test_a_cross_isn_t_a_v(self) -> None:
+        self.assertEqual("♥ ×", build_mod.remixed_line(self.text(b"\xd9\xca", " ", b"\xd1\x1f"))[1])
+
+    def test_an_unknown_pair_shows_nothing_in_either_kind_of_line(self) -> None:
+        message = self.text("A", b"\xd8\x44", "B")  # 0x44 alone is a slash
+        self.assertEqual("AB", build_mod.remixed_line(message)[1])
+        self.assertEqual("AB", build_mod.remixed_line(message, markup=True)[1])
+
+    def test_the_depths_sale_reads_as_on_the_ps1(self) -> None:
+        # 0x0A3's "CP: 200 → 230" (it read "to" there); corner brackets, not in the remaster's fonts, are square
+        self.assertEqual("CP: 200 → 230 [3 CP]", build_mod.remixed_line(
+            self.text("CP: 200 ", b"\xd9\xbb", " 230 ", b"\xd9\xc2", "3 CP", b"\xd9\xc3"), markup=True)[1])
+
+
+class KnightSorryTests(unittest.TestCase):
+    """0x11B's knight 0x88 (KNIGHT_SORRY): the answer after his "Oh! Terribly sorry" tests who stood in his door again,
+    not the script-version flag ReMixed's own check left in var 0."""
+
+    @staticmethod
+    def lengths() -> bytes:
+        lengths = bytearray(256)
+        for op, size in {0x10: 14, 0xAE: 4, 0xAF: 4, 0xB0: 4, 0xC1: 5, 0xE6: 2}.items():
+            lengths[op] = size
+        return bytes(lengths)
+
+    @staticmethod
+    def numbered(number: int) -> bytes:
+        """var 0x78 = number, +0x17 in the PSP script (ReMixed's check: var 0 = flag 0xB2), then its PATCH_NEXT."""
+        return (bytes([0xAE, 0x78, 0, number, 0]) + build_mod.SCRIPT_VERSION[0]
+                + bytes([0x01, 0xB0, 0x78, 0, 0x17, 0, 0x04, 0xE6, 0x42, 0x78]))
+
+    def line(self, number: int) -> bytes:
+        return self.numbered(number) + bytes([0x10, 0x10, 0x11, number, 0, 0xFF]) + bytes(8) + bytes([0x01])
+
+    def code(self) -> bytes:
+        door = bytes.fromhex("c1 72 ba 01 70 01 af 00 00 72 00")  # var 0x72 = the door unit's base team; var 0 = it
+        return (door + bytes([0x01]) + self.line(7) + bytes([0x03]) + self.line(6) + bytes([0x04])
+                + self.numbered(8) + build_mod.KNIGHT_SORRY
+                + bytes([0x01]) + self.line(9) + bytes([0x03]) + self.line(10) + bytes([0x04, 0xDB]))
+
+    def test_the_answer_follows_the_door_unit(self) -> None:
+        code = build_mod.patched_instructions(self.code(), self.lengths(), build_mod.EVENT_CODE_PATCHES[0x11B])
+        shown: list = []
+        build_mod.message_numbers(code.replace(*build_mod.SCRIPT_VERSION), self.lengths(), shown)
+        self.assertEqual([30, 29, 31, 32, 33], [number for _, number in shown])
+        self.assertEqual({29: 6, 30: 7, 31: 8, 32: 9, 33: 10}, build_mod.script_twins(code, self.lengths()))
+
+    def test_remixed_code_answers_by_the_script_version(self) -> None:
+        # the PSP script's 32 ("T-that is not what I meant, you addlepated fool!!") for either, with no PSX twin
+        shown: list = []
+        build_mod.message_numbers(self.code().replace(*build_mod.SCRIPT_VERSION), self.lengths(), shown)
+        self.assertEqual([30, 29, 31, 32], [number for _, number in shown])
+        self.assertNotIn(32, build_mod.script_twins(self.code(), self.lengths()))
+
+
 class ScenePortraitTests(unittest.TestCase):
     def test_rescue_uses_the_speaker_portrait_and_patches_the_message_number(self) -> None:
         # Agrias's "You were cast down" message in 0x112. The port resolves her face from the unit at runtime.

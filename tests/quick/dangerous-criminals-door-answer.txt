@@ -1,0 +1,33 @@
+# Dangerous Criminals (ReMixed's 0x11B, here event 886): the knights who went into the building come out by three
+# doors, and whoever stands in one gets a line. At the third (knight 0x88, tile 6,5) an enemy answers his "What the?
+# Um, hello?" with "Hello yourself! What are you doing?!" and a party unit with "Uh... hi there? ... Could you excuse
+# us?"; after his "Oh! Terribly sorry... I'll come back later" the enemy shouts "T-that is not what I meant, you
+# addlepated fool!!" (message 32) and the party unit says "I cannot believe that actually bore fruit." (33). ReMixed's
+# own script-version check left var 0 at the flag there, so its PSP script showed 32 whoever stood in the door; the
+# port tests the door's unit again (tools/build_mod.py KNIGHT_SORRY, an intended difference from the PS1 build).
+# Ramza (the formation's one unit, battle id 0x01: during the opening no unit has the player's-to-command bit yet, and
+# the guests Hirame and Wright are 0x90 and 0x91) is put in that door and the door phase forced (5), as the battle's
+# conditions would start it once the knights come out; a frame a second (door-NNNN.png) from the knight's first line
+# to the answer, and the answer must be 33. Run with --restart.
+name Dangerous Criminals' third door: a party unit's answer is "actually bore fruit"
+wait world depth=1 state=0 timeout=30
+copy roster 0 3 sprites=0x1E job=0x1E name_id=0x1E right_hand=0x13
+copy roster 0 7 sprites=0x35 job=0x49 name_id=0x36
+setvar 0x2ED 1
+scenario 0x375
+wait log "formation: screen open" press=RETURN every=2 timeout=180
+formation units=1
+wait log "condition set 2 fires" press=RETURN every=2 timeout=180
+wait log "event 886.s message (14|37) shown" press=RETURN every=2 timeout=120
+advance opening every=2 shots=0 timeout=60
+show units
+expect unit battle_id=0x01 present=1
+poke unit battle_id=0x01 present=1 offset=0x4F hex=0605
+poke unit battle_id=0x01 present=1 offset=0x51 and=7F
+send trace on
+send event 376 5
+wait log "event 886's message 28 shown" press=RETURN every=3 timeout=90
+wait log "event 886's message (32|33) shown" press=RETURN every=3 timeout=120 film=door
+wait seconds 3
+shot answer
+wait log "event 886's message 33 shown" timeout=5
