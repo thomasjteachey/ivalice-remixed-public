@@ -1,0 +1,51 @@
+# A job is mastered without the abilities nobody can learn (Patches/MasteryCount.cs; a tester's report, 2026-12-03:
+# no unit could master the Thief or the Time Mage). Run with
+#   python -I tools/quick_test.py --restart --stop tests/quick/job-mastery.txt
+# Ramza (roster slot 0) is given every job at level 8 (+0x74, a nibble a job) and every ability of the Monk, Time Mage,
+# Summoner and Thief (the learned bits, +0x32 + 3 x the job's index, a slot a bit from 0x80) but the one ReMixed gives
+# their enemies: Stop Bracelet (Punch Art's slot 8), Teleport 2 (Time Magic's 21), Non-charge (Summon Magic's 18) and
+# Shadow Stitch (Steal's 8). As controls, jobs with nothing of the kind, unchanged: every Knight ability (mastered) and
+# every Archer ability but its first (not mastered). His job menu (the status screen's Job, the cursor on his Thief)
+# then marks the four and the Knight mastered, framed at the Thief, the Summoner and the Time Mage, then a row up. With
+# the menu open, the game's own mastery test (0x0DC77C: menu unit, job; 1 mastered) is asked of each, and of his menu
+# record's bits (+0x7B + 3 x the job's index), changed: every Thief ability but Shadow Stitch, 1; a bought one missing
+# too, 0; the Summoner's without Zodiac (slot 15, learned on hit), 0, as in the remaster; with it, 1.
+name A job mastered without the abilities nobody can learn
+wait world depth=1 state=0 timeout=20
+send poke +0x11A7D84 88 88 88 88 88 88 88 88 88 88
+send poke +0x11A7D48 FF FF FF
+send poke +0x11A7D4B 7F FF FF
+send poke +0x11A7D4E FF 7F FF
+send poke +0x11A7D57 FF FF FB
+send poke +0x11A7D5A FF FF DF
+send poke +0x11A7D5D FF 7F FF
+key ESCAPE wait=1.5
+wait world depth=2 state=1 timeout=10
+key F wait=1.5
+key DOWN wait=1
+key F wait=2.5
+shot job-menu-thief
+expect reply 0x1 call +0xDC77C 0 0x4E
+expect reply 0x1 call +0xDC77C 0 0x51
+expect reply 0x1 call +0xDC77C 0 0x52
+expect reply 0x1 call +0xDC77C 0 0x53
+expect reply 0x1 call +0xDC77C 0 0x4C
+expect reply 0x0 call +0xDC77C 0 0x4D
+key LEFT wait=1.5
+shot job-menu-summoner
+key LEFT wait=1.5
+shot job-menu-time-mage
+key UP wait=1.5
+shot job-menu-row-up
+key LEFT wait=1.5
+shot job-menu-row-up-left
+send poke [+0x1800F50]+0x96 7F 7F FF
+expect reply 0x0 call +0xDC77C 0 0x53
+send poke [+0x1800F50]+0x96 FF 7F FF
+expect reply 0x1 call +0xDC77C 0 0x53
+send poke [+0x1800F50]+0x93 FF FE DF
+expect reply 0x0 call +0xDC77C 0 0x52
+send poke [+0x1800F50]+0x93 FF FF DF
+expect reply 0x1 call +0xDC77C 0 0x52
+key ESCAPE times=4 wait=1.2
+wait world depth=1 state=0 timeout=15

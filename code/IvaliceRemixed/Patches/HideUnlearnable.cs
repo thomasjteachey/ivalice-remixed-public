@@ -27,7 +27,8 @@ namespace IvaliceRemixed.Patches;
 /// off.</item>
 /// </list>
 /// <para>Left as they are: the counts of abilities not learned (0x2867BC's and 0x28A474's mode 3), which list
-/// nothing.</para>
+/// nothing. 0x2867BC's is a job's mastery: <see cref="MasteryCount"/> leaves out of it only what nobody can learn
+/// (not Zodiac or Ultima, learned on hit, which this hides until learned).</para>
 /// </remarks>
 internal static unsafe class HideUnlearnable
 {

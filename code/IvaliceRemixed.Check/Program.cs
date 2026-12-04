@@ -80,6 +80,7 @@ try
         problems += SelfTest.AbilityValidation(game, log);
         problems += SelfTest.ArrowGuardTypes(game, log);
         problems += SelfTest.HideUnlearnableSite(game, log);
+        problems += SelfTest.MasteryCountRule(game, log);
         problems += SelfTest.SpilloverJp(game, log);
         problems += SelfTest.BraveReactionRules(game, log);
         problems += SelfTest.RandomEquipmentRules(game, log);
@@ -10768,6 +10769,69 @@ internal static unsafe class SelfTest
              at + *(int*)(code - 4) - game.Image.ImageStart == 0x787F83;
         landing = ok ? code + 7 + ((sbyte*)code)[6] : null;
         Check("0x392620's flag test, jl to the next one", at, Lands(landing, 0x49, 0x03, 0xF5));
+        return failures;
+    }
+
+    /// <summary>A job's mastery count leaves out the abilities nobody can learn (MasteryCount): the written mode 3 run
+    /// on a table of ReMixed's flags.</summary>
+    public static int MasteryCountRule(Game game, Log log)
+    {
+        var failures = 0;
+        void Check(string name, bool ok)
+        {
+            if (!ok) failures++;
+            log.Info($"self-test: a job's mastery count, {name}{(ok ? "" : ": WRONG")}");
+        }
+
+        var at = MasteryCount.Site;
+        var site = (byte*)at;
+        var written = at != 0 && new ReadOnlySpan<byte>(site, MasteryCount.Length).SequenceEqual(MasteryCount.Code(0x787F83));
+        Check($"0x{at - game.Image.ImageStart:X}'s new mode 3, reading the flags at 0x787F83, before mode 2's start " +
+              "(test r8d, r8d) and with the loop's next ability (inc rbp) where its jumps land",
+              written && site[MasteryCount.Length] == 0x45 && site[MasteryCount.Length + 1] == 0x85
+              && site[MasteryCount.NextAt] == 0x48 && site[MasteryCount.NextAt + 1] == 0xFF && site[MasteryCount.NextAt + 2] == 0xC5);
+        if (!written)
+            return failures;
+
+        // The written bytes, copied into a harness whose "next ability" returns the count: (learned, ability, the
+        // table's base less 0x787F80) -> 1 if counted.
+        const int start = 16;
+        var harness = GameImage.AllocateCode(start + MasteryCount.NextAt + 8);
+        new Span<byte>(harness, start + MasteryCount.NextAt + 8).Fill(0xCC);
+        byte[] prologue =
+        [
+            0x53, 0x57,             // push rbx; push rdi
+            0x4D, 0x89, 0xC2,       // mov r10, r8: the table's base
+            0x41, 0x89, 0xC8,       // mov r8d, ecx: learned
+            0x0F, 0xB7, 0xDA,       // movzx ebx, dx: the ability
+            0x45, 0x31, 0xC9,       // xor r9d, r9d
+            0x31, 0xFF,             // xor edi, edi: the count
+        ];
+        prologue.CopyTo(new Span<byte>(harness, start));
+        new ReadOnlySpan<byte>(site, MasteryCount.Length).CopyTo(new Span<byte>(harness + start, MasteryCount.Length));
+        byte[] next = [0x89, 0xF8, 0x5F, 0x5B, 0xC3]; // mov eax, edi; pop rdi; pop rbx; ret
+        next.CopyTo(new Span<byte>(harness + start + MasteryCount.NextAt, next.Length));
+
+        var t = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(0x200 * 8);
+        int Counted(int ability, byte flags, byte rate, bool learned)
+        {
+            t[ability * 8 + 2] = rate;
+            t[ability * 8 + 3] = flags;
+            return ((delegate* unmanaged<int, int, byte*, int>)harness)(learned ? 1 : 0, ability, t - 0x787F80);
+        }
+        // ReMixed's flags (common +3): the Thief's Shadow Stitch and the Monk's Stop Bracelet 0xC1, the Time Mage's
+        // Teleport 2 0x89, the Summoner's Non-charge 0x88; Zodiac 0xE1, learned on hit.
+        Check("nobody can learn Shadow Stitch, Stop Bracelet, Teleport 2, Non-charge or the enemies' Ultima: not counted",
+              Counted(0xB6, 0xC1, 0, false) == 0 && Counted(0xB7, 0xC1, 0, false) == 0 && Counted(0x1F3, 0x89, 0, false) == 0
+              && Counted(0x1E3, 0x88, 0, false) == 0 && Counted(0xE5, 0xC1, 0, false) == 0);
+        Check("Zodiac and Ultima, learned on hit, and a monster skill learned on hit (0xE0): counted until learned",
+              Counted(0x4B, 0xE1, 100, false) == 1 && Counted(0x9A, 0xE1, 100, false) == 1
+              && Counted(0x10D, 0xE0, 30, false) == 1 && Counted(0x4B, 0xE1, 100, true) == 0);
+        Check("a bought ability (flags 0x41, or none): counted until learned",
+              Counted(0xA9, 0x41, 50, false) == 1 && Counted(0xA9, 0x00, 0, false) == 1 && Counted(0xA9, 0x41, 50, true) == 0);
+        Check("one nobody can learn that the unit has (given it some other way): not counted",
+              Counted(0xB6, 0xC1, 0, true) == 0);
+        System.Runtime.InteropServices.NativeMemory.Free(t);
         return failures;
     }
 

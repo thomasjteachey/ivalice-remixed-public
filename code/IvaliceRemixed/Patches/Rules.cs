@@ -424,6 +424,18 @@ internal static unsafe class Rules
                 game.Log.Error($"rules: hiding the abilities a unit can't learn not applied: {e.Message}");
             }
         }
+        if (rules.Remove("mastery-count"))
+        {
+            try
+            {
+                MasteryCount.Install(game);
+                enabled.Add("a job mastered without the abilities nobody can learn");
+            }
+            catch (Exception e)
+            {
+                game.Log.Error($"rules: mastery without the abilities nobody can learn not applied: {e.Message}");
+            }
+        }
         if (rules.Remove("brave-reactions"))
         {
             try

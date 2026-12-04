@@ -806,7 +806,7 @@ CODE_FORMULAS = {0x05, 0x11, 0x13, 0x15, 0x18, 0x1A, 0x1C, 0x1D, 0x1E, 0x21, 0x2
 # ReMixed's battle rules the code mod implements (code/IvaliceRemixed/Patches/Rules.cs).
 CODE_RULES = ["unevadable", "team-targeting", "auras", "limit-charge", "status-tiers", "learn-secondary",
               "weapon-requirements", "gain-rates", "post-move", "equipped-reaction", "landing", "monster-reactions",
-              "jump-rework", "death-counter", "level-options", "brave-damage", "knockback", "weapon-range", "poach-odds", "status-ticks", "starting-mp", "zodiac", "equip-supports", "weapon-pick", "job-levels", "arrow-guard", "hide-unlearnable", "brave-reactions", "random-equipment", "skillset-types", "in-place", "side-evasion",
+              "jump-rework", "death-counter", "level-options", "brave-damage", "knockback", "weapon-range", "poach-odds", "status-ticks", "starting-mp", "zodiac", "equip-supports", "weapon-pick", "job-levels", "arrow-guard", "hide-unlearnable", "mastery-count", "brave-reactions", "random-equipment", "skillset-types", "in-place", "side-evasion",
               "invite-control", "evade-checks", "reflect-reaction", "learn-flag",
               "formula-steps", "katana-break", "job-change-secondary", "gun-skills", "dragon-tech",
               "job-change-innates", "dismissal-poach", "unlearn", "charge-lock",
@@ -1345,6 +1345,34 @@ def ability_homes(scus: bytes) -> dict[int, set[str]]:
         for k in range(4):
             add(u16(b, 1 + 2 * k), f"JobData {j}")
     return homes
+
+
+# The code mod's "mastery-count" (Patches/MasteryCount.cs): a job's mastery leaves out an ability the unit can't buy
+# (the ability's flags, bit 7) and can't learn on hit (bit 5). Its test reads those two bits and nothing else.
+MASTERY_TESTED, MASTERY_NEVER = 0xA0, 0x80
+
+
+def mastery_skipped(scus: bytes) -> dict[int, list[int]]:
+    """By skillset, the abilities its mastery leaves out: nobody can learn them (no JP price, not learned on hit).
+
+    Stops the build for an ability a skillset holds that is learned on hit only, at a learn rate of 0: nobody can learn
+    that one either, but the code mod's test, which reads only the flags, would count it and the job could never be
+    mastered."""
+    skipped: dict[int, list[int]] = {}
+    stuck: list[str] = []
+    for k in range(176):
+        for f, a in job_command(scus[0x55294 + k * 25 : 0x55294 + (k + 1) * 25]).items():
+            if not ABILITY_ID_FIELDS.match(f) or not a:
+                continue
+            rate, flags = scus[ABILITIES + a * 8 + 2], scus[ABILITIES + a * 8 + 3]
+            if flags & MASTERY_TESTED == MASTERY_NEVER:
+                skipped.setdefault(k, []).append(a)
+            elif flags & 0x80 and rate == 0:
+                stuck.append(f"0x{a:03X} in skillset {k}")
+    if stuck:
+        sys.exit("Learned on hit only, at a learn rate of 0, so nobody can learn them, but a job's mastery would still "
+                 "count them (Patches/MasteryCount.cs tests the flags alone): " + ", ".join(stuck))
+    return skipped
 
 
 def code_dependent_abilities(scus_old: bytes, scus_new: bytes, presentation: Presentation,
@@ -11539,7 +11567,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.84"
+RELEASE_VERSION = "0.9.85"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:
@@ -11847,6 +11875,11 @@ def main() -> None:
     coupled = {"JobData": coupled_jobs, "JobCommandData": coupled_skillsets}
     coupled_reason = "the mod's battles still use it but ReMixed's don't (waits for the story port)"
     vanilla_homes = ability_homes(scus_old)
+    if "mastery-count" in code_rules:
+        never = mastery_skipped(scus_new)
+        print("Mastery leaves out what nobody can learn: " + "; ".join(
+            f"skillset {k} " + ", ".join(f"{names.get('abilities', a) or '?'} (0x{a:03X})" for a in ids)
+            for k, ids in sorted(never.items())))
 
     shutil.rmtree(MOD_DIR, ignore_errors=True)  # rebuild from scratch so nothing stale lingers
     shutil.rmtree(EIU_DIR, ignore_errors=True)

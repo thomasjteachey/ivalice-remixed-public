@@ -572,6 +572,16 @@ battle, Testing).
   Flare and a few more) took the remaster's leftover AI hints there, so the AI was told two damaging skills only hit
   allies and five weapon skills swing an unequipped weapon. They now take ReMixed's hints whole, and the build checks
   every ability ReMixed defines against ReMixed's own hints.
+  The tester then meant the same skillset under ReMixed's name, Heroic Sword (its Tantra, Alter Power, Alter Mind and
+  Alter Speed), once Zalbag has joined and the AI plays him. Checked again (2026-12-03): every field of the four
+  (hints, reach, area, who they hit, price) is ReMixed's, and after 104ca4e every ability ReMixed defines has
+  ReMixed's AI hints in the port, apart from Barrage, which the port doesn't hand out (the remaster's Chant holds its
+  slot). He joins with what he had at Eagrose, so usually Alter Power alone, and buys the rest with JP. Why the AI
+  never picks them, in ReMixed as in the port: ReMixed marks all four as aimed at both allies and enemies, which no
+  ability of the original game is, and the game's AI, which judges each unit in the area one side at a time, then
+  counts every unit there as one it shouldn't hit (allies by the enemies' rule, enemies by the allies'). Tantra it
+  takes for an attack, though it heals whoever it hits. With the allies' mark taken off on the PS1, Zalbag cast
+  Alter Power; with ReMixed's data he never did. Nothing to port: it is ReMixed's own data, a note for its author.
 
 - [x] Enemies who join a battle after it starts stayed far above the party (a tester, 2026-12-02, with a level-99
   unit left in the roster, the party at 74 and under and "Fixed or minimum levels" on "up to party level": the final
@@ -2267,6 +2277,16 @@ In order:
   especially a random battle with no scenario to return to, has no port mechanism yet. *large*
 
 ## Testing
+
+- [x] No unit could master the Thief, Time Mage, Monk or Summoner, nor Ramza his own job (a tester's report,
+  2026-12-03). ReMixed puts an enemy-only ability in each of those lists (Shadow Stitch, Teleport 2, Stop Bracelet,
+  Non-charge, and its enemies' Ultima and All-ultima for Ramza) that nobody can buy or learn on hit. The PS1 has no
+  mastery, so in ReMixed they block nothing; the remaster calls a job mastered only when every ability in its list is
+  learned, these too. Built 2026-12-03: mastery now leaves out what nobody can learn. Zodiac and Ultima, learned by
+  being hit, still count, as in the remaster. Seen on the laptop (2026-12-03, `tests/quick/job-mastery.txt`): with
+  only that ability unlearned, the Thief and Monk show the mastery stars in Ramza's job menu and the game's own
+  mastery test passes all four; the Knight with everything learned still has its stars and the Archer one short
+  doesn't; the Summoner without Zodiac isn't mastered.
 
 - [x] Random/ReMixed battle results retain the battlefield (fixed and seen on the PC, 2026-11-17). Generated battle
   exits had jumped straight to display state 7, which tears down the map, so the results UI appeared over black as

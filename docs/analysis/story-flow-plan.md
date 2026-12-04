@@ -1514,6 +1514,20 @@ ReMixed's Nemesis System (docs/MECHANICS.md; its name's return ported in `Patche
   before the battle's phase sets (it's the second set), as the menu's did, and zeroes vars 0x70-0x7F and flags 0x80-0x8E
   there as the menu did. The remaster's own story battles load no conditions of ReMixed's and don't run it (in ReMixed
   they do); their events keep their state in those vars and flags.
+- **The menu's zeroing without a Nemesis: the remaster does it** (read 2026-12-03). With no Nemesis due the port never
+  runs 0x11D, but a battle doesn't begin with an earlier one's vars 0x70-0x7F and flags 0x80-0x8F all the same: the
+  remaster's scenario start (0x2FB7C8, the routine the setup hook follows) zeroes vars 0x70-0x8F through the setter and
+  sets 0x1FD before any setup, for every scenario begun from the world map or handed on to (seen on the laptop: flag
+  0x85 set on the world map read 0 at the formation and at the battle's first walk). Only its mode 2 skips that: a
+  battle an event begins in itself (opcode 0x82 with var 0x1FC = 0: 0x2357C4, 0x235D38) or a save's mode put back
+  (0x243A60, +0x256). ReMixed's menu sits between a scene and its battle and zeroes them there; the port's battles
+  after a scene in the same scenario (MENU_BATTLES) begin without that zeroing, which matters only if a scene sets one
+  of them for nothing (none known). Flag 0x85 (Mount Bervenia's set 7, "flag 0x85 = 0, 0x80's HP at most 0") is set
+  only by 0x0BB, 0x0C3, 0x0C6, 0x0E5, 0x0E6 and 0x102, none of them on the way to 0x2EB, and 0x117's in-battle scenes
+  set 0x80-0x84 and 0x86-0x88, never it. This came from a tester's report (New Game+ 1-A): the doppelganger "going
+  down like any standard enemy"; with 0.9.84 her fall runs the speech and the exit from the battle's own start, after
+  the summoning scene's hand-on, with a Nemesis stored and downed after all five copies
+  (`tests/quick/bervenia-doppelganger-{fall,chain,nemesis,last}.txt`). The cause wasn't found without the tester's save.
 - **Changed in 0x11D**: its opening's 999 off every unit's CT is left out (with no menu nothing gave the 100, and the
   remaster checks the conditions as a turn comes, so it would take that unit's CT); its closing reload of the battle's
   conditions (0xE6 40 01, 0xCE) is left out (they're never replaced: `EVENT_CODE_DROPS`); ReMixed's skillset 0x16 is the

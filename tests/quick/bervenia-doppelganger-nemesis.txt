@@ -1,0 +1,33 @@
+# Mount Bervenia's second fight (0x2EB) begun with a Nemesis stored (var 0x40: a name id, a man's, the countdown
+# at 0), as a New Game+ save may have by side chapter 1-A: the battle runs the Nemesis's return (0x11D, the mod's
+# 437) by preset 0xF7's set 11 before any turn, and the doppelganger's fall (set 7) must still bring her
+# knocked-out speech and exit (bervenia-doppelganger-fall.txt has the rest). Passed on the laptop with 0.9.84.
+#   python -I tools/laptop.py run --as SESSION --restart tests/quick/bervenia-doppelganger-nemesis.txt
+name Bervenia doppelganger with a Nemesis stored
+wait world depth=1 state=0 timeout=30
+setvar 0x2EC 1
+setvar 0x40 0x00800123
+send var 0x40
+scenario 0x2EB
+wait log "formation: screen open" press=RETURN every=2 timeout=200
+send var 0x40
+formation units=5
+wait log "scenario 0x2EB's first walk" timeout=300
+wait unit battle_id=0x80 present=1 timeout=120
+expect var 0x33 0x77
+send var 0x40
+shot before
+defeat battle_id=0x80
+send var 0x85
+send var 0x8F
+wait log "condition set 7 fires" timeout=90
+# Her line comes up with no press (the camera, her kneeling, then the box); each box is shot while it waits.
+wait log "event 746's message (8|32) shown" timeout=120 film=fall film_every=0.5
+wait seconds 3
+shot speech
+wait log "event 746's message (9|33) shown" press=RETURN every=3 timeout=60
+wait seconds 3
+shot reply
+wait log "condition set 1 fires" press=RETURN every=1.5 timeout=200 film=exit film_every=0.5
+shot closing
+show units
