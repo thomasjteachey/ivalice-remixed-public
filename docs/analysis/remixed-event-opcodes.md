@@ -270,6 +270,11 @@ of step from there. **Ported** (`RemixedScenarios.RemixedCheck`, 2026-11-12): in
 steps the records by ReMixed's lengths and checks 0x14, 0x15, 0x25, 0x26 and 0x27 itself; the rest go to the game's.
 Self-tested offline. The others no preset uses.
 
+Vanilla's own types 2 and 3 (a variable at least, at most the value) aren't in the remaster's evaluator either: it
+returns 0 for them. Only Nightmares' preset (0xB6) has one, "var 0x7D at most 4" in each demon's fall, so none of its
+falls ran (a tester: the demons stayed in their death frame). The mod checks both itself since 2026-12-04
+(tests/quick/nightmares-demon-falls.txt: all five falls and the victory on the laptop).
+
 ## What it means for the port
 
 ReMixed's scripts aren't only new instructions: they are programs over the PS1's memory.

@@ -8371,6 +8371,20 @@ internal static unsafe class SelfTest
         var elsewhere = Test(0x25, 1, 1, 4, 0);
         Check($"a team on a tile: team 1 {team1}, team 0 {team0}, any enemy {anyEnemy}, another tile {elsewhere}",
               team1 == 1 && team0 == 0 && anyEnemy == 1 && elsewhere == 0);
+        // Vanilla's variable comparisons, which the remaster's checker never holds: Nightmares' "var 0x7D at most 4"
+        // in each demon's fall (var 0x7D counts the demons down so far).
+        var reader = RemixedScenarios.ReadVariable;
+        RemixedScenarios.ReadVariable = id => id == 0x7D ? 4 : 0;
+        var atMost = Test(3, 0x7D, 4);
+        var atMostLess = Test(3, 0x7D, 3);
+        var atLeast = Test(2, 0x7D, 4);
+        var atLeastMore = Test(2, 0x7D, 5);
+        RemixedScenarios.ReadVariable = id => id == 0x7D ? 5 : 0;
+        var fifth = Test(3, 0x7D, 4);
+        RemixedScenarios.ReadVariable = reader;
+        Check($"a variable's comparisons, var 0x7D 4: at most 4 {atMost}, at most 3 {atMostLess}, at least 4 {atLeast}, "
+              + $"at least 5 {atLeastMore}; var 0x7D 5: at most 4 {fifth}",
+              atMost == 1 && atMostLess == 0 && atLeast == 1 && atLeastMore == 0 && fifth == 0);
         // The plain victory (0x16) as the game's own test has it: an enemy out of the battle by any status the status
         // table marks so (offline, the vanilla table's: Crystal, Dead, Petrify, Invite, Blood Suck, Treasure), so a
         // petrified or vampire enemy no longer holds a round open (the Shrine Knights' first round).

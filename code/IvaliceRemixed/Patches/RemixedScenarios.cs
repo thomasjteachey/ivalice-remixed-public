@@ -1664,6 +1664,16 @@ internal static unsafe class RemixedScenarios
     {
         switch (record[0])
         {
+            // Vanilla's "the variable is at least" (2) and "at most" (3) the value (BATTLE.BIN 0x80142694: the
+            // variable's value against the record's, signed), which the remaster's evaluator (0x239294) has no case for:
+            // there they never held. Of ReMixed's presets only Nightmares' (0xB6) has them, a "var 0x7D at most 4" in
+            // each demon's fall (sets 2-6), so no fall ran its block: each demon stayed in its death frame, taking no
+            // more damage, and the next never came (a tester; reproduced on the laptop on 0.9.89, 2026-12-04).
+            case 2 or 3:
+            {
+                var value = ReadVariable(record[1]);
+                return (record[0] == 2 ? value >= record[2] : value <= record[2]) ? 1 : 0;
+            }
             // The remaster can leave an absent roster-backed actor's battle id in an otherwise empty unit slot. Its
             // stock HP/status checker finds that id and reads the zeroed record as HP 0, so Araguay's missing Boco
             // (battle id 0x80) immediately satisfies its loss condition. A condition about an actor that does not

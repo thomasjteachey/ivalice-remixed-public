@@ -296,6 +296,9 @@ What the events need:
   Mullonde's battles (where All-Star Melee is posted too). Posted there so far: Of Vagrants and An Ill Wind, both
   played to their end on the PC (Of Vagrants from its posting; An Ill Wind's units draw as broken stand-ins, the art
   port). Start on the last posting of the scrolled list took that one.
+- [x] Nightmares' demons stayed in their death frame and the battle never went on (a tester): the remaster's
+  condition checker has no case for vanilla's variable comparisons (types 2 and 3), which each demon's fall needs. The
+  mod checks them itself (2026-12-04); all five falls and the victory seen on the laptop.
 - [ ] The Guarded Temple and Nightmares, before they're posted late in chapter 4: their battles end through scripted
   conditions on particular units and a turn counter (Nightmares' demons fall in order), which the test's defeat-
   everyone shortcut can't meet, so they need playing through for real. The Guarded Temple ended three ways in three

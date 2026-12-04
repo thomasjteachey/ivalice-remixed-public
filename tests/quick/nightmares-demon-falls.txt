@@ -1,0 +1,49 @@
+# Nightmares (0x1F8, ReMixed's 0x0B7): five demons, battle ids 0x43, 0x3C, 0x3E, 0x45, 0x40 (0x43, 0x45 and 0x40 there
+# from the start). Preset 0xB6's sets 2-6 run a block of 0x0B7 as each one's HP reaches 0 (flag 0x81-0x85 clear, var
+# 0x7D at most 4, the unit there): 0x43's block brings 0x3C on in its place, each block adds 1 to var 0x7D, and set 7
+# (var 0x7D = 5) ends the battle. A tester saw the three starting demons fall and stay in their death frame, taking no
+# more damage, with nothing coming next (bug doc, "Nightmares").
+name Nightmares: each demon's fall runs its block
+wait world depth=1 state=0 timeout=20
+scenario 0x1F8
+wait log "formation: screen open" timeout=150
+wait seconds 4
+formation units=5
+show units
+wait log "condition set 0 fires" timeout=90
+advance opening timeout=120
+shot opening-done
+show units
+defeat battle_id=0x43
+wait log "condition set 2 fires" timeout=90
+wait unit sprites=0x3C present=1 timeout=120 press=RETURN every=3
+wait seconds 4
+shot first-fall-next-comes
+show units
+send var 0x7D
+defeat battle_id=0x45
+wait log "condition set 5 fires" timeout=90
+wait seconds 30
+shot second-fall
+send var 0x7D
+defeat battle_id=0x40
+wait log "condition set 6 fires" timeout=90
+wait seconds 30
+shot third-fall
+send var 0x7D
+defeat battle_id=0x3C
+wait log "condition set 3 fires" timeout=90
+wait seconds 30
+shot fourth-fall
+show units
+send var 0x7D
+expect log-count "condition set 2 fires" 1 1
+defeat battle_id=0x3E
+wait log "condition set 4 fires" timeout=90
+wait seconds 30
+send var 0x7D
+wait log "condition set 7 fires" timeout=180 press=RETURN every=3
+wait seconds 10
+shot battle-won
+show state
+expect log-count "condition set [2-6] fires" 5 5
