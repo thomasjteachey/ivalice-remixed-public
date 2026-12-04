@@ -17,7 +17,10 @@ wants those bytes at an address in the game's image; `expect reply 0x0 call +0x3
 `count=N` another number of them (`count=0`: a recruit turned down on its join screen isn't there).
 `expect not-peek ADDRESS BYTE...` checks that a raw value has changed when the result can vary. `expect log-ms PATTERN
 MIN MAX` wants the time in the last mod-log line matching PATTERN (its first "N ms") from MIN to MAX, `expect
-log-frames` the same in its first "N frames". `show slots` (or
+log-frames` the same in its first "N frames"; `expect log-count PATTERN MIN MAX` wants that many mod-log lines
+matching PATTERN so far (a condition set fired once, not at every walk). `addvar VAR N` adds N to an event variable
+(var 0x32, a battle in rounds stepped on to a later round's entry). `show units` gives each unit's roster slot and
+tile too. `show slots` (or
 `roster`) prints the battle units' roster slots and ids into the case's output, `show units` their
 jobs, skillsets, unlocked jobs and job fields (levels, learned abilities, JP); `copy roster 2 3`
 copies roster slot 2's record into slot 3, a party member more (`sprites=0x29 job=0x29 name_id=25 level=0` on the end make
@@ -231,7 +234,9 @@ def roster_records(data: bytes | None = None) -> list[dict]:
 # acted, the pending action's ability and charge (0xFF none), the action statuses (+0x61: 8 Charging) and the HP.
 UNIT_FIELDS = {"turn": (0x1B8, 1), "moved": (0x1B9, 1), "acted": (0x1BA, 1), "ability": (0x1A2, 2),
                "charge": (0x18D, 1), "statuses": (0x61, 1), "hp": (harness.UNIT_HP, 2), "right_hand": (0x20, 2),
-               "flags": (6, 1)}  # +6: gender, 0x10 joins at the battle's end, 0x08 from the roster, 0x01 written back
+               "flags": (6, 1),  # +6: gender, 0x10 joins at the battle's end, 0x08 from the roster, 0x01 written back
+               "slot": (2, 1),  # +2: the roster slot it's written back to (0xFF none)
+               "x": (0x4F, 1), "y": (0x50, 1)}  # its tile (PS1 +0x47, +0x48)
 
 
 def unit_records() -> list[dict]:
@@ -266,8 +271,9 @@ def show_units(_: object = None) -> None:
     for u in unit_records():
         jobs = " ".join(f"{job} {u.get(f'{job}_level', '-')}/{u.get(f'{job}_learned', 0):06X}/{u.get(f'{job}_jp', 0)}"
                         for job in JOB_FIELDS)
-        print(f"  unit {u['index']:2} battle id 0x{u['battle_id']:02X} job 0x{u['job']:02X} team 0x{u['team']:02X} "
-              f"skillsets 0x{u['primary']:02X} 0x{u['secondary']:02X} unlocked 0x{u.get('unlocked', 0):06X} "
+        print(f"  unit {u['index']:2} battle id 0x{u['battle_id']:02X} sprites 0x{u['sprites']:02X} +1 0x{u['id']:02X} "
+              f"roster slot 0x{u.get('slot', 0xFF):02X} tile ({u.get('x', -1)}, {u.get('y', -1)}) present {u['present']} "
+              f"job 0x{u['job']:02X} team 0x{u['team']:02X} skillsets 0x{u['primary']:02X} 0x{u['secondary']:02X} unlocked 0x{u.get('unlocked', 0):06X} "
               f"(level/learned/JP) {jobs}")
 
 
@@ -524,6 +530,18 @@ def run_case(path: Path) -> None:
                 reply = harness.send(f"setvar {number(args[0])} {number(args[1])}")
                 if reply.startswith("error"):
                     raise CaseFailure(reply)
+            elif command == "addvar":
+                # addvar VAR N: the variable N more than it is (var 0x32, the battle entry, stepped on to a later
+                # round of a mission in rounds, whose entries are consecutive slots: brave-story-zalbag-rounds.txt)
+                variable = number(args[0])
+                reply = harness.send(f"var {variable}")
+                if reply.startswith("error"):
+                    raise CaseFailure(reply)
+                value = number(reply.rsplit(" ", 1)[1]) + number(args[1])
+                reply = harness.send(f"setvar {variable} {value}")
+                if reply.startswith("error"):
+                    raise CaseFailure(reply)
+                print(f"  var 0x{variable:X} = 0x{value:X}")
             elif command == "send":
                 reply = harness.send(" ".join(args))
                 if reply.startswith("error"):
@@ -799,6 +817,15 @@ def run_case(path: Path) -> None:
                     if kind == "not-peek" and actual_bytes == expected_bytes:
                         raise CaseFailure(f"peek {args[1]}: expected a value other than {expected_bytes.hex(' ')}")
                     print(f"PASS {case}: peek {args[1]} {'=' if kind == 'peek' else '!='} {actual_bytes.hex(' ')}")
+                elif kind == "log-count":
+                    # expect log-count PATTERN MIN MAX: how many mod-log lines match PATTERN (a regex) so far, from MIN
+                    # to MAX: `expect log-count "condition set 4 fires" 1 2`, a set fired once (a walk may log it
+                    # twice as it hands on) and not again at every walk (brave-story-zalbag-rounds.txt)
+                    pattern, low, high = args[1], int(args[2]), int(args[3])
+                    hits = sum(1 for line in harness.log_lines() if re.search(pattern, line))
+                    if not low <= hits <= high:
+                        raise CaseFailure(f"{pattern!r}: {hits} log line(s), expected {low} to {high}")
+                    print(f"PASS {case}: {pattern!r} {hits} log line(s)")
                 elif kind in ("log-ms", "log-frames"):
                     # expect log-ms PATTERN MIN MAX: the last mod-log line matching PATTERN (a regex) gives a time, its
                     # first "N ms" (log-frames: "N frames"), from MIN to MAX: `expect log-frames "Our master.*starts
@@ -821,7 +848,8 @@ def run_case(path: Path) -> None:
                         raise CaseFailure(f"battle renderer exit flag is {flag}; the field is hidden")
                     print(f"PASS {case}: battle renderer remains active")
                 else:
-                    raise CaseFailure("expect supports unit, entry, roster, var, peek, not-peek, log-ms, log-frames, or field-visible")
+                    raise CaseFailure("expect supports unit, entry, roster, var, peek, not-peek, log-count, log-ms, log-frames, "
+                                      "or field-visible")
             else:
                 raise CaseFailure(f"unknown command {command!r}")
         except (IndexError, ValueError) as error:

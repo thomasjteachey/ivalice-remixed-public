@@ -96,7 +96,7 @@ is side chapter 1-A's end and joined the list (story-flow-plan.md, "Side chapter
 | 0x03F | Other characters | A Lich at location 28 and his Dark Crusaders | 0x1FC | 2026-11-05 |
 | 0x040 | Other characters | Ashley's scene after the Lich | 0x1FD | 2026-11-05 |
 | 0x091 | Other characters | Beowulf's first colliery battle with dragon hunters, in the remaster's first colliery battle's place (location 8), on to the remaster's next | 0x1D4 |  |
-| 0x098 | Other characters | Balthier at Dorter, a battle; its start waits on flag 0xB7, which ReMixed's two tavern rumors set from chapter 4 (thefts from the Church, then Bervenia's gift to Dorter; the mod's rows 43 and 44, their texts' variables set by the code mod) (seen in the regression pass, the flag set by hand) | 0x369 | 2026-11-12 |
+| 0x098 | Other characters | Balthier at Dorter, a battle; its start waits on flag 0xB7, which ReMixed's two tavern rumors set from chapter 4 (Rash of Thefts at Lesalia, Gariland or Gollund, then A Call for Guards at Dorter, as ReMixed lists them; the mod's rows 43 and 44, their texts' variables set by the code mod) (seen in the regression pass, the flag set by hand) | 0x369 | 2026-11-12 |
 | 0x099 | Other characters | Balthier's talk with Ramza after his battle, his join screen (under his own name, CharaName 0x44), and flag 0xB8 so the battle isn't offered again | 0x1B7 | 2026-11-28 |
 | 0x0A0 | Other characters | Beowulf and Reis after ReMixed's Bremondt arc (0x09C at location 3 with both in the party, the gate 0x09D, Bremondt's battle 0x09E) | 0x1B3 |  |
 | 0x0A4 | Other characters | Biggs and Wedge at Gariland, a tavern scene (map 96), at story progress 4 | 0x2FF | 2026-11-06 |

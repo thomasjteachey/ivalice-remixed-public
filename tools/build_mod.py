@@ -1950,6 +1950,11 @@ CLOSE_BOX = 0xFFFF
 # event's, in a box of its own: after the box with the first page, the event waits for it (0xE5 1) and opens the next
 # the same way. Menus and the boxes other than the two speech boxes (1 and 2) stay whole.
 PAGE_CHARS = 170
+# The most bytes of UTF-8 (markup included) a line the remaster draws may have. Change Zodiac Sign's chart whole, 708
+# bytes (60 icons' tags), was cut near its 560th and drawn as raw tags (seen on the laptop, 2026-12-03); the longest
+# lines that show whole are the Depths welcome's pages, to 368. 0x207 is what the code mod reads of a line being
+# typed (Patches/TextProgress.cs LineBytes); the build stops at a line past it (write_scenario_texts).
+LINE_BYTES_MOST = 0x207
 SPEECH_BOXES = (1, 2)
 # The box kinds whose long lines page (a kind's low two bits are its box, 0-3): every kind vanilla's events use, menus'
 # 4 aside (a list of answers stays whole). Until 2026-11-28 only the two speech boxes' kinds (1 and 2) paged, and a long
@@ -1991,14 +1996,48 @@ def split_pages(text: str) -> list[str]:
     return best
 
 
+# ReMixed's lines kept as it lays them out: its line breaks and colours (remixed_line's markup), paged at its rows
+# (split_rows) rather than by PAGE_CHARS. Event: {message: its rows a page}.
+# - The Depths of Murond's welcome (0x0A2's message 1, 42 rows) showed as narration on black, flowed into one line a
+#   page, its pages cut mid-sentence by length and wider than the screen ("...making it! ♥ - The Lion W"); on the PS1
+#   it's a framed box of six pages of up to 8 rows (work/psx/run/shots/tlw4-00060 to -00540), red words and all. It
+#   goes in the top window (WELCOME_STYLE), centred, and waits for a press on each page as ReMixed's does.
+# - The Change Zodiac Sign chart (0x0A3's message 36: a row of headings, a row for each of the 12 signs, its cost) was
+#   cut every 170 characters, mid-row, into five pages; the menu beside it waits for its answer, so only the first page
+#   showed while a sign was picked, and a later page's slot isn't filled in, so its cost lost its number. On the PS1
+#   it's one box of 14 rows to the menu's left (work/psx/run/shots/z4.png). Whole (708 bytes, its 60 icons' tags) it
+#   was cut near its 560th byte and drawn as raw tags (seen on the laptop, 2026-12-03; LINE_BYTES_MOST), so it's two
+#   pages of 7 rows, cut between rows, in the narration layer it had: the first (its headings and six signs) beside
+#   the menu, the second (six signs and the cost, filled in: the build templates a laid-out line's page with its
+#   slots) once a sign is picked.
+LAID_OUT = {0xA2: {1: 8}, 0xA3: {36: 7}}
+
+
+def split_rows(text: str, size: int) -> list[str]:
+    """A laid-out line (LAID_OUT) in pages as the PS1 pages it: at two blank rows (three line breaks), and every size
+    rows, with the blank rows that would start a page left out."""
+    pages = []
+    for block in re.split(r"\n{3,}", text):
+        rows = block.strip("\n").split("\n")
+        while rows:
+            page, rows = rows[:size], rows[size:]
+            pages.append("\n".join(page).rstrip("\n"))
+            while rows and not rows[0].strip():
+                rows.pop(0)
+    if any(page.count("<") != page.count(">") or page.count("<color") != page.count("</color>") for page in pages):
+        raise ValueError(f"a laid-out line's page splits its colour: {text[:40]!r}")
+    return pages
+
+
 def paged_lines(lines: list[tuple[str, str]], menus: set[int],
-                count: int) -> tuple[list[tuple[str, str]], dict[int, list[int]]]:
+                count: int, rows: dict[int, int] | None = None
+                ) -> tuple[list[tuple[str, str]], dict[int, list[int]]]:
     """An event's lines with each one past PAGE_CHARS (a menu's aside) cut to its first page and its other pages added
     after the event's count messages (its empty last ones back as empty lines), and those pages' message numbers by
-    the line's."""
-    out, pages = list(lines), {}
+    the line's. rows: lines laid out as ReMixed's (LAID_OUT), by their rows a page, paged by split_rows."""
+    out, pages, rows = list(lines), {}, rows or {}
     for n, (speaker, text) in enumerate(lines, 1):
-        parts = [] if n in menus else split_pages(text)
+        parts = split_rows(text, rows[n]) if n in rows else [] if n in menus else split_pages(text)
         if len(parts) < 2:
             continue
         out += [("", "")] * (count - len(out))
@@ -2054,6 +2093,15 @@ def menu_leads(lines: list[tuple[str, str]], menus: set[int],
 # no second page. The same in 0x2D, 0x73 and 0x107 (14 boxes in all; 2026-12-03).
 VARIABLE_WRITES = {**dict.fromkeys(range(0xA0, 0xA6), 0), 0xBF: 1, 0xC1: 1, 0xC2: 2, 0xC3: 2, 0xC5: 2, 0xC7: 0,
                    0xCF: 0, 0xE7: 0, 0xE8: 1}
+# The variable operations with a constant other than SET (0xAE) and ZERO (0xBE), which message_numbers follows: ADD,
+# SUB, MULT, DIV, MOD, AND, OR (vanilla's, code/eiu/tools/eiu_events/instructions.py; their 0xB1-0xBD odd twins take
+# another variable's value). It followed ADD alone, so a number picked by another lost its value: 0x107 (Luso's
+# thanks after Araguay Woods) takes 2 off var 0x71 after a roster check (C7 c1 76 00, then B2 71 00 02 00) to pick
+# Ramza's answer, with or without the Chocobo; its MESSAGE's number was unknown, so its PSP lines (24, 26) had no PSX
+# twin and showed no speaker's name.
+CONSTANT_ARITHMETIC = {0xB0: lambda v, c: v + c, 0xB2: lambda v, c: v - c, 0xB4: lambda v, c: v * c,
+                       0xB6: lambda v, c: v // c if c else 0, 0xB8: lambda v, c: v % c if c else 0,
+                       0xBA: lambda v, c: v & c, 0xBC: lambda v, c: v | c}
 
 
 def message_numbers(code: bytes, lengths: bytes, shown: list[tuple[int, int | None]] | None = None,
@@ -2174,9 +2222,10 @@ def message_numbers(code: bytes, lengths: bytes, shown: list[tuple[int, int | No
                 if op == 0xAE:
                     values[var] = u16(code, at + 3)
                     held[var] = frozenset([values[var]])
-                elif op == 0xB0 and var in values:
-                    values[var] = (values[var] + u16(code, at + 3)) & 0xFFFF
-                    held[var] = frozenset((v + u16(code, at + 3)) & 0xFFFF for v in held.get(var, {values[var]}))
+                elif op in CONSTANT_ARITHMETIC and var in values:
+                    step, constant = CONSTANT_ARITHMETIC[op], u16(code, at + 3)
+                    values[var] = step(values[var], constant) & 0xFFFF
+                    held[var] = frozenset(step(v, constant) & 0xFFFF for v in held.get(var, {values[var]}))
                 elif op == 0xBE:
                     values[var] = 0
                     held[var] = frozenset([0])
@@ -2219,19 +2268,28 @@ def patched_instructions(code: bytes, lengths: bytes, patches: list[tuple[bytes,
 def script_twins(code: bytes, lengths: bytes) -> dict[int, int]:
     """Each PSP-script message ReMixed's event code shows -> the PSX-script message its MESSAGE (or 0x51) shows instead
     with flag 0xB2 at 0 (code in the PS1 layout, as ReMixed has it). Runs of the two that don't reach the same
-    instructions are paired where they do."""
-    runs = []
+    instructions are paired where they do. A MESSAGE that can show one of a few (message_numbers' choices) pairs them
+    in order where both scripts have as many: the run shows the last way's, so 0x107's Ramza, whose answer is 24 or 26
+    (PSX 23 or 25) by a roster check, had only 24 named."""
+    runs, picks = [], []
     for version in (SCRIPT_VERSION, (SCRIPT_VERSION[0], bytes([0xAE, 0x00, 0x00, 0x00, 0x00]))):
         shown: list[tuple[int, int | None]] = []
-        message_numbers(code.replace(*version), lengths, shown)
+        choices: dict[int, tuple[int, frozenset[int]]] = {}
+        message_numbers(code.replace(*version), lengths, shown, choices)
         runs.append(shown)
+        picks.append(choices)
     psp, psx = runs
     twins: dict[int, int] = {}
     matcher = difflib.SequenceMatcher(None, [at for at, _ in psp], [at for at, _ in psx], autojunk=False)
     for a, b, size in matcher.get_matching_blocks():
-        for (_, mine), (_, theirs) in zip(psp[a:a + size], psx[b:b + size]):
+        for (at, mine), (_, theirs) in zip(psp[a:a + size], psx[b:b + size]):
             if mine is not None and theirs is not None and mine != theirs:
                 twins.setdefault(mine, theirs)
+            mine_can, theirs_can = picks[0].get(at, (0, frozenset()))[1], picks[1].get(at, (0, frozenset()))[1]
+            if len(mine_can) == len(theirs_can):
+                for one, other in zip(sorted(mine_can), sorted(theirs_can)):
+                    if one != other:
+                        twins.setdefault(one, other)
     return twins
 
 
@@ -2373,6 +2431,84 @@ def twin_speakers(lines: list[tuple[str, str]], twins: dict[int, int],
         for k in [mine, *pages.get(mine, [])]:
             out[k - 1] = named_line(speaker, out[k - 1][1])
         named += 1
+    return out, named
+
+
+# Lines neither of ReMixed's scripts names. The PS1 draws no name plate, only the unit's portrait, so ReMixed's text
+# names some of a speaker's lines and leaves the rest bare in both scripts; the remaster draws a bare one under an empty
+# name plate (testers: "this weird shadow where a name would go"). In 0x107 (Luso's thanks after Araguay Woods) six of
+# Luso's lines, his portrait beside each, came that way; the Algus campaign's Eagrose (0x105) had Ramza's, Delita's and
+# Zalbaag's. Such a line takes the name of the speaker whose portrait it shows: the unit of the MESSAGE that shows it
+# (or that opened the box a ChangeDialog puts it in), in a box with its unit's portrait (PORTRAIT_PLACES, the style's
+# high nibble: 1 with a tail to the unit, 9 the top window with none; ReMixed's notices are places 6 and 0xA; place 7,
+# which the remaster also puts in a speech window, names no more lines), where every named line that unit shows in the
+# event is one speaker's (a name and its full one, Alma and Alma Beoulve in 0x105, are one: the short one's kept).
+# Units 0 and 0xFF and a unit the code writes in (0xE6) aren't judged, nor a line a unit not judged also shows. Lines
+# one script names are named from it first (twin_speakers). (Not SPEECH_PLACES: the remaster's windows by place bits,
+# which the tavern's boxes go by.)
+PORTRAIT_PLACES = (0x1, 0x9)
+UNJUDGED_UNITS = (0x00, 0xFF)
+
+
+def unit_speakers(code: bytes, lengths: bytes, lines: list[tuple[str, str]], pages: dict[int, list[int]],
+                  twins: dict[int, int]) -> tuple[list[tuple[str, str]], int]:
+    """lines with each nameless one taking the speaker of the unit whose portrait shows it (see PORTRAIT_PLACES), its
+    later pages too; and how many took one. code: ReMixed's event code in the PS1 layout (EVENT_CODE_PATCHES applied);
+    both scripts' runs are read. A name and its PSX twin's are one speaker (twins: script_twins), the PSP one's kept."""
+    out = list(lines)
+    aliases: dict[str, str] = {}
+    for mine, theirs in twins.items():
+        if 0 < mine <= len(out) and 0 < theirs <= len(out) and out[mine - 1][0] and out[theirs - 1][0]:
+            aliases.setdefault(out[theirs - 1][0], out[mine - 1][0])
+
+    def speaker(n: int) -> str:
+        name = out[n - 1][0] if 0 < n <= len(out) else ""
+        return aliases.get(name, name)
+
+    units_of: dict[int, set[int | None]] = {}  # each line -> the units it's shown beside (None: one not judged)
+    for version in (SCRIPT_VERSION, (SCRIPT_VERSION[0], bytes([0xAE, 0x00, 0x00, 0x00, 0x00]))):
+        fixed = code.replace(*version)
+        shown: list[tuple[int, int | None]] = []
+        choices: dict[int, tuple[int, frozenset[int]]] = {}
+        message_numbers(fixed, lengths, shown, choices)
+        written, at, pending = set(), 0, []  # MESSAGEs whose unit the code writes in
+        while at < len(fixed):
+            if fixed[at] == 0xE6:
+                pending.append(fixed[at + 1] & 0x3F)
+            else:
+                if fixed[at] == 0x10 and 4 in pending:
+                    written.add(at)
+                pending = []
+            at += 1 + lengths[fixed[at]]
+
+        def unit(opener: int) -> int | None:
+            judged = (fixed[opener + 2] >> 4 in PORTRAIT_PLACES and fixed[opener + 5] not in UNJUDGED_UNITS
+                      and opener not in written)
+            return fixed[opener + 5] if judged else None
+
+        for at, n in shown:
+            if fixed[at] == 0x10:
+                for k in ({n} if n else set()) | set(choices.get(at, (0, frozenset()))[1]):
+                    units_of.setdefault(k, set()).add(unit(at))
+        for n, opener, _ in box_swaps(fixed, lengths):
+            if n:
+                units_of.setdefault(n, set()).add(unit(opener))
+    speakers_of: dict[int, set[str]] = {}  # each judged unit -> the speakers of the named lines it shows
+    for n, units in units_of.items():
+        for u in units - {None}:
+            if speaker(n):
+                speakers_of.setdefault(u, set()).add(speaker(n))
+    named = 0
+    for n, units in sorted(units_of.items()):
+        if not 0 < n <= len(out) or out[n - 1][0] or not out[n - 1][1].strip() or None in units:
+            continue
+        who = set().union(*(speakers_of.get(u, set()) for u in units))
+        if {name.split()[0] for name in who} < who:  # a name and its full one ("Alma", "Alma Beoulve"): the short one
+            who = {name.split()[0] for name in who}
+        if len(who) == 1:
+            for k in [n, *pages.get(n, [])]:
+                out[k - 1] = named_line(next(iter(who)), out[k - 1][1])
+            named += 1
     return out, named
 
 
@@ -3901,6 +4037,9 @@ WAIT_FOR_MESSAGES = bytes([0xE5, 0x01, 0x00])
 # ReMixed's does, a press during it still closes it, and nothing waits on a press. Event: the three instructions.
 TIMED_NOTICES = {0xA4: (bytes.fromhex("F1 90 01"), bytes.fromhex("E5 01 00"), bytes.fromhex("51 03 FF FF 00 00"))}
 NOTICE_STYLE_PLACE = 0xF0
+# The Depths of Murond's welcome (LAID_OUT): ReMixed's box 3 (style 0x53, place 5: narration here) as box 1, the top
+# window, centred, a press on each page (box 3's notices go to the screen's top left corner).
+WELCOME_MESSAGE, WELCOME_STYLE = 1, NOTICE_STYLE_PLACE | 1
 # The same holds for every line of ReMixed's in the narration layer that ends on a press (its FE) with the event waiting
 # on it (E5 1, at once or after a few steps), checked in all the shipped events (2026-11-26): 1-A's prologue (0x0EC and
 # 0x111, its copy in the PSP script, which is the one that runs), the Stone's four lines at Eagrose (0x10E: "Holder of
@@ -3929,8 +4068,8 @@ NOTICE_BOX_PLACE = 0x98
 #   until it's answered.
 # The menus' boxes are the bottom window's (DYNAMIC_MENU_PLACEHOLDERS: TAVERN_MENU_STYLE), so after each wait the top
 # box closes (DEPTHS_CLOSE): the next menu shows its own again, as the PS1 draws its CP box again with each menu. The
-# zodiac chart (36), shown on the PS1 to the menu's left and as tall, is left as it was: the top window would push the
-# 14-row menu under it off the screen.
+# zodiac chart (36), shown on the PS1 to the menu's left and as tall, stays in the narration layer, in two pages cut
+# between its rows (LAID_OUT): the top window would push the 14-row menu under it off the screen.
 DEPTHS = 0xA3
 DEPTHS_NOTICES = {7, 12, 14, 16, 32, 39, 40, 41, 42}
 DEPTHS_INFO = {17, 18, 20, 30, 37}
@@ -4219,13 +4358,17 @@ def notice_boxes(code: bytes, lengths: bytes, messages: set[int] | None) -> tupl
 
 
 def credit_cards(code: bytes, lengths: bytes) -> tuple[bytes, dict[int, int]]:
-    """Put each credit's name and description on one card before the ordinary dialogue pagination pass."""
-    out, headings, at, heading = bytearray(), {}, 0, None
+    """Put each credit's name and description on one card before the ordinary dialogue pagination pass, and the
+    welcome in its box (WELCOME_STYLE)."""
+    out, headings, at, heading, welcomed = bytearray(), {}, 0, None, 0
     while at < len(code):
         ins = code[at:at + 1 + lengths[code[at]]]
         at += len(ins)
         if ins[0] == 0x10:
             style, message = ins[2], u16(ins, 3)
+            if message == WELCOME_MESSAGE:
+                ins = ins[:2] + bytes([WELCOME_STYLE]) + ins[3:]
+                welcomed += 1
             if style == 0x81:
                 if heading is not None or not code.startswith(WAIT_FOR_MESSAGES, at):
                     raise ValueError("the credits heading is missing its wait or description")
@@ -4242,6 +4385,8 @@ def credit_cards(code: bytes, lengths: bytes) -> tuple[bytes, dict[int, int]]:
         out += ins
     if heading is not None or len(headings) != 34:
         raise ValueError("expected 34 credits with a heading and description")
+    if welcomed != 1:
+        raise ValueError(f"expected the Depths' welcome once, not {welcomed} times")
     return bytes(out), headings
 
 
@@ -5229,10 +5374,13 @@ if TAVERN_POSTED:
 # remaster's rows 22 and 23 are its "At Battle's End" and a mission posting, so ReMixed's get rows of their own after
 # the postings, and the code mod lists each while its conditions hold (CONDITIONAL_RUMORS: the story at least, a flag
 # set or 0, two flags clear or 0) and sets its variables as its text comes up under the list's cursor (RUMOR_CODES,
-# RemixedScenarios.RumorRead). Message -> (title, its variables, its conditions). Every town lists them, as the port's
-# rumors aren't by town (War of the Lions has the first two at Gollund and Dorter). Until 2026-11-28 only Fort
-# Zeakden's was listed, without its variable: a player on 0.9.45 never got Balthier's rumor; the user then: fix every
-# rumor the port missed.
+# RemixedScenarios.RumorRead). Message -> (title, its variables, its conditions). Each is listed only in the towns
+# ReMixed's bar lists it in (REMIXED_RUMOR_TOWNS), under ReMixed's own title (seen in its bar on the PS1, 2026-12-04;
+# a remaster name where the remaster renames, as respelled does for the text). Until 2026-11-28 only Fort Zeakden's
+# was listed, without its variable: a player on 0.9.45 never got Balthier's rumor; the user then: fix every rumor the
+# port missed. Until 2026-12-04 every town listed them all, under titles of the port's own, so Balthier's second
+# rumor came up only on reopening the same town's list, where ReMixed posts it at Dorter, his battle's town (a player
+# on Nexus, 2026-12-04: "trouble triggering the rumor to get Balthier"); the user then: match ReMixed.
 # - 0x1C, the squatters at Fort Zeakden (the chapter-3 branch, CHAPTER_3_BRANCH): posted with Hirame saved (0x2ED),
 #   from the story's 0x22, until 0x11B takes it down; its text sets 0xAE, which the branch's start waits on.
 # - 0x16 and 0x17, Balthier's (0x098): the grass-whistle scene (0x056, at story 0x2B: the remaster plays its own, so
@@ -5252,13 +5400,29 @@ if TAVERN_POSTED:
 ZEAKDEN_RUMOR, BALTHIER_JOINED, BALTHIER_STORY = 0x1C, 0xB8, 0x2C
 HOKUTEN_RUMOR, HOKUTEN_RUMOR_READ, HOKUTEN_DONE, HOKUTEN_STORY = 0x2E9, 0xB4, 0xB5, 0x34
 REMIXED_RUMORS = {
-    ZEAKDEN_RUMOR: ("Squatters at Ziekden Fortress", [(ZEAKDEN_RUMOR_READ, 1)], (0x22, CHAPTER_3_BRANCH_OPEN, 0, ALGUS_FLAG)),
-    0x16: ("Thefts from the Church", [(0x2E8, 1)], (BALTHIER_STORY, 0, BALTHIER_JOINED, ALGUS_FLAG)),
-    0x17: ("Bervenia's Gift to Dorter", [(0xB7, 1)], (BALTHIER_STORY, 0x2E8, BALTHIER_JOINED, ALGUS_FLAG)),
-    0x19: ("Lionel's New Liege", [], (BALTHIER_STORY, 0, 0xB3, ALGUS_FLAG)),
-    0x1A: ("The Greene Family's Bridge", [], (0, 0x2EB, 0, 0)),
+    ZEAKDEN_RUMOR: ("Dangerous Criminals", [(ZEAKDEN_RUMOR_READ, 1)], (0x22, CHAPTER_3_BRANCH_OPEN, 0, ALGUS_FLAG)),
+    0x16: ("Rash of Thefts", [(0x2E8, 1)], (BALTHIER_STORY, 0, BALTHIER_JOINED, ALGUS_FLAG)),
+    0x17: ("A Call for Guards", [(0xB7, 1)], (BALTHIER_STORY, 0x2E8, BALTHIER_JOINED, ALGUS_FLAG)),
+    0x19: ("Lionel's New Liege Lord", [], (BALTHIER_STORY, 0, 0xB3, ALGUS_FLAG)),
+    0x1A: ("Con Man's Bridge", [], (0, 0x2EB, 0, 0)),
     0x1B: ("The Lionsguard", [], (0, SIDE_CHAPTER_A_FLAG, 0, 0)),
-    0x18: ("The Northern Sky Deserters", [(HOKUTEN_RUMOR_READ, 1)], (HOKUTEN_STORY, HOKUTEN_RUMOR, HOKUTEN_DONE, ALGUS_FLAG))}
+    # ReMixed's "Think Again, Hokuten": the remaster's name for the Hokuten, as BRAVE_STORY_SPELLINGS gives it.
+    0x18: ("Think Again, Northern Sky", [(HOKUTEN_RUMOR_READ, 1)], (HOKUTEN_STORY, HOKUTEN_RUMOR, HOKUTEN_DONE, ALGUS_FLAG))}
+# The towns whose bars list each of ReMixed's rumors: its WLDCORE table at 0x800970AC (a u32 per rumor; ReMixed's bar
+# list, WLDCORE 0x8007206C, reads its address from 0x80096A4C), bit 0x4000 >> town, town as the world map numbers it
+# (0 Lesalia ... 9 Dorter ... 14 Sal Ghidos). The remaster keeps vanilla's rows of it (0x7BE620) and tests them the same
+# way (0x36F53C), so the masks go to the code mod as they are. Rash of Thefts: Lesalia, Gariland, Gollund; A Call for
+# Guards: Dorter (War of the Lions has them at Gollund and Dorter); seen in ReMixed's bar on the PS1, 2026-12-04.
+REMIXED_RUMOR_TOWNS, REMIXED_RUMOR_TOWNS_BASE, ALL_TOWNS = 0x800970AC, 0x80067000, 0x7FFF
+
+
+def remixed_rumor_towns(wldcore: bytes, message: int) -> int:
+    """The towns ReMixed lists its rumor in (REMIXED_RUMOR_TOWNS), checked to be some of the fifteen."""
+    at = REMIXED_RUMOR_TOWNS - REMIXED_RUMOR_TOWNS_BASE + 4 * message
+    towns = int.from_bytes(wldcore[at:at + 4], "little")
+    if not towns or towns & ~ALL_TOWNS:
+        raise SystemExit(f"ReMixed's rumor 0x{message:X} has towns 0x{towns:X} (WLDCORE 0x{REMIXED_RUMOR_TOWNS:X})")
+    return towns
 # Their Gossip rows after the postings, in this order, so the rows earlier builds shipped keep their numbers (Fort
 # Zeakden's 42 from 0.9.1, Balthier's 43 and 44 from 0.9.46; the deserters' 48 after 0.9.46).
 REMIXED_RUMOR_ROWS = {message: MISSION_RUMORS + len(MISSIONS) + k for k, message in enumerate(REMIXED_RUMORS)}
@@ -7294,6 +7458,9 @@ def write_scenario_texts(cfg: dict, written: list[tuple[list[int], int, list]]) 
     for key, (event, first, lines) in texts.items():
         entries = []
         for k, (speaker, text) in enumerate(lines):
+            if len(text.encode()) > LINE_BYTES_MOST:
+                sys.exit(f"line {k + 1} of event {event}'s text is {len(text.encode())} bytes, past the "
+                         f"{LINE_BYTES_MOST} the remaster draws whole (LINE_BYTES_MOST): {text[:60]!r}")
             entries.append(f"- Id: {first + k}\n  Line: {json.dumps(text)}\n  Speaker:\n    Type: 24\n"
                            f"    Value: {speakers.get(speaker, 0)}\n    TypeName: \n  VoiceSoundPath: ''\n"
                            f"  ShowType: Normal\n  ShortVoiceSoundPath: ''\n  IsShortened: false\n")
@@ -7964,6 +8131,8 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
         battle_new = files.get("BATTLE.BIN")[1]
         entd = b"".join(files.get(p)[1] for p in ENTD_FILES)
         world = files.get("WORLD/WORLD.BIN")[1]
+        wldcore = files.get("WORLD/WLDCORE.BIN")[1]
+    rumor_towns = {row: remixed_rumor_towns(wldcore, message) for message, row in REMIXED_RUMOR_ROWS.items()}
     lengths = battle_new[EVENT_LENGTHS - BATTLE_BASE:EVENT_LENGTHS - BATTLE_BASE + 256]
     shipped = REMIXED_SCENARIOS | TAVERN_EVENTS  # what presets may run: the scenarios and the tavern's events
     idle = idle_presets(presets, shipped)
@@ -8067,6 +8236,7 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
     objects_dropped = 0  # 3D-object instructions on maps the build makes looks for (MAP_OBJECT_USE)
     graphics_rerouted = 0  # LoadEVTCHR instructions moved to ReMixed-only copies of redrawn graphics
     twin_named = 0  # PSP-script lines named from their PSX twins (script_twins)
+    unit_named = 0  # lines neither script names, named by the unit beside them (unit_speakers)
     remounted = 0  # battles whose run seats ReMixed's riders on their mounts (seat_riders)
     self_patches: dict[int, int] = {}  # event -> PATCH_NEXTs into a SET of their own variable left out
     messages_audited = dynamic_messages = message_closes = midscene_joins = postbattle_erases = hidden_adds = 0
@@ -8368,6 +8538,8 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
                 sys.exit(f"ReMixed's event 0x{theirs:X} shows a named line by units of other characters: "
                          + "; ".join(mixed) + " (EVENT_CODE_RUNS)")
             lines = [remixed_line(m, markup=theirs in SLOTTED) for m in messages]
+            for n in LAID_OUT.get(theirs, ()):  # its line breaks and colours kept, paged as the PS1 pages it
+                lines[n - 1] = remixed_line(messages[n - 1], markup=True)
             closed_lines[ours] = {n for n, m in enumerate(messages, 1)
                                   if m.endswith(bytes([0xFF])) and MENU_START not in m and lines[n - 1][1].strip()}
             for body, heading in credit_headings.items():
@@ -8406,13 +8578,16 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
                 whole = whole | NOTICE_MESSAGES[theirs]  # the notice dismisses itself after its allotted time
             if theirs == DEPTHS:  # whole in one box each: pages would wait between them, and lose their slots' numbers
                 whole = whole | DEPTHS_NOTICES | DEPTHS_INFO
-            lines, pages = paged_lines(lines, whole, len(messages))
+            lines, pages = paged_lines(lines, whole, len(messages), LAID_OUT.get(theirs))
             patches = [p for p in EVENT_CODE_PATCHES.get(theirs, []) if isinstance(p, tuple)]
             # the twins as the shipped code runs: a patch can change which line a MESSAGE shows (0x11B's KNIGHT_SORRY)
             twins = script_twins(patched_instructions(raw_code, lengths, [*story_reads(theirs)[1:], *patches]), lengths)
             if theirs not in SLOTTED:
                 lines, made = twin_speakers(lines, twins, pages)
                 twin_named += made
+                lines, made = unit_speakers(patched_instructions(raw_code, lengths, patches), lengths, lines, pages,
+                                            twins)
+                unit_named += made
             fixed = patched_instructions(raw_code, lengths, [*story_reads(theirs), *patches])
             speakers = [speaker for speaker, _ in lines[:len(messages)]]
             slips = (ramza_box_slips(fixed, lengths, speakers)
@@ -8429,7 +8604,18 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
         if theirs in SLOTTED and lines:  # its lines with slots, and its messages as slots show them (SLOTS_FILE)
             for n, m in enumerate(messages, 1):
                 speaker, text = remixed_line(m, slots=True, markup=True)
-                if n > len(lines) or n in pages or (speaker, text) == remixed_line(m, markup=True):
+                if n > len(lines) or (speaker, text) == remixed_line(m, markup=True):
+                    continue
+                if n in pages:
+                    # A paged line's slots aren't filled in, as its pages are cut by length; a laid-out one's
+                    # (LAID_OUT) are cut between its rows whatever its slots hold, so the page with them is templated
+                    # when it's the only one (the slots' words go in order): the zodiac chart's cost.
+                    rows = LAID_OUT.get(theirs, {}).get(n)
+                    parts = split_rows(changed_line(theirs, text), rows) if rows else []
+                    held = [k for k, part in zip([n, *pages[n]], parts) if "{" in part]
+                    if len(parts) == 1 + len(pages[n]) and len(held) == 1 and not speaker:
+                        templated[held[0]] = parts[[n, *pages[n]].index(held[0])]
+                        laid_out.append(held[0])
                     continue
                 text = changed_line(theirs, text)  # the text shown is this one (the Wheel's top line)
                 if "{" in speaker:  # a name line made of slots (a unit's card): shown at the line's start
@@ -8717,6 +8903,7 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
     done.append(f"{objects_dropped} 3D-object instruction(s) on the build's own map looks made waits")
     done.append(f"{graphics_rerouted} LoadEVTCHR instruction(s) routed to ReMixed-only redraws")
     done.append(f"{twin_named} PSP-script line(s) named from their PSX twins")
+    done.append(f"{unit_named} line(s) named by the unit whose portrait shows them")
     done.append(f"{remounted} battle(s) seating ReMixed's riders on their mounts as they begin (seat_riders)")
     done.append(f"{sum(self_patches.values())} PATCH_NEXT(s) into a SET of their own variable left out "
                 f"({', '.join(f'0x{e:X}' for e in sorted(self_patches)) or 'none'}; self_patched_sets)")
@@ -8799,10 +8986,11 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
         events = sorted(REMIXED_SCENARIOS[e] for e, back in MENU_BATTLES.items() if REMIXED_SCENARIOS[back] == s)
         data += b"".join(v.to_bytes(2, "little") for v in (s, first_formation, second_formation)) + bytes([len(events)])
         data += b"".join(e.to_bytes(2, "little") for e in events)
-    # Ordinary rumors the code mod gates itself: rumor, minimum story progress, required-set flag, and two
-    # required-clear flags. Unlike Postings, these cannot be accepted with Start.
+    # Ordinary rumors the code mod gates itself: rumor, minimum story progress, required-set flag, two required-clear
+    # flags, and the towns whose bars list it (ReMixed's, REMIXED_RUMOR_TOWNS). Unlike Postings, these cannot be
+    # accepted with Start.
     data += len(CONDITIONAL_RUMORS).to_bytes(2, "little") + b"".join(
-        b"".join(v.to_bytes(2, "little") for v in (rumor, *conditions))
+        b"".join(v.to_bytes(2, "little") for v in (rumor, *conditions, rumor_towns[rumor]))
         for rumor, conditions in sorted(CONDITIONAL_RUMORS.items()))
     # The units a map reload brings in where ReMixed's code names the entry (MAP_RELOAD): (the mod's scenario, the
     # entry asked, its 16 units), for the code mod to hand to that scenario's reload of that entry.
@@ -11654,7 +11842,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.88"
+RELEASE_VERSION = "0.9.89"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:

@@ -5,11 +5,20 @@
 # until it's answered (tools/build_mod.py DEPTHS_NOTICES). PS1 reference frames: work/psx/run/shots d2-*, z1-z7.
 # Straight into the Completion Points room from the world map (scenario 0x1B4; flag 0x2D0 set, as from the Tavern's
 # posting), no CP and the first clear not counted yet (var 0x6C 0), a treasure and a land found (0x320, 0x350) for the
-# sale. The steps are the trace's offsets (a MESSAGE's, op 0x10; 4 past event436.e's): 0x13FE the first-clear bonus,
-# 0x1456 the hub's menu, 0x158D the sale's question, 0x160D Spend CP's, 0x096A/0x106D the unit list, 0x0456 a unit's
-# actions, 0x04E9 Transmigration's grades, 0x0FCA "Insufficient CP.". Each shot comes seconds after its box opened, with
-# no key pressed since. The notices' cases wait at the game's own speed: a wait at ×5 that ran past the first notice
-# (the first run's, on the wrong offset) saw it close unpressed after a second. Run with
+# sale. The steps are the trace's offsets (a MESSAGE's, op 0x10; 4 past event436.e's): 0x13B9 the first-clear bonus,
+# 0x1411 the hub's menu, 0x1548 the sale's question, 0x15C8 Spend CP's, 0x0925/0x1028 the unit list, 0x0468 a unit's
+# actions, 0x04FB Transmigration's grades, 0x0F85 "Insufficient CP.", 0x0849 and 0x0866 the zodiac chart's two pages
+# (they moved on 2026-12-03 with the chart's pages). Each shot comes seconds after its box opened, with no key pressed
+# since. The notices' cases wait at the game's own speed: a wait at ×5 that ran past the first notice (the first run's,
+# on the wrong offset) saw it close unpressed after a second. Last, Change Zodiac Sign's chart (PS1: z4, one box of 14
+# rows to the menu's left), in two pages of 7 rows cut between rows (tools/build_mod.py LAID_OUT), where it came in five
+# cut mid-row. Its first page (headings and six signs) types in the narration layer, centred, under the 14-row sign
+# menu, also centred, so it can't be seen while a sign is picked (zodiac-menu; so too with the five pages: a follow-up);
+# a sign picked, the second page (the other six and the cost, which lost its number) types, taking 7 s for its icons,
+# and goes a second later for "Success!" (zodiac-chart-2, shot as "Cost: 25 CP" has typed). Whole it was cut and drawn
+# as raw tags (LINE_BYTES_MOST). The unit's menu is waited on each time it shows (typed in full): a wait counts its
+# pattern's matches from the case's start, so one wait at the second showing took the first and pressed too early. Run
+# with
 #   python -I tools/quick_test.py --restart --stop tests/quick/depths-notices.txt
 name The Depths' first-clear notice waits for a press
 fast-forward off
@@ -20,59 +29,71 @@ setvar 0x320 1
 setvar 0x350 1
 send trace on
 scenario 0x1B4
-wait log "step 0x13FE op 0x10" timeout=120
+wait log "step 0x13B9 op 0x10" timeout=120
 wait seconds 8
 shot award
 send state
 expect var 0x7E 200
 key RETURN
 name The CP box stays over the hub's menu
-wait log "step 0x1456 op 0x10" timeout=30
+wait log "step 0x1411 op 0x10" timeout=30
 wait seconds 10
 shot hub
 wait seconds 6
 shot hub-later
 name The sale's summary stays beside its question
 key RETURN
-wait log "step 0x158D op 0x10" timeout=30
+wait log "step 0x1548 op 0x10" timeout=30
 wait seconds 14
 shot sale
 wait seconds 6
 shot sale-later
 expect var 0x7E 200
 key RETURN
-wait log "step 0x1456 op 0x10" timeout=30
+wait log "step 0x1411 op 0x10" timeout=30
 expect var 0x7E 230
 wait seconds 10
 shot hub-after-sale
 name Spend CP's menus keep the CP box over them
 key DOWN wait=1
 key RETURN
-wait log "step 0x160D op 0x10" timeout=30
+wait log "step 0x15C8 op 0x10" timeout=30
 wait seconds 14
 shot spend-cp
 key RETURN
-wait log "step 0x(96A|106D) op 0x10" timeout=30
+wait log "step 0x(925|1028) op 0x10" timeout=30
 wait seconds 30
 shot unit-list
 key RETURN
-wait log "step 0x456 op 0x10" timeout=30
-wait seconds 10
+wait log "step 0x468 op 0x10" timeout=30
+wait log "Learn Abilities Cancel. typed in full" timeout=30
 shot unit-actions
 name A notice in Transmigration waits for a press
 fast-forward off
 key RETURN
-wait log "step 0x4E9 op 0x10" timeout=30
+wait log "step 0x4FB op 0x10" timeout=30
 wait seconds 16
 shot transmigration
 key DOWN times=5 wait=0.7
 key RETURN
-wait log "step 0xFCA op 0x10" timeout=30
+wait log "step 0xF85 op 0x10" timeout=30
 wait seconds 8
 shot insufficient-cp
 send state
 expect var 0x7E 230
 key RETURN
-wait seconds 6
+wait log "Learn Abilities Cancel. typed in full" timeout=30
+wait seconds 1
 shot after-notice
+name Change Zodiac Sign's chart pages between its rows, its cost filled in
+key DOWN wait=1
+key RETURN
+wait log "step 0x849 op 0x10" timeout=30
+wait log "Pisces Cancel. typed in full" timeout=60
+wait seconds 1
+shot zodiac-menu
+key RETURN
+wait log "step 0x866 op 0x10" timeout=30
+wait log "Cost: 25 CP. typed in full" timeout=30
+shot zodiac-chart-2
 send trace off

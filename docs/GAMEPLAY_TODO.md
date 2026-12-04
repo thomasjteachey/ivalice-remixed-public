@@ -5,7 +5,7 @@ is, and what it waits on. The technical details (what ReMixed's code does, where
 [MECHANICS.md](MECHANICS.md) and [REMASTER.md](REMASTER.md); data held back is in
 [the build report](generated/mod-build.md).
 
-**Progress: 91% of gameplay** (110 done, 14 open: 10 small, 4 medium, 0 large). Worked out from this list by
+**Progress: 91% of gameplay** (110 done, 15 open: 11 small, 4 medium, 0 large). Worked out from this list by
 `python -I tools/todo_progress.py`, open items weighted by size (small 1, medium 3, large 15) and done ones at 2 each,
 and updated with every change to the list. Everything outside the story and display ports is ported or settled
 (the formulas ReMixed rewrote in place were the last, 2026-11-12; ReMixed's own battles writing their units back,
@@ -337,6 +337,18 @@ What the events need:
   (`tests/quick/balthier-after-1a.txt`: 0x2EC and 0xB7 set at Dorter, a scene played there, then the world map starts
   his battle by itself). Seen on the laptop (2026-11-29): with 0x2EC set, the world map started his battle at
   Dorter after a scene there. *small*
+- [x] ReMixed's tavern rumors in ReMixed's towns, under its titles (a player on Nexus, 2026-12-04: "trouble
+  triggering the rumor to get Balthier"). The mod listed all seven of ReMixed's rumors in every town, under titles of
+  its own, so Balthier's second rumor only came up on opening the same bar's list again, with nothing pointing to
+  Dorter. In ReMixed (seen in its bar on the PS1) "Rash of Thefts" is posted at Lesalia, Gariland and Gollund and "A
+  Call for Guards" at Dorter only, his battle's town; the others have towns of their own too. Built: each rumor is
+  listed only where ReMixed lists it, as "Rash of Thefts", "A Call for Guards", "Think Again, Northern Sky", "Lionel's
+  New Liege Lord", "Con Man's Bridge", "The Lionsguard" and "Dangerous Criminals". Seen in the hidden PC game
+  (2026-12-04), each bar beside ReMixed's on the PS1 with the same rumors posted: Gariland lists Rash of Thefts and,
+  once it's read, still no call for guards (`tests/quick/balthier-rumors.txt`); Dorter lists A Call for Guards, whose
+  text sets his battle's flag, and Lionel's New Liege Lord (`balthier-call.txt`); Eagrose lists Dangerous Criminals
+  and Think Again, Northern Sky (`remixed-rumors.txt`). One difference left: ReMixed lists those last two the other
+  way round, as the remaster orders the list by row and the mod keeps the rows earlier builds gave them. *small*
 - [ ] The world map in chapters 2-4 of a game that played side chapter 1-A (found 2026-11-28, with Balthier's battle
   above): 1-A's mark stays set for good once it's taken, as in ReMixed, and the mod read it alone as "1-A is running".
   So after 1-A every world map said "Continue Chapter 1-A.", greyed no road, had no objective marker and kept its
@@ -559,6 +571,29 @@ Everything else ReMixed's gameplay changes is ported or settled (Done), or waits
 or the story port (below). The formulas ReMixed rewrote in place were ported on 2026-11-12 (Done; to see in a
 battle, Testing).
 
+- [x] Brave Story froze in its seventh round once the enemy's Zalbag fell (a tester, 2026-12-04: he turned to a
+  crystal "instead of the next enemy", then no turn list, as if a scene ran). The crystal is ReMixed's: that round
+  brings the next enemy in where Elmdor, Celia and Lede fall, but Zalbag's fall plays a short scene that turns his
+  body to a crystal, on the PS1 as in the port. The freeze was the port's: since 0.9.37 a body gone to a crystal or a
+  treasure chest still counted as a fallen unit in ReMixed's battles, so the round's "Zalbag has fallen" condition
+  held again at every check and the scene played over and over, the battle never going on. ReMixed's own check stops
+  counting a body once it's gone (on the PS1 the scene ran once in four minutes of turns), and the port's does now,
+  but in a battle continued from a save of 0.9.33 or earlier, the case that rule was made for. That covers every
+  battle of ReMixed's whose events watch a unit that becomes a crystal or a chest. Seen on the laptop
+  (`tests/quick/brave-story-zalbag-rounds.txt`, the player's own Zalbag in the party): the scene once, then Elmdor's
+  turn; before the fix it came three times in 30 seconds.
+- [x] The player's own Zalbag stood among Brave Story's enemies after a round handed on (the same tester): ReMixed's
+  own slip, kept. Its rounds keep the party's places between them, and its scenes from the third round on reuse one of
+  those places for their messages, so the second unit placed in the formation comes back on the far edge among the
+  enemies, on the PS1 too (in its third and seventh rounds). It's whoever was placed second, not Zalbag as such; the
+  same case checks the port puts that unit where the PS1 does.
+- [x] Fallen party members can't be revived between Brave Story's rounds and show "lvl ??" and "???" HP (the same
+  tester, earlier): ReMixed's rule for its missions. A party member whose death counter runs out in one stays down
+  for the rest of the mission and is back after it. The port draws such a unit's stats as "???", where the PS1 leaves
+  it out of the battle's lists (not compared by sight).
+- [ ] Zalbag in the party with no monster before him in the roster crashed a battle's setup on the laptop (Brave
+  Story, 2026-12-04). The party was the test's own copies of Ramza remade as Zalbag and generics, not a recruited
+  Zalbag, so whether a real game can meet it isn't known yet. *small*
 - [x] Zalbag's AI never used Blade of Ruin (a tester, 2026-12-03, across a full playthrough, asking whether its
   abilities are marked for the AI's use). They are, as in ReMixed, and the port plays them as ReMixed does. In every
   battle he fights in, he learns them at random as the battle sets him up: his JP comes from his Squire level, and each

@@ -254,7 +254,7 @@ def scenario_reloads(data: bytes | None = None) -> dict[tuple[int, int], bytes]:
     battles, at = u16(at), at + 2  # battles set up after their scene
     for _ in range(battles):
         at += 7 + 2 * data[at + 6]
-    at += 2 + 10 * u16(at)  # conditional rumors
+    at += 2 + 12 * u16(at)  # conditional rumors (with their towns)
     if at >= len(data):
         return {}
     size = 4 + 16 * UNIT_BYTES

@@ -8400,8 +8400,21 @@ internal static unsafe class SelfTest
         emptyActor[0] = 0;
         Check($"an absent roster-backed actor cannot satisfy HP <= 0: absent {absentHp}, present delegates {presentHp}",
               absentHp == 0 && presentHp == -1);
-        // A fallen unit whose body is gone (Hirame, a Treasure here, HP 0): the remaster's checker no longer finds
-        // it, so "HP at most 0" and "HP at least 1" are the mod's own for it; a unit still on the field delegates.
+        // A fallen unit whose body is gone (Hirame, a Treasure here, HP 0): in an ordinary battle its HP conditions
+        // go to the remaster's checker, which no longer finds it, so they stop holding, as ReMixed's do (Brave Story's
+        // seventh round: set 4 watched the enemy Zalbag that its own event makes a crystal, and held at every walk).
+        var chestOrdinary = Test(6, 0x93, 0);
+        hirame[0x62] = 0;
+        hirame[0x61] = 0x40; // Crystal, status 1
+        var crystalOrdinary = Test(6, 0x93, 0);
+        hirame[0x61] = 0;
+        hirame[0x62] = 0x01;
+        Check($"a fallen unit whose body is gone, in an ordinary battle: a treasure chest's HP <= 0 {chestOrdinary}, a "
+              + $"crystal's {crystalOrdinary} (the game's checker)", chestOrdinary == -1 && crystalOrdinary == -1);
+        // In a battle continued from a save with no battle mark (0.9.33 and earlier), whose conditions came back after
+        // the bodies went, "HP at most 0" and "HP at least 1" are the mod's own for it; a unit still on the field
+        // delegates.
+        RemixedScenarios.GoneBodiesFall = true;
         var chestFallen = Test(6, 0x93, 0);
         var chestStands = Test(5, 0x93, 1);
         hirame[0x62] = 0;
@@ -8409,9 +8422,10 @@ internal static unsafe class SelfTest
         var crystalFallen = Test(6, 0x93, 0);
         hirame[0x61] = 0x20; // Dead: its body still there
         var bodyThere = Test(6, 0x93, 0);
+        RemixedScenarios.GoneBodiesFall = false;
         hirame[0x61] = 0;
         hirame[0x62] = 0x01;
-        Check($"a fallen unit whose body is gone: a treasure chest's HP <= 0 {chestFallen}, HP >= 1 {chestStands}; a "
+        Check($"a fallen unit whose body is gone, its battle continued from an old save: a treasure chest's HP <= 0 {chestFallen}, HP >= 1 {chestStands}; a "
               + $"crystal's HP <= 0 {crystalFallen}; a body still there delegates {bodyThere}",
               chestFallen == 1 && chestStands == 0 && crystalFallen == 1 && bodyThere == -1);
         // 1-A's Agrias, ReMixed's 0x22: the scene's actor (unit 11, sprite set 0x1E, battle id 0x90, off the field) and the
@@ -8784,8 +8798,9 @@ internal static unsafe class SelfTest
         // bar lists from made-up variables, and which one is under a made-up rumor list's cursor.
         static byte[] Words(params int[] values) => values.SelectMany(v => BitConverter.GetBytes((ushort)v)).ToArray();
         RemixedScenarios.Add([.. Words(0, 0, 0, 0, 0, 0, 0, 3), .. Words(23, 0x1ED, 15, 0x1B7), .. Words(27, 0x1F1, 24, 0),
-                              .. Words(28, 0x1EC, 31, 0), .. Words(0, 4, 42, 0x22, 0x2ED, 0, 0xAF),
-                              .. Words(43, 0x2C, 0, 0xB8, 0xAF, 44, 0x2C, 0x2E8, 0xB8, 0xAF, 46, 0, 0x2EB, 0, 0),
+                              .. Words(28, 0x1EC, 31, 0), .. Words(0, 4, 42, 0x22, 0x2ED, 0, 0xAF, 0x3000),
+                              .. Words(43, 0x2C, 0, 0xB8, 0xAF, 0x4140, 44, 0x2C, 0x2E8, 0xB8, 0xAF, 0x20),
+                              .. Words(46, 0, 0x2EB, 0, 0, 0x2092),
                               .. Words(0, 3, 42, 0xAE, 1, 43, 0x2E8, 1, 44, 0xB7, 1)]);
         var posted = RemixedScenarios.Postings.Count;
         var conditional = RemixedScenarios.ConditionalRumors.Count;
@@ -8804,49 +8819,53 @@ internal static unsafe class SelfTest
         vars[RemixedScenarios.ClearedFlag] = 1;
         var newGamePlus = (listed(23, 6), listed(27, 6), listed(28, 6));
         vars.Remove(RemixedScenarios.ClearedFlag);
-        // Fort Zeakden's squatters (REMIXED_RUMORS): listed from chapter 3 while the branch is open (0x2ED, Hirame saved),
-        // its text sets 0xAE (the branch's start waits on it) and it stays listed, until the branch is taken (0x2ED clear).
+        // Fort Zeakden's squatters (REMIXED_RUMORS, "Dangerous Criminals"): listed from chapter 3 while the branch is open
+        // (0x2ED, Hirame saved), in ReMixed's towns (Eagrose, 2, and Riovanes), its text sets 0xAE (the branch's start
+        // waits on it) and it stays listed, until the branch is taken (0x2ED clear).
         var write = RemixedScenarios.WriteVariable;
         RemixedScenarios.WriteVariable = (id, value) => vars[id] = value;
         vars[RemixedScenarios.StoryProgress] = 0x21;
         vars[0x2ED] = 1;
-        var beforeChapter3 = listed(42, 15);
+        var beforeChapter3 = listed(42, 2);
         vars[RemixedScenarios.StoryProgress] = 0x22;
-        var branchOpen = listed(42, 15);
+        var branchOpen = (listed(42, 2), listed(42, 6));
         RemixedScenarios.RumorLeft();
         RemixedScenarios.RumorRead(42);
-        var squattersRead = (vars.GetValueOrDefault(0xAE), listed(42, 15));
+        var squattersRead = (vars.GetValueOrDefault(0xAE), listed(42, 2));
         vars[0x2ED] = 0;
-        var branchTaken = listed(42, 15);
+        var branchTaken = listed(42, 2);
         // The Greene family's bridge: no story point, no flag to be clear (0), listed once 1-A's 0x0F5 has set 0x2EB.
         vars.Clear();
-        var greeneBefore = listed(46, 6);
+        var greeneBefore = listed(46, 7);
         vars[0x2EB] = 1;
-        var greene = listed(46, 6);
-        // Balthier's rumors: the thefts from story 0x2C, Bervenia's gift once the thefts' text set 0x2E8, whose own text
-        // sets 0xB7 (his battle at Dorter); both gone once he's joined (0xB8).
+        var greene = listed(46, 7);
+        // Balthier's rumors: Rash of Thefts from story 0x2C (at Gollund, 8, as ReMixed lists it), A Call for Guards
+        // once the thefts' text set 0x2E8, only at Dorter (9), whose own text sets 0xB7 (his battle at Dorter); neither
+        // in the other's towns, and both gone once he's joined (0xB8).
         vars.Clear();
         vars[RemixedScenarios.StoryProgress] = 0x2B;
-        var beforeWhistle = (listed(43, 9), listed(44, 9));
+        var beforeWhistle = (listed(43, 8), listed(44, 9));
         vars[RemixedScenarios.StoryProgress] = 0x2C;
-        var afterWhistle = (listed(43, 9), listed(44, 9));
+        var afterWhistle = (listed(43, 8), listed(44, 9));
         RemixedScenarios.RumorLeft();
         RemixedScenarios.RumorRead(43);
         var thefts = (vars.GetValueOrDefault(0x2E8), listed(44, 9), vars.GetValueOrDefault(0xB7));
+        var elsewhere = (listed(43, 9), listed(44, 8), listed(44, 6));
         RemixedScenarios.RumorRead(44);
         var gift = vars.GetValueOrDefault(0xB7);
         vars[0xB8] = 1;
-        var balthierJoined = (listed(43, 9), listed(44, 9));
+        var balthierJoined = (listed(43, 8), listed(44, 9));
         var codes = RemixedScenarios.RumorCodes.Count;
         RemixedScenarios.RumorLeft();
         RemixedScenarios.RumorCodes.Clear();
         RemixedScenarios.WriteVariable = write;
         RemixedScenarios.ReadVariable = read;
         Check($"Balthier's rumors ({codes} codes): before the grass-whistle scene {beforeWhistle}, after it {afterWhistle}; "
-              + $"the thefts read: 0x2E8 {thefts.Item1}, Bervenia's gift listed {thefts.Item2}, 0xB7 {thefts.Item3}; the gift "
-              + $"read: 0xB7 {gift}; Balthier joined {balthierJoined}",
+              + $"the thefts read: 0x2E8 {thefts.Item1}, the call listed {thefts.Item2}, 0xB7 {thefts.Item3}; the call "
+              + $"read: 0xB7 {gift}; at Dorter the thefts, at Gollund and Gariland the call {elsewhere}; Balthier joined "
+              + $"{balthierJoined}",
               codes == 3 && beforeWhistle == (0, 0) && afterWhistle == (1, 0) && thefts == (1, 1, 0) && gift == 1
-              && balthierJoined == (0, 0));
+              && elsewhere == (0, 0, 0) && balthierJoined == (0, 0));
         int[] ids = [0, 1, 27, 23];
         var list = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(RemixedScenarios.ListEntriesAt + 16);
         var entries = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed((nuint)(ids.Length * RemixedScenarios.ListEntryBytes));
@@ -8895,7 +8914,7 @@ internal static unsafe class SelfTest
         Check($"the Fort Zeakden rumor: {conditional} conditional rows; before chapter 3 {beforeChapter3}, the branch open "
               + $"{branchOpen}, read: 0xAE {squattersRead.Item1} and still listed {squattersRead.Item2}, the branch taken "
               + $"{branchTaken}; the Greene family's bridge before 1-A's 0x2EB {greeneBefore}, after it {greene}",
-              conditional == 4 && beforeChapter3 == 0 && branchOpen == 1 && squattersRead == (1, 1) && branchTaken == 0
+              conditional == 4 && beforeChapter3 == 0 && branchOpen == (1, 0) && squattersRead == (1, 1) && branchTaken == 0
               && greeneBefore == 0 && greene == 1);
         {
             // A battle continued with no mark (RemixedScenarios.LoadedBattle: a save from before 0.9.34, or the game's

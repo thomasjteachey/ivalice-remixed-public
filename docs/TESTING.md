@@ -276,8 +276,11 @@ battle). The formation helper (`harness.formation`, quick_test's `formation`) no
 try. If a test would still take minutes, make it fast first (a shortcut in the harness or a case's setup), then run it.
 
 Each case prints one `PASS` or `FAIL` line per expectation and a final elapsed time. Case files use one small command
-per line: `scenario`, `setvar`, `send`, `advance`, `formation`, `defeat`, `key`, `shot`, `poke unit`, `ride`,
-`wait unit|entry|log|world|seconds`, `expect unit|entry|roster|var|peek` and `show slots|roster|units|sprites`
+per line: `scenario`, `setvar`, `addvar`, `send`, `advance`, `formation`, `defeat`, `key`, `shot`, `poke unit`, `ride`,
+`wait unit|entry|log|world|seconds`, `expect unit|entry|roster|var|peek|log-count` and `show slots|roster|units|sprites`
+(`addvar 0x32 5` steps a mission in rounds on to a later round's entry, whose entries are consecutive;
+`expect log-count "condition set 4 fires" 1 2` wants that many mod-log lines so far, a set fired once and not at
+every check: `tests/quick/brave-story-zalbag-rounds.txt`; a battle unit's `x` and `y`, its tile, match too)
 (`defeat job=0x29` downs the units that match instead of the enemies; `expect peek +0x2FCF86C 29 00 00 00` wants
 those bytes at an address in the game's image, and `expect peek [[+0x3CC96B8]+0x24280]+0x24 02 00 00 00` at one behind
 pointers, as `send peek` takes it (the redrawn map's first animation running: `tests/quick/eagrose-gate-arrival.txt`);

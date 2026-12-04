@@ -462,6 +462,91 @@ class VariableWriteTests(unittest.TestCase):
         self.assertEqual([40, 58], self.numbers(self.both_ways(bytes([0x0C, 0x07]))))
 
 
+class PickedLineTests(unittest.TestCase):
+    """0x107, Luso's thanks after Araguay Woods: Ramza's answer is message 26, less 2 after a roster check (B2 71 00 02
+    00), in the PSP script (PSX: 25, then 23). Neither had a speaker's name."""
+
+    @staticmethod
+    def lengths() -> bytes:
+        lengths = bytearray(256)
+        for op, size in {0x10: 14, 0x51: 5, 0xAE: 4, 0xAF: 4, 0xB2: 4, 0xC7: 3, 0xE6: 2}.items():
+            lengths[op] = size
+        return bytes(lengths)
+
+    @staticmethod
+    def message(number: int, unit: int = 0x02, style: int = 0x11) -> bytes:
+        return bytes([0x10, 0x10, style]) + number.to_bytes(2, "little") + bytes([unit]) + bytes(9)
+
+    @staticmethod
+    def set_var(var: int, value: int) -> bytes:
+        return bytes([0xAE, var, 0]) + value.to_bytes(2, "little")
+
+    def answer(self) -> bytes:
+        """ReMixed's: the script's flag picks 26 or 25, a roster check takes 2 off, and the MESSAGE shows var 0x71."""
+        return (build_mod.SCRIPT_VERSION[0] + bytes([0x01]) + self.set_var(0x71, 26) + bytes([0x03])
+                + self.set_var(0x71, 25) + bytes([0x04, 0xC7, 0xC1, 0x76, 0x00, 0x01, 0xB2, 0x71, 0x00, 0x02, 0x00, 0x04,
+                                                  0xE6, 0x42, 0x71]) + self.message(0xFFFF))
+
+    def test_a_subtraction_is_followed(self) -> None:
+        shown, choices = [], {}
+        build_mod.message_numbers(self.answer().replace(*build_mod.SCRIPT_VERSION), self.lengths(), shown, choices)
+        self.assertEqual([24], [number for _, number in shown])
+        self.assertEqual([(0x71, frozenset({24, 26}))], list(choices.values()))
+
+    def test_each_choice_has_its_twin(self) -> None:
+        self.assertEqual({24: 23, 26: 25}, build_mod.script_twins(self.answer(), self.lengths()))
+
+    def test_bare_lines_take_their_units_speaker(self) -> None:
+        # 0x107's Luso (unit 0x90): "Thanks again for the help, Ramza!..." names him, "Huh, it has?" doesn't
+        code = self.message(1, 0x90) + self.message(2, 0x90) + self.message(3, 0x90, style=0x63) + self.message(4, 0xFF)
+        lines = [("Luso", "Thanks again"), ("", "Huh, it has?"), ("", "A notice"), ("", "Unit 0xFF")]
+        out, named = build_mod.unit_speakers(code, self.lengths(), lines, {}, {})
+        self.assertEqual(["Luso", "Luso", "", ""], [speaker for speaker, _ in out])
+        self.assertEqual(1, named)
+
+    def test_a_unit_of_two_speakers_names_no_one(self) -> None:
+        # 0x105: Argath's unit shows Tietra's "Delita!" too
+        code = self.message(1, 0x07) + self.message(2, 0x07) + self.message(3, 0x07)
+        lines = [("Argath", "My own house"), ("Tietra Heiral", "Delita!"), ("", "At least, until my grandfather")]
+        self.assertEqual("", build_mod.unit_speakers(code, self.lengths(), lines, {}, {})[0][2][0])
+
+    def test_a_name_and_its_full_one_are_one_speaker(self) -> None:
+        # 0x105: "Alma Beoulve" first, then "Alma"
+        code = self.message(1, 0x30) + self.message(2, 0x30) + self.message(3, 0x30)
+        lines = [("Alma Beoulve", "Ramza, you've come home!"), ("Alma", "Tietra puts on a brave face"), ("", "Ramza...")]
+        self.assertEqual("Alma", build_mod.unit_speakers(code, self.lengths(), lines, {}, {})[0][2][0])
+
+    def test_a_line_in_a_box_takes_its_openers_speaker(self) -> None:
+        code = self.message(1, 0x90) + bytes([0x51, 0x01]) + (2).to_bytes(2, "little") + bytes(2)
+        lines = [("Luso", "Thanks again"), ("", "Huh, it has?")]
+        self.assertEqual("Luso", build_mod.unit_speakers(code, self.lengths(), lines, {}, {})[0][1][0])
+
+
+class LaidOutPageTests(unittest.TestCase):
+    """split_rows pages a laid-out line (LAID_OUT) as the PS1 does: at two blank rows, and every so many rows."""
+
+    def test_the_welcome_pages_as_on_the_ps1(self) -> None:
+        # 0x0A2's welcome: "...* No Future: 99", two blank rows, "You don't have to spend...", 8 rows to the PS1's box
+        rows = [f"row {k}" for k in range(1, 11)]
+        text = "\n".join(rows) + "\n\n\nYou don't have to spend\nall of your CP\n\n\nWhenever\n\nWe hope"
+        self.assertEqual(["\n".join(rows[:8]), "row 9\nrow 10", "You don't have to spend\nall of your CP",
+                          "Whenever\n\nWe hope"], build_mod.split_rows(text, 8))
+
+    def test_a_page_starts_with_no_blank_row(self) -> None:
+        self.assertEqual(["a\nb", "c"], build_mod.split_rows("a\nb\n\nc", 2))
+
+    def test_the_chart_pages_between_rows_and_keeps_its_spaces(self) -> None:
+        # 0x0A3's Change Zodiac Sign chart, 14 rows, two pages of 7: its headings' leading space kept
+        signs = [f"<icon={450 + k}>  <icon=451>" for k in range(12)]
+        chart = " ?     ♥     ×\n" + "\n".join(signs) + "\nCost: {n} CP"
+        self.assertEqual([" ?     ♥     ×\n" + "\n".join(signs[:6]), "\n".join(signs[6:]) + "\nCost: {n} CP"],
+                         build_mod.split_rows(chart, build_mod.LAID_OUT[0xA3][36]))
+
+    def test_a_colour_split_across_pages_stops_the_build(self) -> None:
+        with self.assertRaises(ValueError):
+            build_mod.split_rows("<color=61>a\nb</color>", 1)
+
+
 class RemixedGlyphTests(unittest.TestCase):
     """ReMixed's two-byte glyphs as its font draws them (REMIXED_TEXT_PAIRS), in plain and markup lines."""
 

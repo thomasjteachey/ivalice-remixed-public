@@ -8,7 +8,9 @@
 # Ramza (the formation's one unit, battle id 0x01: during the opening no unit has the player's-to-command bit yet, and
 # the guests Hirame and Wright are 0x90 and 0x91) is put in that door and the door phase forced (5), as the battle's
 # conditions would start it once the knights come out; a frame a second (door-NNNN.png) from the knight's first line
-# to the answer, and the answer must be 33. Run with --restart.
+# to the answer, and the answer must be 33. The case waits until the harness runs the request: once in two runs
+# (2026-12-03) the forced phase never ran, likely taken in place of an event the game had waiting (RemixedScenarios.Walk
+# now runs that first; the battle's own event, 886, runs all along, so "wait event none" can't tell). Run with --restart.
 name Dangerous Criminals' third door: a party unit's answer is "actually bore fruit"
 wait world depth=1 state=0 timeout=30
 copy roster 0 3 sprites=0x1E job=0x1E name_id=0x1E right_hand=0x13
@@ -26,6 +28,7 @@ poke unit battle_id=0x01 present=1 offset=0x4F hex=0605
 poke unit battle_id=0x01 present=1 offset=0x51 and=7F
 send trace on
 send event 376 5
+wait log "harness runs event 0x376 phase 5" press=RETURN every=3 timeout=60
 wait log "event 886's message 28 shown" press=RETURN every=3 timeout=90
 wait log "event 886's message (32|33) shown" press=RETURN every=3 timeout=120 film=door
 wait seconds 3

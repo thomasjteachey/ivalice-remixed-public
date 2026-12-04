@@ -1,0 +1,59 @@
+# Luso's thanks after Araguay (ReMixed's 0x107, here event 122): every line has its speaker's name. Six of Luso's
+# lines ("Huh, it has?", "Oh, right, I almost forgot!...", "Yep! I've done it before...", "Um. Well, no, not
+# exactly...", "Well, if you folks need a hand...", "Can do! Best of luck...") carry no name in either of ReMixed's
+# scripts (the PS1 shows only his portrait), and Ramza's answer when Luso doesn't join (24 with the Chocobo along, 26
+# without) took its number from a subtraction the build didn't follow, so it had no PSX twin to name it. From
+# 2026-12-03 the first take the name of the unit whose portrait shows them (tools/build_mod.py unit_speakers), the
+# second their PSX twins' (CONSTANT_ARITHMETIC, script_twins' choices). As araguay-thanks-join-screen.txt to event
+# 122, a frame a second (thanks-NNNN.png) through Luso's lines to the join screens; Boco's (the first, as on the PS1)
+# taken (Recruit, then its "JOINED!": joined-1), Luso's turned down (DOWN, RETURN), then a frame a second
+# (answer-NNNN.png) until Ramza's answer (message 24, not logged as shown: the log's text progress) starts typing, and a
+# page every 3 seconds after it (after-NNNN.png: its second page, Luso's "Can do!"). PS1 frames (the PSP
+# script, flag 0xB2 set: poke 80057922 04 from the state wm, then scenario 1D): work/psx/run/shots/ara4-*.png (to
+# the join screens), ara6-ara10 (Boco's join screen taken, Luso's turned down: ara9-quit, the answer ara9-00300 and
+# ara10-00120, "Can do!" ara10-00240); states ara4-battle (the battle begun), ara6-join (Boco's join screen).
+# Needs a fresh save (--restart).
+name Luso's thanks after Araguay names Luso's and Ramza's lines
+wait world depth=1 state=0 timeout=20
+setvar 0x6E 0x10
+setvar 0xC0 1
+setvar 0xC1 1
+setvar 0xC2 1
+setvar 0xC3 1
+setvar 0xC4 1
+setvar 0xC5 1
+setvar 0xC6 1
+setvar 0xC7 1
+setvar 0xC8 1
+setvar 0xC9 1
+setvar 0x93 1
+setvar 0x98 1
+scenario 0x79 noted
+wait log "sets its battle up after event 0x79's scene" timeout=30
+wait log "reveal treasures: map 80" press=RETURN every=1 timeout=120
+formation units=1
+wait log "condition set 0 fires" timeout=60
+wait unit battle_id=0x80 job=0x5e timeout=20
+wait unit battle_id=0x90 timeout=20
+defeat
+wait log "loading event 122" press=RETURN every=3 timeout=120
+wait log "battle end: 2 unit" press=RETURN every=3 timeout=240 film=thanks film_every=1
+wait seconds 5
+shot join-screen-1
+key RETURN
+wait log "join screen: battle id 0x80" timeout=30
+wait seconds 2
+shot joined-1
+key RETURN
+wait seconds 5
+shot join-screen-2
+key DOWN wait=1
+shot decline-chosen
+key RETURN
+wait log "text progress: .My thanks, but we need no" timeout=60 film=answer film_every=1
+wait seconds 3
+shot answer
+film after 15 every=3 press=RETURN
+advance world timeout=120
+expect roster name_id=0x38 count=0
+expect roster name_id=0x76

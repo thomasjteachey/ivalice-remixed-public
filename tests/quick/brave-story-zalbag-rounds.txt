@@ -1,0 +1,57 @@
+# Brave Story (0x1F9, ReMixed's 0x0B8) with the player's own Zalbag (sprite set 0x08, who lives and joins in
+# ReMixed's story) in a party of five; a chocobo before him in the roster, as a party of the game's own order has no
+# monster first (without one the battle's setup crashed on him: a follow-up). A tester (2026-12-04) saw in round 7
+# (Elmdor, Celia, Lede and the enemy's Zalbag, battle id 0x89, sprite set 0x08 as theirs) Zalbag turn to a crystal
+# where they waited for the next enemy, then the battle froze, no turn list, as if a scene ran. That crystal is
+# ReMixed's: set 4 (0x89's HP at most 0) runs block 4 of 0x33C (ReMixed's 0x0BE), which makes his body one. The
+# freeze was the port's: from 0.9.37 a crystal's HP counted as 0 in ReMixed's battles, so set 4 held at every walk
+# and the scene played again and again (three times in 30 s here); on the PS1 it runs once (15,000 frames watched).
+# The party's five go into battle units 16-20 (Zalbag 20, battle id 0x7B), as on the PS1; round 6's hand-off (0x338's
+# block 6, var 0x32 stepped on to round 6's entry first: the rounds' entries are consecutive) loads round 7 without
+# playing rounds 2-6. Their scenes leave var 0x71, where round 1 kept the second unit's tile, at their last message's
+# number (round 6's: 1), so each hand-off from round 3 on puts battle unit 17, whoever it is, on (1-3, 0) among the
+# enemies, as on the PS1 (round 3 (2, 0), round 7 (1, 0)): ReMixed's own slip, and the tester's other report (their
+# Zalbag "way over there with the enemy").
+name Brave Story with Zalbag in a party of five
+wait world depth=1 state=0 timeout=20
+copy roster 0 1 sprites=0x80 job=0x4A
+copy roster 0 2 sprites=0x80 job=0x4A
+copy roster 0 3 sprites=0x82 job=0x5E
+copy roster 0 4 sprites=0x08 job=0x08 name_id=8
+show roster
+scenario 0x1F9
+wait log "formation: screen open" timeout=150
+wait seconds 4
+formation units=5
+show slots
+show units
+wait log "condition set 0 fires" timeout=90
+wait log "condition set 2 fires" press=RETURN every=2 timeout=120
+wait seconds 6
+shot first-round
+show units
+send var 0x32
+addvar 0x32 5
+setvar 0x71 1
+send event 338 6
+wait unit sprites=0x1B present=1 timeout=240 press=RETURN every=3
+wait seconds 20
+shot seventh-round-scene
+show units
+advance opening timeout=120
+shot seventh-round
+show units
+expect unit battle_id=0x78 x=1 y=0
+show slots
+defeat battle_id=0x89
+wait log "condition set 4 fires" timeout=120
+wait seconds 3
+show state
+shot zalbag-falls
+wait seconds 6
+shot zalbag-crystal
+wait seconds 50
+show state
+expect log-count "condition set 4 fires" 1 2
+shot after-crystal
+show units

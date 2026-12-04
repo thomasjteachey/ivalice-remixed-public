@@ -5,11 +5,17 @@
 # flag 0x2D0 clear, as after the ending, and var 0x6C's 0x40000 set (a clear counted before: ReMixed then asks whether
 # to skip the credits, RETURN taking the choice under the cursor; without it they play whole, 6 minutes at x5), then the
 # welcome's pages at the game's own speed, a frame a second (welcome-NNNN.png), to its last page's MESSAGE (the trace's
-# steps are 4 past event434.e's offsets: its first page's at 0x93B, its last's at 0xA5D), then that page as it types
-# in, a frame a second (last-NNNN.png), until the log says it has typed in full ("...making it! ♥ - The Lion War
-# Team", 8 s on; it goes a moment later: the heart matched as one character, which quick_test can print on the
-# laptop's console, where a dropped one leaves two spaces). PS1 frames: work/psx/run/shots/tlw4-*.png (state
-# tlw4-pre). Run with --restart.
+# steps are 4 past event434.e's offsets: its first page's at 0x93B, its last's at 0x9CC), then that page as it types
+# in, a frame a second (last-NNNN.png), until the log says it has typed in full ("...making it! ♥", then " - The Lion
+# War Team" on a row of its own, logged with its tags dropped and its line breaks as spaces, so "it! ♥  - The"; it goes
+# a moment later: the heart matched as one character, which quick_test can print on the laptop's console, where a
+# dropped one leaves three spaces). From 2026-12-03 the welcome is ReMixed's six pages as the PS1 shows them, line for
+# line with its colours, in the top window (tools/build_mod.py LAID_OUT, WELCOME_STYLE); before, one run-on line at a
+# time on black.
+# The speed goes back to x1 at the skip-credits question: at x5 the remaster's fast-forward turns the top window's
+# pages by itself, and the first three went by in a second. Its RETURN comes once the question has typed in full
+# (2.5 s at x1): one before only finishes the typing, and the case stalled.
+# PS1 frames: work/psx/run/shots/tlw4-*.png (state tlw4-pre). Run with --restart.
 name The Depths' welcome ends with ReMixed's heart
 wait world depth=1 state=0 timeout=20
 setvar 0x2D0 0
@@ -18,7 +24,10 @@ send speed 5
 send trace on
 scenario 0x1B2
 wait log "scenario 0x1B2 sets up" timeout=120
-wait log "step 0x93F op 0x10" press=RETURN every=1.5 timeout=600
+wait log "text progress: .Skip Credits" press=RETURN every=1.5 timeout=600
 send speed off
-wait log "step 0xA61 op 0x10" press=RETURN every=4 timeout=120 film=welcome film_every=1
-wait log "making it! [^ ] - The Lion War Team. typed in full" timeout=30 film=last film_every=1
+wait seconds 4
+key RETURN
+wait log "step 0x93F op 0x10" timeout=60
+wait log "step 0x9D0 op 0x10" press=RETURN every=4 timeout=120 film=welcome film_every=1
+wait log "it! [^ ]  - The Lion War Team. typed in full" timeout=30 film=last film_every=1

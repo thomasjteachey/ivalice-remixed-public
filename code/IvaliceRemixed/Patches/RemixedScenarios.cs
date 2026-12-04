@@ -67,10 +67,10 @@ internal static unsafe class RemixedScenarios
     /// row), the mod's scenario, the story progress (var 0x6E) from which it's posted (0xFFFF: only by the flag) and a
     /// flag that posts it too (0: none).</summary>
     internal static readonly List<(int Rumor, int Scenario, int Progress, int Unlock)> Postings = [];
-    /// <summary>Ordinary ReMixed rumors added by the build: rumor, minimum story progress, a flag that must be set, and
-    /// two flags that must be clear (0: none). They are shown by <see cref="RumorShown"/> but cannot be accepted as
-    /// missions.</summary>
-    internal static readonly List<(int Rumor, int Progress, int Required, int Clear1, int Clear2)> ConditionalRumors = [];
+    /// <summary>Ordinary ReMixed rumors added by the build: rumor, minimum story progress, a flag that must be set, two
+    /// flags that must be clear (0: none), and the towns whose bars list it (ReMixed's: bit 0x4000 >> town, as the
+    /// game's own rumors). They are shown by <see cref="RumorShown"/> but cannot be accepted as missions.</summary>
+    internal static readonly List<(int Rumor, int Progress, int Required, int Clear1, int Clear2, int Towns)> ConditionalRumors = [];
     /// <summary>The event variables a conditional rumor's text sets as it's shown (the build's RUMOR_CODES: ReMixed's
     /// text code F5 66 F6 a F5 b F6 v, variable 10a + b = v): (rumor, variable, value). Balthier's two rumors (the first
     /// posts the second, the second opens his battle at Dorter, flag 0xB7) and Fort Zeakden's squatters (flag 0xAE, which
@@ -681,6 +681,7 @@ internal static unsafe class RemixedScenarios
         if (!reload)
         {
             ResetVictoryObservation();
+            GoneBodiesFall = false;
             _battleMarkPending = true;
             RemixedEvents.SkipChocoboResults(false);
         }
@@ -1108,7 +1109,7 @@ internal static unsafe class RemixedScenarios
         {
             foreach (var p in ConditionalRumors)
                 if (rumor == p.Rumor)
-                    return ConditionalShown(p, filter) ? (byte)1 : (byte)0;
+                    return ConditionalShown(p, filter, location) ? (byte)1 : (byte)0;
             foreach (var p in Postings)
                 if (rumor == p.Rumor)
                     return (byte)(filter != RumorsOnly && p.Scenario != TavernStorage.DispatchScenario
@@ -1144,10 +1145,13 @@ internal static unsafe class RemixedScenarios
         }
     }
 
-    /// <summary>Whether a conditional rumor is listed under the filter: the story at its progress, its required flag set
-    /// and its two flags clear (each only if it names one: 0 names none).</summary>
-    internal static bool ConditionalShown((int Rumor, int Progress, int Required, int Clear1, int Clear2) p, int filter) =>
-        filter != MissionsOnly && ReadVariable(StoryProgress) >= p.Progress
+    /// <summary>Whether a conditional rumor is listed under the filter in the town: one of its towns (or no town asked,
+    /// a location below 0, as the game's own check takes it), the story at its progress, its required flag set and its
+    /// two flags clear (each only if it names one: 0 names none).</summary>
+    internal static bool ConditionalShown((int Rumor, int Progress, int Required, int Clear1, int Clear2, int Towns) p,
+                                          int filter, int location) =>
+        filter != MissionsOnly && (location < 0 || location > 14 || (p.Towns & (0x4000 >> location)) != 0)
+        && ReadVariable(StoryProgress) >= p.Progress
         && (p.Required == 0 || ReadVariable(p.Required) != 0) && (p.Clear1 == 0 || ReadVariable(p.Clear1) == 0)
         && (p.Clear2 == 0 || ReadVariable(p.Clear2) == 0);
 
@@ -1226,6 +1230,16 @@ internal static unsafe class RemixedScenarios
         {
             _log.Error($"remixed scenarios: the battle's mark: {e.Message}");
         }
+        if (*_walkBusy != 0 && *_walkBusy2 != 0)
+        {
+            // The game's own waiting event first; a harness request waits for the next walk. Taken first, a request
+            // stood in for that event and was used up either way: the likely way that once in two runs of
+            // tests/quick/dangerous-criminals-door-answer.txt the forced door phase never ran (2026-12-03; its logs
+            // weren't kept).
+            Nemesis.SetVariable(0x27, *_walkBusy2, 0);
+            Rerun();
+            return 1;
+        }
         var request = Interlocked.Exchange(ref _requestedEventPhase, 0);
         if (request != 0)
         {
@@ -1235,12 +1249,6 @@ internal static unsafe class RemixedScenarios
             Nemesis.SetVariable(0x27, requested, 0);
             Rerun();
             _log.Info($"remixed scenarios: harness runs event 0x{requested:X} phase {phase} through the battle walker");
-            return 1;
-        }
-        if (*_walkBusy != 0 && *_walkBusy2 != 0)
-        {
-            Nemesis.SetVariable(0x27, *_walkBusy2, 0);
-            Rerun();
             return 1;
         }
         var remixed = false;
@@ -1359,6 +1367,7 @@ internal static unsafe class RemixedScenarios
                                + $"0x{now:X}) is scenario 0x{battle:X} by its map, entry and units: its conditions "
                                + $"0x{Presets[battle]:X} again");
                     mark = battle;
+                    GoneBodiesFall = true;
                 }
                 else if (battle == 0 && others > 1)
                     _log?.Warn($"remixed scenarios: a battle continued with no mark (var 0x27 = 0x{now:X}) could be "
@@ -1664,12 +1673,16 @@ internal static unsafe class RemixedScenarios
                 var id = record[1];
                 var found = RemixedUnit(units, id);
                 // A fallen unit whose body has turned to a crystal or a treasure chest: the remaster's checker no
-                // longer finds it, so "its HP is at most 0" stopped holding. ReMixed's lookup is by the unit's record,
-                // which is still there with HP 0. A fall fails its battle at the end of that turn, long before the
-                // body goes; but a battle that ran without its conditions (continued from a save of 0.9.33 or
-                // earlier) and got them back with both children of 1-A's last battle gone and no enemy left went to
-                // its victory scene (seen in the hidden PC game, 2026-11-25).
-                if (found >= 0 && record[0] is 5 or 6 && BodyGone(units + found * Battle.UnitSize))
+                // longer finds it, so "its HP is at most 0" stops holding, as ReMixed's does (on the PS1, Brave
+                // Story's seventh round's enemy Zalbag, 0x89, made a crystal by its own event, set 4's, didn't fire
+                // that set again over 15,000 frames of turns, 2026-12-04). A fall fails its battle at the end of that
+                // turn, long before the body goes; but a battle that ran without its conditions (continued from a
+                // save of 0.9.33 or earlier) and got them back with both children of 1-A's last battle gone and no
+                // enemy left went to its victory scene (seen in the hidden PC game, 2026-11-25). So in such a battle
+                // alone (GoneBodiesFall) the body's HP still counts. Counted always (0.9.37-0.9.88), the set
+                // that watched the crystal's fall held at every walk: Brave Story's seventh round played its crystal
+                // scene again and again, no turn coming (a tester, 2026-12-04).
+                if (found >= 0 && GoneBodiesFall && record[0] is 5 or 6 && BodyGone(units + found * Battle.UnitSize))
                 {
                     int hp = *(ushort*)(units + found * Battle.UnitSize + UnitHp);
                     return (record[0] == 5 ? hp >= record[2] : hp <= record[2]) ? 1 : 0;
@@ -1761,6 +1774,12 @@ internal static unsafe class RemixedScenarios
                 return true;
         return false;
     }
+
+    /// <summary>Whether a fallen unit whose body is gone (<see cref="BodyGone"/>) still meets its HP conditions in
+    /// <see cref="RemixedCheck"/>: only in a battle continued from a save that kept no battle mark (0.9.33 and
+    /// earlier), whose conditions came back after its bodies may have gone (<see cref="KeepBattleMark"/>); each
+    /// battle's setup clears it.</summary>
+    internal static bool GoneBodiesFall;
 
     /// <summary>A unit whose body is a crystal (+0x61 &amp; 0x40) or a treasure chest (+0x62 &amp; 1).</summary>
     internal static bool BodyGone(byte* unit) => (unit[UnitStatuses] & 0x40) != 0 || (unit[UnitStatuses + 1] & 0x01) != 0;
@@ -2101,10 +2120,10 @@ internal static unsafe class RemixedScenarios
         if (at < data.Length)
         {
             var rumors = Count();
-            for (var k = 0; k < rumors; k++, at += 10)
+            for (var k = 0; k < rumors; k++, at += 12)
                 ConditionalRumors.Add((BitConverter.ToUInt16(data, at), BitConverter.ToUInt16(data, at + 2),
                                        BitConverter.ToUInt16(data, at + 4), BitConverter.ToUInt16(data, at + 6),
-                                       BitConverter.ToUInt16(data, at + 8)));
+                                       BitConverter.ToUInt16(data, at + 8), BitConverter.ToUInt16(data, at + 10)));
         }
         if (at < data.Length)
         {

@@ -1,0 +1,23 @@
+# Balthier's second tavern rumor (REMIXED_RUMORS): once "Rash of Thefts" has been read (flag 0x2E8), Dorter's Rumors
+# list has "A Call for Guards", ReMixed's title, at Dorter only as in ReMixed; its text sets 0xB7 as it's shown, and
+# the world map then starts his battle on leaving town (balthier-after-1a.txt has that start). Run with --restart
+# --location 9 (Dorter).
+#   python -I tools/quick_test.py --restart --location 9 tests/quick/balthier-call.txt
+name Balthier's call for guards at Dorter
+wait world depth=1 state=0 timeout=20
+setvar 0x6E 0x2C
+setvar 0x2E8 1
+key C wait=0.5
+key RETURN
+wait world depth=2 state=4 timeout=10
+key S wait=0.5
+key RETURN
+wait world depth=2 state=5 timeout=10
+wait seconds 2
+key RETURN
+wait log the Tavern.s Rumors chosen timeout=10
+wait seconds 2.5
+wait log "rumor 44 read: variable 0xB7 = 1" press=DOWN every=1 timeout=40
+wait seconds 1.5
+shot call-for-guards
+expect var 0xB7 1

@@ -1,8 +1,10 @@
-# Balthier's two tavern rumors (BALTHIER_RUMORS), ReMixed's way into his battle at Dorter: from story 0x2C (after the
-# chapter-4 grass-whistle scene) the Rumors list has "Thefts from the Church", whose text sets flag 0x2E8 as it's shown;
-# the list opened again then has "Bervenia's Gift to Dorter", whose text sets 0xB7 (the battle's start at Dorter). A
-# player on 0.9.45 (2026-11-28) never got a rumor: nothing set 0xB7. Run with --restart --location 2 (Eagrose).
-#   python -I tools/quick_test.py --restart --location 2 tests/quick/balthier-rumors.txt
+# Balthier's first tavern rumor (REMIXED_RUMORS), ReMixed's way into his battle at Dorter: from story 0x2C (after the
+# chapter-4 grass-whistle scene) Gariland's Rumors list has "Rash of Thefts" (ReMixed lists it at Lesalia, Gariland and
+# Gollund), whose text sets flag 0x2E8 as it's shown. The list opened again in Gariland has no "A Call for Guards": ReMixed
+# posts that one at Dorter only (balthier-call.txt). A player on 0.9.45 (2026-11-28) never got a rumor: nothing set
+# 0xB7; one on 0.9.88 (2026-12-04) had trouble finding them, as every town listed both. Run with --restart --location 6 (Gariland: the harness's
+# save is in chapter 1, where Gollund can't be entered).
+#   python -I tools/quick_test.py --restart --location 6 tests/quick/balthier-rumors.txt
 name Balthier's rumors in the tavern
 wait world depth=1 state=0 timeout=20
 setvar 0x6E 0x2C
@@ -26,7 +28,12 @@ wait seconds 1.5
 key RETURN
 wait log the Tavern.s Rumors chosen timeout=10
 wait seconds 2.5
-wait log "rumor 44 read: variable 0xB7 = 1" press=DOWN every=1 timeout=40
+key DOWN wait=1
+key DOWN wait=1
+key DOWN wait=1
+key DOWN wait=1
+key DOWN wait=1
+key DOWN wait=1
 wait seconds 1.5
-shot gift
-expect var 0xB7 1
+shot no-call-in-gariland
+expect var 0xB7 0
