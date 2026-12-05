@@ -56,8 +56,7 @@ internal static unsafe class Movement
         }
         if (cleanse)
         {
-            _moveTriggers = (delegate* unmanaged<byte*, int>)hooks.Hook(
-                (nint)code.MoveTriggers, (nint)(delegate* unmanaged<byte*, int>)&MoveTriggers, "the after-move triggers");
+            HookMoveTriggers(game);
             HookPostMove(game);
             _turnOver = (delegate* unmanaged<byte*, int>)hooks.Hook(
                 (nint)code.TurnOver, (nint)(delegate* unmanaged<byte*, int>)&TurnOver, "the turn-over check");
@@ -65,6 +64,13 @@ internal static unsafe class Movement
             enabled.Add("0x1F5 Move-Cleanse");
         }
         return enabled;
+    }
+
+    internal static void HookMoveTriggers(Game game)
+    {
+        if (_moveTriggers == null)
+            _moveTriggers = (delegate* unmanaged<byte*, int>)game.Hooks.Hook(
+                (nint)game.TurnCode.MoveTriggers, (nint)(delegate* unmanaged<byte*, int>)&MoveTriggers, "the after-move triggers");
     }
 
     /// <summary>
@@ -234,14 +240,14 @@ internal static unsafe class Movement
         var flags = _moveTriggers(unit);
         try
         {
-            if (unit != null && (unit[Battle.UnitMovement + 1] & 0x01) != 0 && Cleanse(unit, null))
+            if (_cleanse && unit != null && (unit[Battle.UnitMovement + 1] & 0x01) != 0 && Cleanse(unit, null))
                 flags |= 0x402;
         }
         catch (Exception e)
         {
             Failed("Move-Cleanse's trigger", e);
         }
-        return flags;
+        return MoveFind.AfterMove(unit, flags);
     }
 
     /// <summary>

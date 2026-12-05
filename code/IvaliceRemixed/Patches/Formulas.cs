@@ -294,10 +294,6 @@ internal static unsafe class Formulas
     /// ability's element, Two Hands applied, and HP damage × X / 16. Braver,
     /// Cross-slash, Omnislash, Poison Nail and the new 0x165–0x16E.
     /// </summary>
-    /// <remarks>
-    /// Not ported: ReMixed sends magic guns (weapon formula 4) through formula
-    /// 4's spell with Y = 14; here they strike like any weapon.
-    /// </remarks>
     [UnmanagedCallersOnly]
     private static void WeaponSkill()
     {
@@ -307,8 +303,18 @@ internal static unsafe class Formulas
             var weapon = _battle.Weapon;
             if (ability[7] != 0)
                 weapon[6] = ability[7]; // the ability's element replaces the weapon's
-            ApplyTwoHands();
-            _r.WeaponAttack();
+            if (weapon[2] == 4)
+            {
+                if (_r.Evade() != 0)
+                    return;
+                MagicGunSkill();
+            }
+            else
+            {
+                if (CanUseTwoHands(_battle))
+                    *_battle.TwoHands = 1;
+                _r.WeaponAttack();
+            }
             var before = Result(Battle.HpDamage);
             ScaleHpDamage(ability[9]);
             Trace(0x46, $"X {ability[9]}, element 0x{weapon[6]:X2}, Two Hands {*_battle.TwoHands}, "
@@ -318,6 +324,30 @@ internal static unsafe class Formulas
         {
             Failed(nameof(WeaponSkill), e);
         }
+    }
+
+    /// <summary>PS1 0x801530B8 calls the direct magic-gun formula (0x80188C34) with Y = 14.</summary>
+    private static void MagicGunSkill()
+    {
+        *_battle.XA = (short)Math.Max(1, (*_battle.Attacker)[Battle.UnitMa] / 2 + _battle.Weapon[4]);
+        *_battle.YA = 14;
+        MagicDamageFromWeaponFactors();
+        _r.MagicFinish();
+        _r.MagicElement();
+        if (**_battle.TargetResult == 0)
+            return;
+        _r.Faith();
+        _r.ApplyHit();
+    }
+
+    private static void MagicDamageFromWeaponFactors()
+    {
+        _r.AfterWeaponXa();
+        _r.MagicMod1();
+        _r.MagicMod2();
+        _r.MagicMod3();
+        _r.MagicMod4();
+        _r.HpDamage();
     }
 
     /// <summary>
@@ -343,12 +373,7 @@ internal static unsafe class Formulas
             var weapon = _battle.Weapon;
             *_battle.XA = (*_battle.Attacker)[Battle.UnitMa];
             *_battle.YA = (short)(ability[10] + weapon[4]);
-            _r.AfterWeaponXa();
-            _r.MagicMod1();
-            _r.MagicMod2();
-            _r.MagicMod3();
-            _r.MagicMod4();
-            _r.HpDamage();
+            MagicDamageFromWeaponFactors();
             var before = Result(Battle.HpDamage);
             ScaleHpDamage(ability[9]);
             _r.Element(weapon[6]);
@@ -1532,19 +1557,18 @@ internal static unsafe class Formulas
     /// <summary>
     /// The remaster's own Two Hands rule, from its weapon-attack setup (0x309ED1):
     /// the weapon allows two hands, the unit has Two Hands, and one hand is free.
-    /// The setup only runs it for plain attacks, so skills set it themselves.
+    /// The setup only runs it for plain attacks, so skills check it themselves.
     /// </summary>
-    private static void ApplyTwoHands()
+    internal static bool CanUseTwoHands(Battle battle)
     {
-        if ((_battle.Weapon[1] & 0x04) == 0)
-            return;
-        var unit = *_battle.Attacker;
+        if ((battle.Weapon[1] & 0x04) == 0)
+            return false;
+        var unit = *battle.Attacker;
         if ((unit[Battle.UnitSupports + 2] & 0x02) == 0) // Two Hands
-            return;
+            return false;
         var hands = (ushort*)(unit + 0x20);
         static bool Free(ushort item) => item == 0xFF || item >= 0x105;
-        if ((Free(hands[0]) && Free(hands[1])) || (Free(hands[2]) && Free(hands[3])))
-            *_battle.TwoHands = 1;
+        return (Free(hands[0]) && Free(hands[1])) || (Free(hands[2]) && Free(hands[3]));
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

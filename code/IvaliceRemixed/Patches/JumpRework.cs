@@ -29,6 +29,7 @@ internal static unsafe class JumpRework
 {
     private static Game _game = null!;
     private static byte* _table; // (range, height) per ability from 0x18A
+    private static delegate* unmanaged<void> _attackerStatuses;
     private static int _failed;
 
     private const int FirstJump = 0x18A, JumpAbilities = 6, Mime = 0x5D, StartHeight = 0x70, MimeRange = 8;
@@ -40,6 +41,44 @@ internal static unsafe class JumpRework
     internal static nint Exit { get; private set; }
     internal static nint MenuBound { get; private set; }
     internal static byte* Table => _table;
+
+    /// <summary>
+    /// PS1 ReMixed routes Jump through the Two Hands eligibility check (0x8018B7DC) and runs the physical support
+    /// step (0x80186054) after computing XA and YA, before the status and Zodiac steps. Keep the remaster's Jump
+    /// formula and add that step just before its call for the attacker's statuses.
+    /// </summary>
+    public static void InstallDamage(Game game)
+    {
+        const string steps = "E8 ?? ?? ?? ?? E8 ?? ?? ?? ?? E8 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 83 C4 28 E9 ?? ?? ?? ??";
+        var first = game.Image.FindUnique("66 89 05 ?? ?? ?? ?? 0F B6 05 ?? ?? ?? ?? 66 89 05 ?? ?? ?? ?? " + steps +
+            " 0F B6 50 3E 66 89 15 ?? ?? ?? ?? 84 C9") + 21;
+        var calls = GameImage.Calls(first, steps, "Jump's damage modifiers");
+        if (calls[4] != (nint)game.Routines.HpDamage)
+            throw new InvalidDataException("Jump's HP damage step isn't the one this DLL expects");
+
+        var stub = Stub.KeepingRegisters((nint)(delegate* unmanaged<void>)&DamageModifiers, near: first);
+        byte[] call = [0xE8, 0, 0, 0, 0];
+        BitConverter.TryWriteBytes(call.AsSpan(1), checked((int)(stub - (first + call.Length))));
+        _game = game;
+        _attackerStatuses = (delegate* unmanaged<void>)calls[0];
+        GameImage.WriteCode(first, call);
+    }
+
+    [UnmanagedCallersOnly]
+    private static void DamageModifiers()
+    {
+        var battle = _game.Battle;
+        var unit = *battle.Attacker;
+        int xa = *battle.XA;
+        if ((battle.Weapon[1] & 0x01) == 0 && Formulas.CanUseTwoHands(battle))
+            xa *= 2;
+        if ((unit[Battle.UnitSupports + 1] & 0x10) != 0) // Attack UP
+            xa = xa * 4 / 3;
+        if (*_game.Routines.WeaponItemId == 0 && (unit[Battle.UnitSupports + 2] & 0x20) != 0) // Martial Arts
+            xa = xa * 3 / 2;
+        *battle.XA = (short)xa;
+        _attackerStatuses();
+    }
 
     public static void Install(Game game, JsonElement data)
     {

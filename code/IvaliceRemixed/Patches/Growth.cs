@@ -48,8 +48,15 @@ internal static unsafe class Growth
         if (GameImage.Calls(jobCopy, "8D 56 05 44 8B CA 4C 8D 47 0E 48 8D 8B 8A 00 00 00 E8 ?? ?? ?? ?? 48 8B D5 48 8B CB E8 ?? ?? ?? ??",
                             "the job-to-unit growth copy")[1] != calls[1])
             throw new InvalidDataException("the unit build and the job-to-unit copy don't call the same step after the growth copy");
+        // Chronicles adds damage modifiers for 0x1E5 to the physical and magical formula steps. PS1 ReMixed
+        // uses the slot for growth. Skip just the ×3/2 operations, independently of the Attack/Defense UP checks.
+        var damageBonuses = image.FindExactly("41 F6 80 9B 00 00 00 01 74 12 0F BF C2 8D 04 40 99 2B C2 D1 F8", 4);
+        var chanceBonus = image.FindUnique("41 F6 81 9B 00 00 00 01 74 13 41 0F BF C0 8D 04 40 99 2B C2 D1 F8");
         _afterGrowthCopy = (delegate* unmanaged<nint, nint, nint>)game.Hooks.Hook(
             calls[1], (nint)(delegate* unmanaged<nint, nint, nint>)&AfterGrowthCopy, "the step after a growth copy");
+        foreach (var bonus in damageBonuses)
+            GameImage.WriteCode(bonus + 8, [0xEB]);
+        GameImage.WriteCode(chanceBonus + 8, [0xEB]);
         return ["0x1E5 two-job stat growth"];
     }
 

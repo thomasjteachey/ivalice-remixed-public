@@ -223,6 +223,15 @@ internal static unsafe class Rules
             {
                 game.Log.Error($"rules: the Jump rework not applied: {e.Message}");
             }
+            try
+            {
+                JumpRework.InstallDamage(game);
+                enabled.Add("ReMixed's Jump damage (Two Hands, Attack UP and Martial Arts)");
+            }
+            catch (Exception e)
+            {
+                game.Log.Error($"rules: ReMixed's Jump damage not applied: {e.Message}");
+            }
         }
         if (rules.Remove("dragon-tech")) // after "jump-rework", whose AI bound it takes over
         {

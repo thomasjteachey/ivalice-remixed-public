@@ -60,6 +60,8 @@ try
         problems += SelfTest.LimitPreviews(game, log);
         problems += SelfTest.MonsterReactionPicks(game, log);
         problems += SelfTest.JumpRanges(game, log);
+        problems += SelfTest.JumpDamage(game, log);
+        problems += SelfTest.MagicGunWeaponSkill(game, log);
         problems += SelfTest.DeathCounters(game, log);
         problems += SelfTest.OptionSettings(log);
         problems += SelfTest.LevelOptions(game, log);
@@ -765,6 +767,30 @@ internal static unsafe class SelfTest
         Options.Current = options;
         Check("Darkness (0xE0) belongs to the Dark Knight (0xA0) and Sing (0x16) to the Bard (0x5B)",
               Growth.SecondJob(Prepared(0xE0)) == 0xA0 && Growth.SecondJob(Prepared(0x16)) == 0x5B);
+        var battle = game.Battle;
+        var routines = game.Routines;
+        var savedAttacker = *battle.Attacker;
+        var savedTarget = *routines.Target;
+        var savedXa = *battle.XA;
+        var savedAbility = *battle.AbilityId;
+        var savedFormula = *battle.EffectiveFormula;
+        *battle.Attacker = *routines.Target = unit;
+        *battle.AbilityId = 0;
+        *battle.EffectiveFormula = 1;
+        unit[Battle.UnitBrave] = 70;
+        unit[Battle.UnitSupports + 3] = 1;
+        foreach (var step in new nint[] { (nint)routines.AttackMods, (nint)routines.MagicMod1,
+            (nint)game.RuleCode.DefenseUp, (nint)game.RuleCode.MagicDefenseUp })
+        {
+            *battle.XA = 30;
+            ((delegate* unmanaged<void>)step)();
+            Check($"0x1E5 leaves XA at 30 through step 0x{step - game.Image.ImageStart:X}", *battle.XA == 30);
+        }
+        *battle.Attacker = savedAttacker;
+        *routines.Target = savedTarget;
+        *battle.XA = savedXa;
+        *battle.AbilityId = savedAbility;
+        *battle.EffectiveFormula = savedFormula;
         byte* Prepared(byte secondary)
         {
             Setup(0x1E5, secondary);
@@ -4471,6 +4497,22 @@ internal static unsafe class SelfTest
             Performances.QueueReset(unit, 0);
             Check($"Math Skill: kept {mathKept}; the reset calls the game's state {string.Join(",", _stateCalls)}",
                   !mathKept && _stateCalls.SequenceEqual([0]));
+            foreach (var equip in Performances.EquipResets)
+            {
+                Song();
+                _stateCalls.Clear();
+                Queue(0x06, 0x170, 1);
+                Performances.QueueReset(unit, 0);
+                ((delegate* unmanaged<byte*, int, nint>)Target(equip))(unit, 0);
+                Performances.GiveBack();
+                Check($"Equip Change at 0x{equip - image:X} preserves Performing with an empty countdown",
+                      State() == "0x170 countdown 255 full 4 statuses 01" && !Performances.Kept(slot) && _stateCalls.Count == 0);
+                Queue(0x06, 0x170, 1);
+                Performances.QueueReset(unit, 0);
+                TwoSpells.StartAction(unit, 0xFF);
+                Check("a Potion after Equip Change leaves the empty countdown and Performing",
+                      State() == "0x170 countdown 255 full 4 statuses 01" && _stateCalls.Count == 0);
+            }
             // A charged spell replaces the song; a kept song goes too.
             Song();
             Queue(0x06, 0x170, 1);
@@ -4975,7 +5017,9 @@ internal static unsafe class SelfTest
         var found = new Span<byte>(MoveFind.Found, 0x40).ToArray();
         var variable = MoveFind.Variable;
         var result = stackalloc byte[16];
-        var item = stackalloc ushort[1];
+        var unit = stackalloc byte[Battle.UnitSize];
+        var checkFlags = MoveFind.CheckResult[0];
+        var pickup = (delegate* unmanaged<byte*, byte*>)MoveFind.PickUpAt;
         try
         {
             MoveFind.Variable = &FakeMap;
@@ -4993,29 +5037,32 @@ internal static unsafe class SelfTest
                 MoveFind.AfterCheck(3, 4, 0, result);
                 return (result[0] & 1) != 0 ? $"0x{*(ushort*)(result + 2):X}/0x{*(ushort*)(result + 4):X}" : "nothing";
             }
-            string Take(ushort rolled)
+            string Take(bool commonRoll, bool trap = false)
             {
-                *item = rolled;
-                MoveFind.Give(1, item);
-                return $"0x{*item:X}";
+                MoveFind.CheckResult[0] = trap ? (byte)3 : (byte)1;
+                var flags = MoveFind.PrepareFind(unit, 1, 4, commonRoll);
+                return flags == 4 ? $"0x{*(ushort*)(pickup(unit) + 4):X}" : flags == 8 ? "trap" : "nothing";
             }
             var first = Look();
-            var firstTake = Take(0xF0);                 // the roll gives the common one
+            var firstTake = Take(true);
             var second = Look();
-            var secondTake = Take(0xF0);                // the common one is taken: the rare one
+            var secondTake = Take(true);
+            var trapAfterMiss = Take(true, trap: true);
+            var thirdTake = Take(false);
             var third = Look();
             // A later battle: the save's bit for panel 1 (0x08 >> 1 = 4, map 5 odd: the low nibble) is set by the game.
             MoveFind.Found[2] |= 0x04;
             MoveFind.Reset();
             var later = Look();
-            var laterTake = Take(0xE0);                 // the roll gives the rare one, which a found panel has used up
+            var laterTake = Take(false);
             var laterAgain = Look();
             new Span<byte>(result, 16).Clear();
             result[0] = 1;
             MoveFind.AfterCheck(6, 1, 0, result);
             var trapOnly = result[0];
-            Check($"a first battle: {first}, takes {firstTake}; then {second}, takes {secondTake}; then {third}",
-                  first == "0xE0/0xF0" && firstTake == "0xF0" && second == "0xE0/0xF0" && secondTake == "0xE0" && third == "nothing");
+            Check($"a first battle: {first}, common {firstTake}; then {second}, common {secondTake}, or {trapAfterMiss}; rare {thirdTake}; then {third}",
+                  first == "0xE0/0xF0" && firstTake == "0xF0" && second == "0xE0/0xF0" && secondTake == "nothing"
+                  && trapAfterMiss == "trap" && thirdTake == "0xE0" && third == "nothing");
             Check($"a later battle: {later}, a rare roll takes {laterTake}; then {laterAgain}; a panel with no item is left alone ({trapOnly})",
                   later == "0xE0/0xF0" && laterTake == "0xF0" && laterAgain == "nothing" && trapOnly == 1);
             // ReMixed's story lock: map 5 waits on story progress 0x1F (FakeMap's var 0x6E is 0), a panel never found.
@@ -5025,7 +5072,7 @@ internal static unsafe class SelfTest
             *(ushort*)(r + 2) = 0xE0;
             MoveFind.Reset();
             var locked = Look();
-            var lockedTake = Take(0xE0);                // a rare roll before the story point: the common one
+            var lockedTake = Take(false);
             var lockedAfter = Look();
             *(ushort*)(r + 2) = 0xE0;
             MoveFind.Variable = &FakeMapLater;          // var 0x6E 0x20: past the point
@@ -5047,6 +5094,7 @@ internal static unsafe class SelfTest
         finally
         {
             MoveFind.Thresholds = [];
+            MoveFind.CheckResult[0] = checkFlags;
             MoveFind.Variable = variable;
             records.CopyTo(new Span<byte>(MoveFind.Records, MoveFind.Panels * MoveFind.PanelSize));
             found.CopyTo(new Span<byte>(MoveFind.Found, 0x40));
@@ -12790,6 +12838,160 @@ internal static unsafe class SelfTest
                 exits = k;
         Check($"the Jump range's loop (0x{JumpRework.LoopAt - game.Image.ImageStart:X}) jumps to its stub, which goes on to 0x{JumpRework.Exit - game.Image.ImageStart:X}",
               at[0] == 0xFF && at[1] == 0x25 && *(int*)(at + 2) == 0 && exits > 0);
+        return failures;
+    }
+
+    public static int JumpDamage(Game game, Log log)
+    {
+        var battle = game.Battle;
+        var routines = game.Routines;
+        var attacker = stackalloc byte[Battle.UnitSize];
+        var target = stackalloc byte[Battle.UnitSize];
+        var result = stackalloc byte[0x40];
+        new Span<byte>(attacker, Battle.UnitSize).Clear();
+        new Span<byte>(target, Battle.UnitSize).Clear();
+        new Span<byte>(result, 0x40).Clear();
+        var savedAttacker = *battle.Attacker;
+        var savedTarget = *routines.Target;
+        var savedResult = *battle.TargetResult;
+        var savedItem = *routines.WeaponItemId;
+        var savedWeapon = *(ulong*)battle.Weapon;
+        var savedAbility = *battle.AbilityId;
+        var savedFormula = *battle.EffectiveFormula;
+        var savedXa = *battle.XA;
+        var savedYa = *battle.YA;
+        var failures = 0;
+        try
+        {
+            *battle.Attacker = attacker;
+            *routines.Target = target;
+            *battle.TargetResult = result;
+            *battle.AbilityId = 0x18A;
+            *battle.EffectiveFormula = 0x64;
+            attacker[Battle.UnitPa] = 11;
+            attacker[Battle.UnitBrave] = 70;
+            target[Battle.UnitBrave] = 70;
+            var hands = (ushort*)(attacker + 0x20);
+            var jump = (delegate* unmanaged<void>)game.Image.StoredCode(battle.FormulaTable[0x64 - 1]);
+
+            void Check(string name, ushort weapon, byte weaponFlags, byte supports, int expected, bool shield = false, bool attackUp = false)
+            {
+                *routines.WeaponItemId = weapon;
+                battle.Weapon[1] = weaponFlags;
+                battle.Weapon[4] = 8;
+                attacker[Battle.UnitSupports + 1] = attackUp ? (byte)0x10 : (byte)0;
+                attacker[Battle.UnitSupports + 2] = supports;
+                hands[0] = weapon == 0 ? (ushort)0xFF : weapon;
+                hands[1] = hands[2] = 0xFF;
+                hands[3] = shield ? (ushort)0x8B : (ushort)0xFF;
+                jump();
+                var damage = *(ushort*)(result + Battle.HpDamage);
+                if (damage != expected)
+                    failures++;
+                log.Info($"self-test: Jump damage, {name}: {damage} (expected {expected}){(damage == expected ? "" : ", WRONG")}");
+            }
+
+            Check("spear", 0x63, 0x46, 0, 128);
+            Check("spear with Two Hands", 0x63, 0x46, 0x02, 256);
+            Check("spear with Two Hands and a shield", 0x63, 0x46, 0x02, 128, shield: true);
+            Check("spear with Two Hands and Attack UP", 0x63, 0x46, 0x02, 336, attackUp: true);
+            Check("ineligible weapon with Two Hands", 0x63, 0x42, 0x02, 128);
+            Check("forced two-handed weapon with Two Hands", 0x63, 0x47, 0x02, 128);
+            Check("bare-handed", 0, 0, 0, 77);
+            Check("bare-handed with Martial Arts", 0, 0, 0x20, 112);
+        }
+        finally
+        {
+            *battle.Attacker = savedAttacker;
+            *routines.Target = savedTarget;
+            *battle.TargetResult = savedResult;
+            *routines.WeaponItemId = savedItem;
+            *(ulong*)battle.Weapon = savedWeapon;
+            *battle.AbilityId = savedAbility;
+            *battle.EffectiveFormula = savedFormula;
+            *battle.XA = savedXa;
+            *battle.YA = savedYa;
+        }
+        return failures;
+    }
+
+    public static int MagicGunWeaponSkill(Game game, Log log)
+    {
+        var battle = game.Battle;
+        var routines = game.Routines;
+        var attacker = stackalloc byte[Battle.UnitSize];
+        var target = stackalloc byte[Battle.UnitSize];
+        var result = stackalloc byte[0x40];
+        new Span<byte>(attacker, Battle.UnitSize).Clear();
+        new Span<byte>(target, Battle.UnitSize).Clear();
+        var savedAttacker = *battle.Attacker;
+        var savedTarget = *routines.Target;
+        var savedResult = *battle.TargetResult;
+        var savedAbility = new ReadOnlySpan<byte>(battle.Ability, 20).ToArray();
+        var savedWeapon = *(ulong*)battle.Weapon;
+        var savedFaith = *(ushort*)(routines.AttackerFaith - 1);
+        var savedId = *battle.AbilityId;
+        var savedFormula = *battle.EffectiveFormula;
+        var savedXa = *battle.XA;
+        var savedYa = *battle.YA;
+        var savedEvade = routines.Evade;
+        var savedFinish = routines.MagicFinish;
+        var neutralWeather = GameImage.AllocateCode(16);
+        *neutralWeather = 0xC3;
+        var failures = 0;
+        try
+        {
+            routines.Evade = &FakeHit;
+            routines.MagicFinish = (delegate* unmanaged<void>)neutralWeather;
+            *battle.Attacker = attacker;
+            *routines.Target = target;
+            *battle.TargetResult = result;
+            *battle.EffectiveFormula = 0x46;
+            *battle.AbilityId = 0x16D;
+            attacker[Battle.UnitMa] = 12;
+            target[Battle.UnitBrave] = 70;
+            new Span<byte>(battle.Ability, 20).Clear();
+            *(ulong*)battle.Weapon = 0;
+            battle.Weapon[2] = 4;
+            battle.Weapon[4] = 8;
+            battle.Ability[9] = 8;
+            var weaponSkill = (delegate* unmanaged<void>)game.Image.StoredCode(battle.FormulaTable[0x46 - 1]);
+
+            void Check(string scenario, byte faith, int expected, byte element = 0)
+            {
+                routines.AttackerFaith[0] = routines.AttackerFaith[-1] = faith;
+                battle.Ability[7] = target[0x79] = element;
+                new Span<byte>(result, 0x40).Clear();
+                result[0] = 1;
+                weaponSkill();
+                var damage = *(ushort*)(result + Battle.HpDamage);
+                var pass = damage == expected && (expected == 0 || (*battle.XA == 14 && *battle.YA == 14));
+                if (!pass)
+                    failures++;
+                log.Info($"self-test: magic-gun weapon skill, {scenario}: {damage} (expected {expected}){(pass ? "" : ", WRONG")}");
+            }
+
+            Check("fixed Y 14, scaled by X 8/16", 100, 98);
+            Check("both sides at 50 Faith", 50, 24);
+            Check("the target is weak to the ability's element", 100, 196, 0x80);
+            routines.Evade = &FakeMiss;
+            Check("evaded before the magic steps", 100, 0);
+        }
+        finally
+        {
+            *battle.Attacker = savedAttacker;
+            *routines.Target = savedTarget;
+            *battle.TargetResult = savedResult;
+            savedAbility.CopyTo(new Span<byte>(battle.Ability, 20));
+            *(ulong*)battle.Weapon = savedWeapon;
+            *(ushort*)(routines.AttackerFaith - 1) = savedFaith;
+            *battle.AbilityId = savedId;
+            *battle.EffectiveFormula = savedFormula;
+            *battle.XA = savedXa;
+            *battle.YA = savedYa;
+            routines.Evade = savedEvade;
+            routines.MagicFinish = savedFinish;
+        }
         return failures;
     }
 

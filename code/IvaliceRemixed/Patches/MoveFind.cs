@@ -14,15 +14,13 @@ namespace IvaliceRemixed.Patches;
 /// (byte 2; +2).</para>
 /// <para>ReMixed (0x8015C100 at the map load, 0x8015C200 at the pick-up, 0x801804F0 as the check) keeps two bits per
 /// panel for the battle: the rare one taken (loaded from the save's bit, so a panel found before has its rare taken)
-/// and the common one taken (cleared each battle). A panel has something while either is left; the pick-up gives the
-/// rolled one, or the other when that's taken, and marks it; the save's bit is set as before.</para>
+/// and the common one taken (cleared each battle). A common roll checks only the common item. A rare roll can give
+/// the common item when the rare is taken. A successful pick-up sets the save's bit as before.</para>
 /// <para>Here: the item check (0x271D80, PS1 0x80180380; the battle's copy of the map's four panels at 0xD8DC90, 6 bytes
 /// each: x &lt;&lt; 4 | y, flags (0x80 the level, 0x20 no item), the rare item, the common one) is hooked to answer by
-/// those bits instead of the save's, and the pick-up (0x271CA8) to give the other item when the rolled one is taken.
-/// The battle's bits are read from the save at the battle's first check. ReMixed rolls before its check, and a panel
-/// whose common item was taken this battle gives nothing on a roll for it; here the roll comes at the pick-up, so it
-/// gives the rare one if that's left (only in the battle of a panel's first find). The highlighted panels (0x8015C300,
-/// the display) are <see cref="MoveFindPanels"/>.</para>
+/// those bits instead of the save's. The movement result (0x271AC0) rolls before requesting the pick-up display,
+/// and the pick-up (0x271CA8) uses the selected item. A rejected roll still allows the panel's trap to fire.
+/// The battle's bits are read from the save at the battle's first check. The highlighted panels are drawn by <see cref="MoveFindPanels"/>.</para>
 /// <para>ReMixed's story lock (0x8015C100 at the map load): with the story progress (var 0x6E) below the map's point in
 /// its table (0x8015C000, a byte per map; the build's remixed-move-find-lock.bin), each panel's rare item is its common
 /// one for the battle and every rare counts as taken, so a find before that point gives the common item, and the save's
@@ -39,9 +37,16 @@ internal static unsafe class MoveFind
     private static Game _game = null!;
     private static delegate* unmanaged<int, int, int, byte*> _check;  // the originals
     private static delegate* unmanaged<byte*, byte*> _pickUp;
+    private static delegate* unmanaged<int, int, int> _roll;
+    private static delegate* unmanaged<byte*, byte> _hasBonus;
+    private static int* _bonusEnabled;
+    private static byte* _pendingUnit;
+    private static int _pendingPanel;
+    private static Find _pendingItem;
     private static int _failed;
     private static int _map = -1;
     private static byte _rareTaken, _commonTaken;
+    internal enum Find { None, Common, Rare }
 
     /// <summary>The battle's four panels, the save's found bits, and the event variable getter (swapped offline).</summary>
     internal static byte* Records { get; private set; }
@@ -50,6 +55,7 @@ internal static unsafe class MoveFind
     /// <summary>The check's result (flags at +0: 1 an item, 2 a trap; +1 the panel; +2 and +4 the items) and the pick-up's (+4 the item given).</summary>
     internal static byte* CheckResult { get; private set; }
     internal static byte* PickUpResult { get; private set; }
+    internal static nint PickUpAt { get; private set; }
 
     private const string PickUpPattern =
         "48 89 5C 24 10 48 89 6C 24 18 48 89 74 24 20 57 48 83 EC 20 44 8A 41 51 48 8B F9 8A 51 50 8A 49 4F 41 C0 E8 07 E8";
@@ -74,6 +80,15 @@ internal static unsafe class MoveFind
         var pickUp = image.FindUnique(PickUpPattern);
         if (GameImage.Rip(pickUp + 0x25, 1, 5) != check)
             throw new InvalidDataException("the pick-up doesn't call the item check");
+        var moveCheck = (nint)game.TurnCode.MoveTriggers + 0x104;
+        if (*(byte*)moveCheck != 0xE8 || GameImage.Rip(moveCheck, 1, 5) != check)
+            throw new InvalidDataException("the movement result doesn't call the item check");
+        var roll = pickUp + 0x3A;
+        var rolls = GameImage.Calls(roll, "83 3D ?? ?? ?? ?? 00 74 21 8A 8F 9E 00 00 00 80 E1 01 74 16 48 8B CF E8 ?? ?? ?? ?? " +
+            "84 C0 74 0A 8D 43 19 3B C5 8B D8 0F 4F DD 8B D3 8B CD E8 ?? ?? ?? ?? 85 C0", "the Move-Find roll");
+        _bonusEnabled = (int*)GameImage.Rip(roll, 2, 7);
+        _hasBonus = (delegate* unmanaged<byte*, byte>)rolls[0];
+        _roll = (delegate* unmanaged<int, int, int>)rolls[1];
         // The check's mov [result], bl at +0x29; its records: mov cl, [r13 + rbp*2 + the records] at +0x74 (r13 the image).
         CheckResult = (byte*)GameImage.Rip(check + 0x29, 2, 6);
         if (((byte*)check)[0x74] != 0x41 || ((byte*)check)[0x75] != 0x8A || ((byte*)check)[0x76] != 0x8C)
@@ -94,6 +109,8 @@ internal static unsafe class MoveFind
             check, (nint)(delegate* unmanaged<int, int, int, byte*>)&Check, "the Move-Find item check");
         _pickUp = (delegate* unmanaged<byte*, byte*>)game.Hooks.Hook(
             pickUp, (nint)(delegate* unmanaged<byte*, byte*>)&PickUp, "the Move-Find pick-up");
+        PickUpAt = pickUp;
+        Movement.HookMoveTriggers(game);
         BattleEvents.OnStart(game, "the Move-Find panels", Reset);
         var file = Path.Combine(Path.GetDirectoryName(typeof(MoveFind).Assembly.Location) ?? "", LockFileName);
         if (File.Exists(file))
@@ -105,7 +122,11 @@ internal static unsafe class MoveFind
             game.Log.Info($"move-find: no {LockFileName}, so no story lock on rare items");
     }
 
-    internal static void Reset() => _map = -1;
+    internal static void Reset()
+    {
+        _map = -1;
+        _pendingUnit = null;
+    }
 
     /// <summary>The battle's bits for the current map, read from the save at its first use; before the map's story
     /// point (<see cref="Locked"/>) every rare item is the common one and taken, as ReMixed's map load has it.</summary>
@@ -193,52 +214,73 @@ internal static unsafe class MoveFind
             result[0] &= unchecked((byte)~1);
     }
 
+    internal static int AfterMove(byte* unit, int flags)
+    {
+        _pendingUnit = null;
+        if (_pickUp == null || unit == null || (flags & 4) == 0)
+            return flags;
+        try
+        {
+            var panel = PanelAt(unit[Battle.UnitX], unit[Battle.UnitY], unit[Battle.UnitLevel] >> 7);
+            if (panel < 0 || Map() < 0)
+                return flags;
+            int chance = 100 - unit[Battle.UnitBrave];
+            if (*_bonusEnabled != 0 && (unit[Battle.UnitMovement + 2] & 1) != 0 && _hasBonus(unit) != 0)
+                chance = Math.Min(100, chance + 25);
+            return PrepareFind(unit, panel, flags, _roll(100, chance) != 0);
+        }
+        catch (Exception e)
+        {
+            Failed("the movement result", e);
+        }
+        return flags;
+    }
+
+    internal static int PrepareFind(byte* unit, int panel, int flags, bool commonRoll)
+    {
+        var item = Select(panel, commonRoll);
+        if (item == Find.None)
+            return (flags & ~4) | ((CheckResult[0] & 2) != 0 ? 8 : 0);
+        _pendingUnit = unit;
+        _pendingPanel = panel;
+        _pendingItem = item;
+        return flags;
+    }
+
     [UnmanagedCallersOnly]
     private static byte* PickUp(byte* unit)
     {
-        int x = unit[0x4F], y = unit[0x50], level = unit[Battle.UnitLevel] >> 7;
-        int panel = -1, map = -1;
-        try
-        {
-            panel = PanelAt(x, y, level);
-            map = Map();
-        }
-        catch (Exception e)
-        {
-            Failed("the pick-up", e);
-        }
-        var result = _pickUp(unit);
-        try
-        {
-            if (panel >= 0 && map >= 0)
-                Give(panel, (ushort*)(result + 4));
-        }
-        catch (Exception e)
-        {
-            Failed("the pick-up", e);
-        }
-        return result;
+        if (unit != _pendingUnit)
+            return _pickUp(unit);
+        _pendingUnit = null;
+        var item = Give(_pendingPanel, _pendingItem);
+        *(uint*)PickUpResult = 0;
+        *(ushort*)(PickUpResult + 4) = item;
+        return PickUpResult;
     }
 
-    /// <summary>
-    /// The pick-up's item (the roll's: the common one at +4 on a hit, else the rare one at +2) swapped for the other when
-    /// it's taken this battle, then marked taken. Returns whether it gave the common one.
-    /// </summary>
-    internal static bool Give(int panel, ushort* item)
+    /// <summary>PS1 0x801804F0 checks whether the roll can give an item, and 0x8015C200 picks which one.</summary>
+    internal static Find Select(int panel, bool commonRoll)
+    {
+        var commonTaken = (_commonTaken & Bit(panel)) != 0;
+        if (commonRoll || RareTaken(panel))
+            return commonTaken ? Find.None : Find.Common;
+        return Find.Rare;
+    }
+
+    internal static ushort Give(int panel, Find item)
     {
         var record = Records + panel * PanelSize;
-        ushort rare = *(ushort*)(record + 2), common = *(ushort*)(record + 4);
         var bit = Bit(panel);
-        var wantsCommon = *item == common;
-        var givesCommon = wantsCommon ? (_commonTaken & bit) == 0 : (_rareTaken & bit) != 0;
-        *item = givesCommon ? common : rare;
-        if (givesCommon)
+        var common = item == Find.Common;
+        if (common)
             _commonTaken |= (byte)bit;
         else
             _rareTaken |= (byte)bit;
-        Tracer.Line(_game.Log, $"move-find: panel {panel} gives its {(givesCommon ? "common" : "rare")} item 0x{*item:X3}" +
-                               (givesCommon != wantsCommon ? " (the rolled one is taken)" : ""));
-        return givesCommon;
+        Found[_map / 2] |= (byte)((_map & 1) != 0 ? bit : bit << 4);
+        var id = *(ushort*)(record + (common ? 4 : 2));
+        Tracer.Line(_game.Log, $"move-find: panel {panel} gives its {(common ? "common" : "rare")} item 0x{id:X3}");
+        return id;
     }
 
     private static void Failed(string what, Exception e)

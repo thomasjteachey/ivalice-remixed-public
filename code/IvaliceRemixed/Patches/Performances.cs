@@ -27,12 +27,12 @@ namespace IvaliceRemixed.Patches;
 /// has no ability data; for a kept song it's skipped. The song goes back when the battle's step next runs the turn loop
 /// (0x30F030, from 0x2029DC: once the turn and its action are over, before any countdown), with its countdown (+0x18D)
 /// and its full charge (+0x1BD, which ReMixed works out again with 0x8005E778) as they were, unless the unit stopped
-/// Performing meanwhile (a status; Defend and Equip Change reset the state themselves), died or left. ReMixed gives it
+/// Performing meanwhile, defended, changed equipment, died or left. ReMixed gives it
 /// back as the action's display ends, so here a unit that acts and then moves shows its song again only as its turn
 /// ends; nothing ticks in between.</para>
 /// <para>Nothing runs while the game simulates (the AI's planning) or for a reaction (0x186AF9C), which keeps the unit's
-/// record itself. Not ported: ReMixed's Equip Change keeps the status with the countdown emptied (its reset is the
-/// same state 0), so its song never lands again; here Equip Change ends the performance, as in vanilla.</para>
+/// record itself. Equip Change keeps Performing and empties the countdown (PS1 SCUS 0x8005E810), so the song
+/// never lands again. Both Equip Change resets in the remaster's battle menu use the same rule.</para>
 /// </remarks>
 internal static unsafe class Performances
 {
@@ -61,11 +61,15 @@ internal static unsafe class Performances
     internal static nint ResetAt { get; private set; }
     internal static nint StepAt { get; private set; }
     internal static nint[] NoticesAt { get; private set; } = [];
+    internal static nint[] EquipResets { get; private set; } = [];
 
     public static void Install(Game game)
     {
         HookAfterAction(game);
         var image = game.Image;
+        var equipResets = image.FindExactly("E8 ?? ?? ?? ?? 48 8B ?? 48 01 00 00 0F B6 88 BC 01 00 00 E8 ?? ?? ?? ?? EB ??", 2);
+        if (equipResets.Any(at => GameImage.Rip(at, 1, 5) != (nint)TwoSpells.GameActionState))
+            throw new InvalidDataException("Equip Change doesn't call the action-state reset");
         // The turn-start notices (0x237494 and its copy 0x2EB408): a Performing unit (test al, 1; je past) gets 0x8002.
         var notices = new[]
         {
@@ -75,8 +79,17 @@ internal static unsafe class Performances
         // je → nop; jmp, to the same place: no notice.
         foreach (var at in notices)
             GameImage.WriteCode(at, [0x90, 0xE9]);
+        foreach (var at in equipResets)
+        {
+            var stub = GameImage.AllocateCodeNear(at, 16);
+            var code = new List<byte>();
+            TwoSpells.AbsoluteJump(code, (nint)(delegate* unmanaged<byte*, int, nint>)&EquipReset);
+            code.ToArray().CopyTo(new Span<byte>(stub, 16));
+            TwoSpells.WriteCall(at, (nint)stub);
+        }
         BattleEvents.OnStart(game, "persistent performances", Reset);
         NoticesAt = notices;
+        EquipResets = equipResets.ToArray();
         _on = true;
     }
 
@@ -199,7 +212,8 @@ internal static unsafe class Performances
         _keep = -1;
         try
         {
-            if (keep >= 0 && (byte)state == 0 && Active && unit == _game.TurnCode.Units + keep * Battle.UnitSize)
+            if ((byte)state == 0 && Active && ((keep >= 0 && unit == _game.TurnCode.Units + keep * Battle.UnitSize)
+                || (_on && Dormant(unit) && unit[UnitRecord + 1] != MathSkill)))
             {
                 unit[UnitCharge] = Empty;
                 return 0;
@@ -221,6 +235,25 @@ internal static unsafe class Performances
         return TwoSpells.GameActionState(unit, state);
     }
 
+    private static bool Dormant(byte* unit) => (unit[Battle.UnitStatuses] & Performing) != 0 && unit[UnitCharge] == Empty;
+
+    [UnmanagedCallersOnly]
+    private static nint EquipReset(byte* unit, int state)
+    {
+        if ((byte)state != 0 || (unit[Battle.UnitStatuses] & Performing) == 0)
+            return TwoSpells.GameActionState(unit, state);
+        var index = unit[Battle.UnitIndex];
+        if (index < Battle.UnitCount)
+        {
+            Ct[index] = Empty;
+            Back[index] = 0;
+            if (_keep == index)
+                _keep = -1;
+        }
+        unit[UnitCharge] = Empty;
+        return 0;
+    }
+
     /// <summary>
     /// The action's start for a Performing unit (from <see cref="TwoSpells.StartAction"/>, 0x279370 with 0xFF): skipped
     /// (true) while its song is kept, so the instant action's record doesn't reload its countdown. A song given back
@@ -230,6 +263,8 @@ internal static unsafe class Performances
     {
         if (!_on || (uint)index >= Battle.UnitCount || (unit[Battle.UnitStatuses] & Performing) == 0)
             return false;
+        if (Dormant(unit) && Ct[index] == Empty)
+            return true;
         if (Ct[index] != Empty)
         {
             Note($"performances: unit {index} goes on performing as 0x{*(ushort*)(unit + UnitRecord + 2):X3} starts");
