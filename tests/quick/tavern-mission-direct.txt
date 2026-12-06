@@ -20,6 +20,7 @@ wait log missions: asked whether to accept timeout=10
 shot question
 key RETURN
 wait log missions: Yes to the posting timeout=10
+wait log missions: fading directly to the accepted mission timeout=10
 wait log "scenario 0x[0-9A-F]+ starts as a story event .the world map.s state 0, depth 1." timeout=90
 wait log "formation: screen open" timeout=120
 shot formation

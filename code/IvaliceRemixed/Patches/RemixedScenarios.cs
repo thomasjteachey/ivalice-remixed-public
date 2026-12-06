@@ -80,7 +80,7 @@ internal static unsafe class RemixedScenarios
     /// <summary>The mission accepted in a tavern (its index in <see cref="Postings"/>), or -1. The native screens
     /// close before its battle starts, since starting under them left them drawn over formation.</summary>
     internal static volatile int Accepted = -1;
-    private static int _acceptedBackFrame, _acceptedUiBackFrame;
+    private static int _acceptedBackFrame, _acceptedUiBackFrame, _acceptedBackState, _acceptedUiBackState;
     private const int AcceptedBackInterval = 45;
     private const uint BackButton = 0x20;
 
@@ -90,13 +90,22 @@ internal static unsafe class RemixedScenarios
         Accepted = posting;
         _acceptedBackFrame = WorldFrames - AcceptedBackInterval;
         _acceptedUiBackFrame = WorldFrames - AcceptedBackInterval;
+        _acceptedBackState = _acceptedUiBackState = -1;
     }
 
-    internal static bool AcceptedUiBack()
+    internal static bool AcceptedUiBack() => AcceptedBackDue(ref _acceptedUiBackFrame, ref _acceptedUiBackState);
+
+    private static bool AcceptedBackDue(ref int lastFrame, ref int lastState)
     {
-        if (WorldFrames - _acceptedUiBackFrame < AcceptedBackInterval)
+        var depth = *WorldDepth;
+        if (depth is < 2 or > 3)
             return false;
-        _acceptedUiBackFrame = WorldFrames;
+        var state = WorldStates[depth - 1];
+        if (state is not (RumorListState or TavernMenuState or 4) ||
+            (state == lastState && WorldFrames - lastFrame < AcceptedBackInterval))
+            return false;
+        lastFrame = WorldFrames;
+        lastState = state;
         return true;
     }
     /// <summary>The tavern's rumor list (the bar screen's +0x70), as its last event named it (<see cref="BarListEvent"/>):
@@ -685,6 +694,7 @@ internal static unsafe class RemixedScenarios
         var kept = reload ? LoadedPreset(_markedPreset) : -1;
         if (!reload)
         {
+            MissionPrompt.FinishMissionFade();
             ResetVictoryObservation();
             GoneBodiesFall = false;
             _battleMarkPending = true;
@@ -864,14 +874,13 @@ internal static unsafe class RemixedScenarios
     [UnmanagedCallersOnly]
     private static void Buttons()
     {
-        // The world map's input hook runs under the Tavern and town screens too. Use their ordinary Back action to
-        // unwind them before starting the mission; jumping straight to formation leaves their UI over the battle.
-        if (Accepted >= 0 && *WorldDepth > 1 && InjectFrames == 0
-            && WorldFrames - _acceptedBackFrame >= AcceptedBackInterval)
+        MissionPrompt.TickMissionFade();
+        // Tear down the native screens under the fade. Give each newly exposed screen Back immediately and retry
+        // if the first press came during its existing close animation.
+        if (Accepted >= 0 && InjectFrames == 0 && AcceptedBackDue(ref _acceptedBackFrame, ref _acceptedBackState))
         {
             InjectHeld = BackButton;
             InjectFrames = 4;
-            _acceptedBackFrame = WorldFrames;
         }
         var missionBack = Accepted >= 0 && InjectFrames > 0 && InjectHeld == BackButton;
         if (InjectFrames > 0 && *_pad1 != null && *_pad2 != null)

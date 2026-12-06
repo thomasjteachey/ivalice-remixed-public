@@ -8,9 +8,8 @@ namespace IvaliceRemixed.Patches;
 /// scenes). ReMixed's own list (WORLD 0x8013E4EC) takes a mission with Start while its text is up and asks nothing
 /// more; the port's list shows each posting's text beside it and took Start the same way. Now the confirm button on a
 /// posting asks in the list's prompt line, "Accept this mission? (confirm) Yes (back) No"
-/// (the build's DISPATCH_UI_TEXT, with the remaster's own button icons): the confirm button accepts it and closes
-/// the Tavern and town through their normal Back actions before starting its battle; the back button leaves the list
-/// as it was. Installed at startup.
+/// (the build's DISPATCH_UI_TEXT, with the remaster's own button icons): the confirm button fades to the mission while
+/// the Tavern and town close; the back button leaves the list as it was. Installed at startup.
 /// </summary>
 /// <remarks>
 /// The list is the Tavern screen's rumor list (its +0x70, the remaster's GossipMain), whose frame (0x1A0100: rcx the
@@ -36,6 +35,11 @@ internal static unsafe class MissionPrompt
     private static delegate* unmanaged<nint, int, int*, void> _listFrame;
     private static delegate* unmanaged<uint, int, uint, byte, byte> _actionPressed;
     private static delegate* unmanaged<nint, int, byte> _uiBack;
+    private static delegate* unmanaged<byte*, int, int, int, float, void> _holdFade, _releaseFade;
+    private static byte** _fadeManager;
+    private static byte* _heldFade;
+    private static int _fadeFrame;
+    private const int FadeOwner = 3, BlackLayer = 1, BlackStyle = 0, FadeOwners = 0xA8, MaxFadeFrames = 300;
     /// <summary>The posting asked about (its index in <see cref="RemixedScenarios.Postings"/>), or -1, and the world
     /// frame it was asked on.</summary>
     private static int _asking = -1, _askedFrame;
@@ -54,7 +58,51 @@ internal static unsafe class MissionPrompt
         if (UiBackAt != 0)
             _uiBack = (delegate* unmanaged<nint, int, byte>)game.Hooks.Hook(
                 UiBackAt, UiBackStub(), "the Tavern's UI Back action");
+        // Reuse the blackout behind the save screen. Hold it with its own owner bit so the Tavern's ordinary fade-in
+        // can't clear it while the town is still closing. Both calls change the fade manager without pumping frames.
+        var startCall = SaveBeforeOffer.SaveScreenAt + 0x35;
+        if (SaveBeforeOffer.Fader != null && SaveBeforeOffer.FadeResetAt != 0 && *(byte*)startCall == 0xE8)
+        {
+            var start = GameImage.Rip(startCall, 1, 5);
+            var manager = start + 0x60;
+            var hold = start + 0x7E;
+            var release = SaveBeforeOffer.FadeResetAt + 0xA8;
+            if ((*(uint*)manager & 0xFFFFFF) == 0x0D8B48 && *(byte*)hold == 0xE8 && *(byte*)release == 0xE8)
+            {
+                _fadeManager = (byte**)GameImage.Rip(manager, 3, 7);
+                _holdFade = (delegate* unmanaged<byte*, int, int, int, float, void>)GameImage.Rip(hold, 1, 5);
+                _releaseFade = (delegate* unmanaged<byte*, int, int, int, float, void>)GameImage.Rip(release, 1, 5);
+            }
+        }
         _log.Info("missions: the confirm button on a posting in the Tavern's Missions asks in its prompt line; Yes accepts");
+    }
+
+    internal static void FadeToMission()
+    {
+        if (_fadeManager == null || *_fadeManager == null)
+            return;
+        var manager = *_fadeManager;
+        if ((*(uint*)(manager + FadeOwners + BlackLayer * sizeof(uint)) & (1u << FadeOwner)) != 0)
+            return;
+        _holdFade(manager, FadeOwner, BlackLayer, BlackStyle, 0);
+        _heldFade = manager;
+        _fadeFrame = RemixedScenarios.WorldFrames;
+        _log.Info("missions: fading directly to the accepted mission");
+    }
+
+    internal static void TickMissionFade()
+    {
+        if (_heldFade != null && RemixedScenarios.WorldFrames - _fadeFrame >= MaxFadeFrames)
+            FinishMissionFade();
+    }
+
+    internal static void FinishMissionFade()
+    {
+        var manager = _heldFade;
+        _heldFade = null;
+        if (manager != null && manager == *_fadeManager &&
+            (*(uint*)(manager + FadeOwners + BlackLayer * sizeof(uint)) & (1u << FadeOwner)) != 0)
+            _releaseFade(manager, FadeOwner, BlackLayer, BlackStyle, 0);
     }
 
     /// <summary>The original UI check only changes rax, rcx and rdx. Its callers keep r8, r9, r10, r11 and
@@ -99,10 +147,6 @@ internal static unsafe class MissionPrompt
         var pressed = _uiBack(controls, action);
         if (pressed != 0 || action != Back || RemixedScenarios.Accepted < 0)
             return pressed;
-        var depth = *RemixedScenarios.WorldDepth;
-        if (depth <= 1 || depth > 3 || RemixedScenarios.WorldStates[depth - 1] is not
-            (RemixedScenarios.RumorListState or RemixedScenarios.TavernMenuState or 4))
-            return pressed;
         return RemixedScenarios.AcceptedUiBack() ? (byte)1 : pressed;
     }
 
@@ -130,7 +174,7 @@ internal static unsafe class MissionPrompt
                 }
                 Answer(false, "the list closed");
             }
-            else if (state == ListState && RemixedScenarios.RumorFilter == RemixedScenarios.MissionsOnly
+            else if (RemixedScenarios.Accepted < 0 && state == ListState && RemixedScenarios.RumorFilter == RemixedScenarios.MissionsOnly
                      && list == RemixedScenarios.RumorList && Pressed(Confirm))
             {
                 var at = RemixedScenarios.PostingAt();
@@ -164,8 +208,10 @@ internal static unsafe class MissionPrompt
         if (accept)
         {
             RemixedScenarios.CloseForAcceptedMission(at);
-            TavernStorage.ShowMissionsPrompt(RemixedScenarios.Visits.Contains(posting.Rumor)
-                ? TavernStorage.MissionsPrompt.VisitAccepted : TavernStorage.MissionsPrompt.Accepted);
+            var visit = RemixedScenarios.Visits.Contains(posting.Rumor);
+            if (!visit)
+                FadeToMission();
+            TavernStorage.ShowMissionsPrompt(visit ? TavernStorage.MissionsPrompt.VisitAccepted : TavernStorage.MissionsPrompt.Accepted);
             _log.Info($"missions: Yes to the posting of mission scenario 0x{posting.Scenario:X} (rumor {posting.Rumor}): "
                       + "accepted, closing the Tavern to start");
         }
