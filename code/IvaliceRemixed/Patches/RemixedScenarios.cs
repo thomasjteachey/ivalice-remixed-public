@@ -260,6 +260,11 @@ internal static unsafe class RemixedScenarios
     /// </summary>
     internal static readonly Dictionary<int, nint> OwnEntries = [];
 
+    // Be A Beta's alternate cast is optional in the data. Roll once per setup so every read sees the same cast.
+    private static int _betaScenario = -1, _betaCameoOneIn;
+    private static readonly List<(int Actor, nint Records)> BetaCameos = [];
+    private static byte* _betaCameoEntry;
+
     /// <summary>
     /// The units a map reload (event instruction 0x4C: the map again, and battle units 0-15 from the entry var 0x32
     /// names) brings in where ReMixed's code set var 0x32 to one of its own entry numbers, which the port keeps
@@ -683,6 +688,7 @@ internal static unsafe class RemixedScenarios
             ResetVictoryObservation();
             GoneBodiesFall = false;
             _battleMarkPending = true;
+            _betaCameoEntry = null;
             RemixedEvents.SkipChocoboResults(false);
         }
         _lookupsAliased = 0;
@@ -696,6 +702,13 @@ internal static unsafe class RemixedScenarios
             // One of ReMixed's scenarios run as a scene (its record has no formation now): its units get no item
             // start statuses, as on the PS1 (StartStatuses.SceneRun). Any other setup, a battle's included, clears it.
             var run = Nemesis.GetVariable(0x27);
+            if (!reload && run == _betaScenario && _betaCameoOneIn > 0 && BetaCameos.Count > 0
+                && Random.Shared.Next(_betaCameoOneIn) == 0)
+            {
+                var (actor, records) = BetaCameos[Random.Shared.Next(BetaCameos.Count)];
+                _betaCameoEntry = (byte*)records;
+                _log.Info($"remixed scenarios: Be A Beta rolls the Drazureal cameo in slot 0x{actor:X}");
+            }
             var own = Presets.ContainsKey(run) ? FindRecord(run) : null;
             StartStatuses.SceneRun = own != null && *(ushort*)(own + 9) == 0;
             SpriteScale.ForScenario(run);
@@ -2160,7 +2173,33 @@ internal static unsafe class RemixedScenarios
             for (var k = 0; k < visits; k++, at += 2)
                 Visits.Add(BitConverter.ToUInt16(data, at));
         }
+        if (data.Length - at == 4 + EntryBytes)
+        {
+            // The earlier data carried only OronJoker's alternate entry.
+            _betaScenario = BitConverter.ToUInt16(data, at);
+            _betaCameoOneIn = BitConverter.ToUInt16(data, at + 2);
+            AddBetaCameo(0x88, data.AsSpan(at + 4, EntryBytes));
+        }
+        else if (data.Length - at >= 6)
+        {
+            var count = BitConverter.ToUInt16(data, at + 4);
+            if (data.Length - at == 6 + count * (2 + EntryBytes))
+            {
+                _betaScenario = BitConverter.ToUInt16(data, at);
+                _betaCameoOneIn = BitConverter.ToUInt16(data, at + 2);
+                at += 6;
+                for (var k = 0; k < count; k++, at += 2 + EntryBytes)
+                    AddBetaCameo(BitConverter.ToUInt16(data, at), data.AsSpan(at + 2, EntryBytes));
+            }
+        }
         return (scenarios, formations);
+    }
+
+    private static void AddBetaCameo(int actor, ReadOnlySpan<byte> entry)
+    {
+        var records = (byte*)NativeMemory.Alloc(EntryBytes);
+        entry.CopyTo(new Span<byte>(records, EntryBytes));
+        BetaCameos.Add((actor, (nint)records));
     }
 
     /// <summary>
@@ -2306,6 +2345,8 @@ internal static unsafe class RemixedScenarios
                                + "units from the mod's file (MAP_RELOAD)");
                 return reload;
             }
+            if (records != null && scenario == _betaScenario && _betaCameoEntry != null)
+                return _betaCameoEntry;
             if (records != null && OwnEntries.TryGetValue(scenario, out var own))
             {
                 if (OwnEntriesNoted.Add(scenario))

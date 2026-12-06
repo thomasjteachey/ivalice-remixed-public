@@ -4421,6 +4421,98 @@ def hold_credit_cards(code: bytes, lengths: bytes, lines: list[tuple[str, str]])
     return bytes(out)
 
 
+BETA_CAMEO = "Drazureal"
+BETA_CAMEO_ONE_IN = 4
+# The five opening testers and Banana Phone, who joins after ArmoredKori falls.
+BETA_TESTER_SLOTS = {0x80: 0, 0x81: 1, 0x82: 2, 0x83: 3, 0x84: 4, 0x88: 8}
+BETA_DEFEAT_LINES = {0x80: 9, 0x81: 8, 0x82: 13, 0x83: 6, 0x84: 11, 0x88: 14}
+BETA_CAMEO_LINES = (
+    (BETA_CAMEO, "By the power of Ceiling Cat, I shall smite you!"),
+    (BETA_CAMEO, "Basement Cat, curse them please."),
+)
+
+
+def prepare_beta_event(code: bytes) -> bytes:
+    """Give the alternate Holy Knight each tester's place in the scene and keep their battle phases."""
+    cameo_name = fft_text.encode(BETA_CAMEO).ljust(12, b"\xFE")
+    name = bytearray()
+    for i in range(0, len(cameo_name), 4):
+        name += bytes.fromhex("AC 72 00") + cameo_name[i + 2:i + 4]  # SETHI var 0x72
+        name += bytes.fromhex("B0 72 00") + cameo_name[i:i + 2]  # ADD its low half
+        name += bytes([0xC4, 0x72, 0x2C + i, 0x01, 0x75, 0x04])  # POKE the name word on the unit
+
+    def replace(old: bytes, new: bytes) -> None:
+        nonlocal code
+        if code.count(old) != 1:
+            raise ValueError(f"Be A Beta is missing its expected instructions: {old.hex(' ')}")
+        code = code.replace(old, new)
+
+    def regular_job(address: int = 0x75) -> bytes:
+        # PEEK the job into var 0. SUB leaves var 0 nonzero for the ordinary build, zero for Delita's Holy Knight.
+        return bytes([0xC1, 0, 3, 0, address, 1]) + bytes.fromhex("B2 00 00 05 00 01")
+
+    # Caazan is normally made from NinjaWeazel. Leave a cameo in Caazan's slot intact, and skip the copy from
+    # NinjaWeazel when the cameo is there. In that cast, Caazan starts with the Ninja build from the entry data.
+    caazan = bytes.fromhex("C2 81 70")
+    initial = bytes.fromhex("C1 15 1D 00 70 04 AE 00 00 56 00 C4 00 03 00 70 01 CF 00 10 15 80")
+    replace(caazan + initial, caazan + regular_job(0x70) + initial + b"\x04")
+    replace(caazan + b"\x0C\x01", caazan + regular_job(0x70) + b"\x0C\x01\x04")
+    copy_start = bytes.fromhex("0A 01 C1 71 3C 01 75 04")
+    replace(copy_start, copy_start[:2] + regular_job() + copy_start[2:])
+    copy_end = bytes.fromhex("C4 71 1A 00 70 02 AE 71 00 11 12")
+    replace(copy_end, copy_end[:6] + b"\x04" + copy_end[6:])
+
+    # OronJoker's eight builds share one role. When its first build is the cameo, select it before the id is set to 0x88.
+    slot_roll = bytes.fromhex("BF 71 08 00")
+    replace(slot_roll, bytes.fromhex("C2 90 75") + regular_job() + slot_roll + bytes.fromhex("03 BE 71 00 04"))
+
+    # Keep the original speaker roll and camera. Override its speaker and line if the cameo is on the starting field.
+    opening_end = bytes.fromhex("09 E6 00 70 E6 02 70")
+    speakers = bytearray()
+    for actor in BETA_TESTER_SLOTS:
+        speakers += bytes([0xC2, actor, 0x75]) + regular_job() + b"\x03" + name
+        if actor != 0x84:  # Banana Phone's slot names its own entrance when it arrives as a reinforcement.
+            speakers += bytes([0xAE, 0x70, 0, actor, 0, 0xAE, 0x71, 0, 15, 0])
+        speakers += b"\x04"
+    replace(opening_end, opening_end[:1] + speakers + opening_end[1:])
+
+    def speech(actor: int, line: int) -> bytes:
+        return bytes([0x10, 0x10, 0x11, line, 0, actor]) + bytes(8) + b"\x03"
+
+    dialogue = [(actor, line, 16) for actor, line in BETA_DEFEAT_LINES.items()]
+    dialogue.append((0x84, 10, 15))
+    for actor, line, cameo_line in dialogue:
+        original = speech(actor, line)
+        replace(original, bytes([0xC2, actor, 0x75]) + regular_job() + original + b"\x03"
+                + speech(actor, cameo_line) + b"\x04")
+    # Akashachi has a second line about surviving while allies stand. Keep the recovery script on both rolls.
+    recovery = speech(0x83, 7) + bytes.fromhex("E5 01 00")
+    replace(recovery, bytes.fromhex("C2 83 75") + regular_job() + recovery + b"\x04")
+    return code
+
+
+def beta_cameo_entry(units: bytearray, actor: int) -> bytes:
+    """The same cast with Delita's Chapter 2–3 sprite in one tester's slot."""
+    cameo = bytearray(units)
+    at = BETA_TESTER_SLOTS[actor] * UNIT_SIZE
+    if cameo[at + ENTD_BATTLE_ID] != (0x90 if actor == 0x88 else actor):
+        raise ValueError(f"Be A Beta is missing tester 0x{actor:X}'s battle slot")
+    if actor == 0x82:
+        caazan = BETA_TESTER_SLOTS[0x81] * UNIT_SIZE
+        cameo[caazan + 8:caazan + 11] = units[at + 8:at + 11]  # Ninja job and its level for Caazan's opening
+        cameo[caazan + 18:caazan + 23] = units[at + 18:at + 23]  # gear for Caazan without the copy from NinjaWeazel
+    cameo[at] = 0x05  # Delita (keeps the blank name id for the opening's custom name)
+    cameo[at + ENTD_FLAGS] = ENTD_MAN
+    baseline = BETA_TESTER_SLOTS[0x88] * UNIT_SIZE
+    cameo[at + 3:at + 8] = units[baseline + 3:baseline + 8]  # keep the cameo's level scaling, Brave and Faith
+    cameo[at + ENTD_LEVELS_JOB:at + 12] = bytes([LEVELS_JOB_DARK_KNIGHT, 8, 0x05, 0xE0])
+    struct.pack_into("<3H", cameo, at + 12, 0x1C5, 0x1D0, 0x1E8)  # First Strike, Two Spells, Move+3
+    cameo[at + 18:at + 23] = units[baseline + 18:baseline + 23]
+    cameo[at + 21] = 0x1E  # Rune Blade, for both sword commands
+    cameo[at + ENTD_PRIMARY] = 0x21  # Holy Sword
+    return bytes(cameo)
+
+
 def depths_roster_picker(code: bytes) -> bytes:
     """Add pages for party slots 21–50. Both roster lookups use the upgrade's contiguous roster alias."""
     parts = (
@@ -8310,6 +8402,7 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
     job_slots: dict[int, int] = {}  # the mod's scenario -> the entry number its record names
     wins_used: set[int] = set()  # BATTLE_WINS' battles met
     blank_objectives: list[str] = []  # battles whose System Menu would show no objective (NO_OBJECTIVE)
+    beta_cameo = None
     for theirs, ours, scene in jobs:
         record = bytearray(SCENARIO_SIZE if theirs in TAVERN_EVENTS else records[theirs])
         if theirs == 0x104 and ours == CHAPTER_3_BRANCH[0x104]:
@@ -8334,6 +8427,8 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
             raw_code, credit_headings = credit_cards(raw_code, lengths)
         elif theirs == 0xA3:
             raw_code = depths_roster_picker(raw_code)
+        elif theirs == 0xC6:
+            raw_code = prepare_beta_event(raw_code)
         # A split battle's copy too, though its opening jumps to its end: the code is there, so its units are.
         named_reloads += [(theirs, ours, named) for named in reload_entries(raw_code, lengths)]
         own_preset = None
@@ -8489,6 +8584,9 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
                     entd4[at:at + entry_bytes] = units
                     carrier_written = True
                 own_entries[ours] = bytes(units)
+            if theirs == 0xC6:
+                beta_cameo = struct.pack("<HHH", ours, BETA_CAMEO_ONE_IN, len(BETA_TESTER_SLOTS)) + b"".join(
+                    struct.pack("<H", actor) + beta_cameo_entry(units, actor) for actor in BETA_TESTER_SLOTS)
             record[7:9] = slot.to_bytes(2, "little")
             record[0xF:0x11] = slot.to_bytes(2, "little")  # what the setup takes when started from the world map
             job_slots[ours] = slot
@@ -8565,6 +8663,10 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
                 sys.exit(f"ReMixed's event 0x{theirs:X} shows a named line by units of other characters: "
                          + "; ".join(mixed) + " (EVENT_CODE_RUNS)")
             lines = [remixed_line(m, markup=theirs in SLOTTED) for m in messages]
+            if theirs == 0xC6:
+                if len(lines) != 14:
+                    raise ValueError("Be A Beta's cameo dialogue must follow its 14 original messages")
+                lines.extend(BETA_CAMEO_LINES)
             for n in LAID_OUT.get(theirs, ()):  # its line breaks and colours kept, paged as the PS1 pages it
                 lines[n - 1] = remixed_line(messages[n - 1], markup=True)
             closed_lines[ours] = {n for n, m in enumerate(messages, 1)
@@ -8605,7 +8707,7 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
                 whole = whole | NOTICE_MESSAGES[theirs]  # the notice dismisses itself after its allotted time
             if theirs == DEPTHS:  # whole in one box each: pages would wait between them, and lose their slots' numbers
                 whole = whole | DEPTHS_NOTICES | DEPTHS_INFO
-            lines, pages = paged_lines(lines, whole, len(messages), LAID_OUT.get(theirs))
+            lines, pages = paged_lines(lines, whole, len(lines) if theirs == 0xC6 else len(messages), LAID_OUT.get(theirs))
             patches = [p for p in EVENT_CODE_PATCHES.get(theirs, []) if isinstance(p, tuple)]
             # the twins as the shipped code runs: a patch can change which line a MESSAGE shows (0x11B's KNIGHT_SORRY)
             twins = script_twins(patched_instructions(raw_code, lengths, [*story_reads(theirs)[1:], *patches]), lengths)
@@ -9042,6 +9144,9 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
                 + ", ".join(f"0x{s:X}'s of 0x{e:X}" for s, e, _ in reloads) + ")")
     # The postings that are visits, not missions (VISITS): their rumors, for the code mod's own question on them.
     data += len(visits).to_bytes(2, "little") + b"".join(rumor.to_bytes(2, "little") for rumor, _, _, _ in visits)
+    # The Be A Beta cameo: scenario, one-in-N chance, and each tester's id and alternate entry.
+    if beta_cameo is not None:
+        data += beta_cameo
     done.append(f"{len(visits)} of the postings visit the Depths of Murond (VISITS), and the funeral hands on there")
     if len(menu_battles) != len(set(MENU_BATTLES.values())):
         sys.exit("a scenario of MENU_BATTLES has no battle")
@@ -11869,7 +11974,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.93"
+RELEASE_VERSION = "0.9.94"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:
