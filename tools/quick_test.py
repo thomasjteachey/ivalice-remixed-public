@@ -230,10 +230,10 @@ def roster_records(data: bytes | None = None) -> list[dict]:
     return found
 
 
-# A battle unit's live fields beyond `units`' listing, read in one peek of the whole array: the turn flag, moved and
-# acted, the pending action's ability and charge (0xFF none), the action statuses (+0x61: 8 Charging) and the HP.
+# A battle unit's live fields beyond `units`' listing, read in one peek of the whole array.
 UNIT_FIELDS = {"turn": (0x1B8, 1), "moved": (0x1B9, 1), "acted": (0x1BA, 1), "ability": (0x1A2, 2),
                "charge": (0x18D, 1), "statuses": (0x61, 1), "hp": (harness.UNIT_HP, 2), "right_hand": (0x20, 2),
+               "bravery": (0x2B, 1), "pa": (0x3E, 1), "ma": (0x3F, 1), "speed": (0x40, 1),
                "flags": (6, 1),  # +6: gender, 0x10 joins at the battle's end, 0x08 from the roster, 0x01 written back
                "slot": (2, 1),  # +2: the roster slot it's written back to (0xFF none)
                "x": (0x4F, 1), "y": (0x50, 1)}  # its tile (PS1 +0x47, +0x48)

@@ -1,0 +1,25 @@
+# Shout's Speed, PA, MA and Bravery survive loading the next mid-battle autosave.
+# Run with python -I tools/quick_test.py --restart --stop tests/quick/midbattle-stat-bonuses.txt
+# Finish the facing choice before waiting for the next checkpoint. A write of autoenhanced.png can finish after
+# Shout while still carrying the first turn's state. The native checkpoint's slot 16 must contain the new stats.
+name Midbattle autosave keeps Shout's stat bonuses
+send testmode record
+wait world depth=1 state=0 timeout=30
+scenario 0x34B noted
+wait log "formation: screen open" timeout=160
+formation units=1
+wait log "scenario 0x34B's first walk, battle-start flag 1" press=RETURN every=2 timeout=120
+wait peek +0xC6B1CC 04 00 00 00 timeout=180
+expect unit index=16 battle_id=1 player=1 turn=1 speed=7 pa=5 ma=3 bravery=72
+# Clear Ramza's reactions so a hit before his next turn cannot add a second Speed boost.
+poke unit battle_id=1 offset=0x94 hex=00000000
+send speed 5
+send act 1B 099 self moved
+wait unit battle_id=1 speed=8 pa=6 ma=4 bravery=82 timeout=90
+wait peek +0x89A172 06 04 08 press=F every=2 timeout=240
+wait peek +0x2FF9E38 00 00 00 00 timeout=60
+wait seconds 5
+restart keep-saves
+wait log "a battle resumed from a save is scenario 0x34B again" timeout=100
+wait peek +0xC6B1CC 04 00 00 00 timeout=100
+expect unit index=16 battle_id=1 player=1 turn=1 speed=8 pa=6 ma=4 bravery=82
