@@ -55,6 +55,10 @@ internal static unsafe class RemixedScenarios
     internal const string FileName = "remixed-scenarios.bin";
     internal const int ScenarioSize = 24, FormationSize = 12, FormationId = 10, ScenarioRoom = 0x377, FormationCount = 0x300;
     internal const int ConditionsKey = 0x16, SafeConditions = 0, MessageAt = 3, ChangeAt = 2, LineIdBase = 0x40000;
+    private const int ShadesOfThePast = 0x1F4, ShadesVictory = 2;
+    private const byte ResultsModal = 5;
+    private static delegate* unmanaged<byte*, int, byte> _modalBlocksBattle;
+    private static int* _battleFrameMode;
     /// <summary>The replay screen's mark, set by the start from the world map (<see cref="StartScenario"/>).</summary>
     internal const int ReplayVariable = 0x1FC;
 
@@ -500,6 +504,7 @@ internal static unsafe class RemixedScenarios
         (_sets, _records) = EventTables.ConditionTables(image);
         if (Nemesis.GetVariable == null)
             Nemesis.FindVariables(image);
+        HookShadesResults(image);
         // The walker (0x2391C4) holds the conditions pattern at +0x53: its flags at +0xF and +0x18, its state at +0x43,
         // the checker's call at +0x96, the record lengths (image-relative) at +0xA3.
         WalkAt = image.FindUnique(EventTables.ConditionsPattern) - 0x53;
@@ -1276,17 +1281,65 @@ internal static unsafe class RemixedScenarios
             return 1;
         }
         var remixed = false;
+        var scenario = 0;
         try
         {
-            remixed = Presets.ContainsKey(Nemesis.GetVariable(0x27));
+            scenario = Nemesis.GetVariable(0x27);
+            remixed = Presets.ContainsKey(scenario);
         }
         catch (Exception)
         {
         }
         var fired = WalkSets((short*)_sets, (short*)_records, _recordLengths, _check, *_walkState, remixed, remixed ? _battleUnits : null);
         if (fired != 0)
+        {
+            // Shades of the Past's final victory can be selected before the turn loop dispatches a due dance.
+            // End it before it plays its animation and posts a no-effect notice over the empty field.
+            if (scenario == ShadesOfThePast && Nemesis.GetVariable(1) == ShadesVictory)
+                Performances.EndPartyDances(_battleUnits);
             Rerun();
+        }
         return fired;
+    }
+
+    private static void HookShadesResults(GameImage image)
+    {
+        // The three mode-zero modal checks in the battle frame, all calling 0xB458C.
+        var frameGate = image.FindUnique("33 D2 E8 ?? ?? ?? ?? 84 C0 0F 85 ?? ?? ?? ?? 8B 0D ?? ?? ?? ?? 83 F9 30") + 2;
+        var gates = new[]
+        {
+            frameGate,
+            image.FindUnique("33 D2 E8 ?? ?? ?? ?? 84 C0 74 0A E8 ?? ?? ?? ?? E9 ?? ?? ?? ?? 48 8B 05") + 2,
+            image.FindUnique("33 D2 E8 ?? ?? ?? ?? 84 C0 0F 85 ?? ?? ?? ?? 44 39 2D ?? ?? ?? ?? 0F 84 ?? ?? ?? ?? 48 8B 0D") + 2,
+        };
+        var modalBlocksBattle = GameImage.Rip(frameGate, 1, 5);
+        GameImage.Calls(modalBlocksBattle, "45 33 C0 4C 8B D1 85 D2 74 4C 83 FA 01 74 1B", "the battle's modal check");
+        if (gates.Any(at => GameImage.Rip(at, 1, 5) != modalBlocksBattle))
+            throw new InvalidDataException("a battle frame's modal check calls another routine");
+        _modalBlocksBattle = (delegate* unmanaged<byte*, int, byte>)modalBlocksBattle;
+        _battleFrameMode = (int*)GameImage.Rip(frameGate + 0xD, 2, 6);
+        var stub = Stub.KeepingRegisters((nint)(delegate* unmanaged<byte*, int, byte>)&ResultsModalBlocksBattle, near: frameGate);
+        foreach (var at in gates)
+            TwoSpells.WriteCall(at, stub);
+    }
+
+    // The results UI pushes modal 5. When it opens in the resumed battle's mode, the normal modal check
+    // (0xB458C) stops battle frames, including the task that's waiting for the results animation to finish.
+    // Keep those frames running while the victory script owns this modal, as the game does in mode 0x34.
+    [UnmanagedCallersOnly]
+    private static byte ResultsModalBlocksBattle(byte* context, int flag)
+    {
+        var blocked = _modalBlocksBattle(context, flag);
+        if (blocked != 0 && flag == 0 && *RunningEvent == ShadesOfThePast && Nemesis.GetVariable(1) == ShadesVictory)
+        {
+            var depth = context[0x17];
+            if (depth is 1 or 2 && context[0x14 + depth] == ResultsModal)
+            {
+                Tracer.Line(_log, $"remixed scenarios: Shades of the Past's results keep running in battle mode 0x{*_battleFrameMode:X}");
+                return 0;
+            }
+        }
+        return blocked;
     }
 
     // The event runner's Reveal (instruction 0x4D, 0x23CCB0): cmp dword [the running event], 0x20E; mov r14d, 1;

@@ -40,6 +40,7 @@ internal static unsafe class Performances
     private const int RecordSize = 20, UnitRecord = 0x1A0, UnitCharge = 0x18D, UnitFull = 0x1BD, Empty = 0xFF;
     private const int Instant = 1; // the inner queue's result for an action that runs at once
     private const int TurnLoopSize = 0x96C;
+    private const int Dance = 0x17;
 
     private static Game _game = null!;
     private static bool _on;
@@ -327,6 +328,29 @@ internal static unsafe class Performances
             else
                 Note($"performances: unit {index}'s song 0x{song:X3} is dropped (no longer performing)");
             Ct[index] = Empty;
+        }
+    }
+
+    /// <summary>End the party's dances when its last enemy is defeated and the battle is closing.</summary>
+    internal static void EndPartyDances(byte* units)
+    {
+        if (!_on || units == null || !Active)
+            return;
+        for (var index = 0; index < Battle.UnitCount; index++)
+        {
+            var unit = units + index * Battle.UnitSize;
+            if (unit[1] == Empty || (unit[Battle.UnitTeam] & 0x30) != 0
+                || (unit[Battle.UnitStatuses] & Performing) == 0)
+                continue;
+            var skillset = Ct[index] == Empty ? unit[UnitRecord + 1] : Records[index * RecordSize + 1];
+            if (skillset != Dance)
+                continue;
+            Ct[index] = Empty;
+            Back[index] = 0;
+            if (_keep == index)
+                _keep = -1;
+            TwoSpells.GameActionState(unit, 0);
+            Note($"performances: unit {index}'s dance ends at victory");
         }
     }
 
