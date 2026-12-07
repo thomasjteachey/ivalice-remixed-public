@@ -5332,9 +5332,11 @@ DISMISS_GUEST_ONLY = 0x80
 # and the rejoin's battle loads her from there (Patches/OldGuests.cs LoadReturningGuests). Not Riovanes Castle Gate's
 # Rafa (event 281), whose scene shows its battle-end screens before her departure: still DISMISS_GUEST_ONLY.
 DISMISS_GUEST_STAYS = 0x40
-# The stock DismissUnit's id (its sprite set) -> the mark its departure gets: the guest-only ones (REMASTER_OLD_GUESTS'
-# Lionel and Riovanes) and the departures whose guest stays. 0x22 is no moved sprite set: its DismissUnit keeps its id.
-GUEST_DEPARTURES = {0x34: DISMISS_GUEST_STAYS, 0x19: DISMISS_GUEST_ONLY, 0x22: DISMISS_GUEST_STAYS}
+# The stock DismissUnit's sprite set -> the mark its departure gets. Chapter 3's Orbonne scene (event 233) dismisses
+# guest Alma as 0x30, which ReMixed also uses for the permanent Alma recruited in the final battle. Only the guest
+# slot should be cleared, including when the party carries Alma into another cycle from the Depths of Murond.
+GUEST_DEPARTURES = {0x34: DISMISS_GUEST_STAYS, 0x19: DISMISS_GUEST_ONLY, 0x22: DISMISS_GUEST_STAYS,
+                    0x30: DISMISS_GUEST_ONLY}
 # 0.9.32 to 0.9.38 shipped Riovanes Castle Gate's closing (event 281) with a "guard" around its six battle-end screens
 # (DisplayConditions 2-7), written in the upgrade's instructions (If, SETVar, LoadAddress, Else, SaveAddress, EndIf).
 # Event 281 is the remaster's own script, which the remaster's interpreter runs, and to it an opcode below 0x10 ends
@@ -10052,8 +10054,8 @@ def moved_sprite_set_bytes(uses: list[tuple[int, int]]) -> set[int]:
 
 def unmoved_guest_departures(table: bytes, code: bytes, name: str) -> list[int]:
     """The offsets of a remaster script's unmarked DismissUnits of a guest departure (GUEST_DEPARTURES) whose sprite set
-    isn't a moved one (Goug's 0x22), read as the game reads it to its END: write_remaster_sprite_sets marks their high
-    byte alone."""
+    isn't a moved one (Mustadio's 0x22 and Alma's 0x30), read as the game reads it to its END: write_remaster_sprite_sets
+    marks their high byte alone."""
     found, at = [], 0
     while at < len(code) and code[at] != 0xDB:
         if (code[at] == 0x7A and at + 2 < len(code) and code[at + 1] in GUEST_DEPARTURES
@@ -10113,14 +10115,17 @@ def write_remaster_sprite_sets(cfg: dict) -> str:
             done.append(f"{stock.stem} {REMASTER_SPRITE_SET_OPS[op]} 0x{old:02X} to "
                         + (f"0x{new:02X}" if mark is None else
                            f"the guest 0x{new:02X}" + (", who stays" if mark == DISMISS_GUEST_STAYS else "")))
-        kept = unmoved_guest_departures(table, bytes(code), stock.name)
-        for at in kept:
-            code[at + 2] = GUEST_DEPARTURES[code[at + 1]]
-            done.append(f"{stock.stem} DismissUnit 0x{code[at + 1]:02X}: the guest stays")
-        if uses or kept or stock.stem in stripped:
+        departures = unmoved_guest_departures(table, bytes(code), stock.name)
+        for at in departures:
+            sprite = code[at + 1]
+            mark = GUEST_DEPARTURES[sprite]
+            code[at + 2] = mark
+            action = "the guest stays" if mark == DISMISS_GUEST_STAYS else "only the guest leaves"
+            done.append(f"{stock.stem} DismissUnit 0x{sprite:02X}: {action}")
+        if uses or departures or stock.stem in stripped:
             # Proof: what's shipped is the stock script but for the sprite sets moved and the departures marked (same
             # length, those bytes only).
-            moved = moved_sprite_set_bytes(uses) | {at + 2 for at in kept}
+            moved = moved_sprite_set_bytes(uses) | {at + 2 for at in departures}
             if len(code) != len(original) or any(a != b and k not in moved for k, (a, b) in enumerate(zip(code, original))):
                 sys.exit(f"{stock.name} as shipped differs from the stock script in more than its moved sprite sets")
             out.mkdir(parents=True, exist_ok=True)
@@ -11974,7 +11979,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.96"
+RELEASE_VERSION = "0.9.97"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:

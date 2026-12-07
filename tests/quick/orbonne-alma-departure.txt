@@ -1,0 +1,13 @@
+# Chapter 3's guest departure must keep the permanent Alma carried into another cycle from the Depths of Murond.
+# Start with --new-game-plus and seed both roster records to exercise the shared sprite set in event 233.
+name Orbonne dismisses guest Alma and keeps the permanent Alma
+wait world depth=1 state=0 timeout=30
+copy roster 0 18 sprites=0x30 job=0x30 name_id=0x30 level=42
+copy roster 0 50 sprites=0x30 job=0x30 name_id=0x30 level=12
+expect roster sprites=0x30 slot=18 level=42
+expect roster sprites=0x30 slot=50 level=12
+scenario 0xE9 event=0xE9
+wait log "loads event 233 in place of event" timeout=60
+advance event 4 every=0.6 shots=0 timeout=360
+expect roster sprites=0x30 slot=18 level=42
+expect roster sprites=0x30 count=1
