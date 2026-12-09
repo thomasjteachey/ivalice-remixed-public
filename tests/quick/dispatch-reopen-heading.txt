@@ -1,0 +1,39 @@
+# The Dispatch view opened a second time in one Tavern visit (seen 2026-11-20 and 2026-12-09): the list's heading read
+# the remaster's "Errands", as the heading's node is named once, when the Tavern screen builds its list, and closing
+# the view gave it back its native text. An empty page ("No missions available.") kept the last row's description in
+# the panel on the right. Run with --restart --location 2 (Eagrose, which has a tavern). The view opens on Training,
+# closes, and opens again on its main page, headed "Dispatch Missions" both times; Recall Units with no group out is
+# empty and has no description panel, and Back to the main page shows the focused row's description again.
+name Dispatch view opened again in one visit
+wait world depth=1 state=0 timeout=20
+setvar 0x6E 0x10
+key C wait=0.5
+key RETURN
+wait world depth=2 state=4 timeout=10
+key S wait=0.5
+key RETURN
+wait world depth=2 state=5 timeout=10
+wait seconds 2
+send dispatch training 16 1
+wait log dispatch missions: opened the native view timeout=10
+wait seconds 2
+shot first-open
+# Opened on its Training page by the harness, one Back closes the Dispatch view.
+key ESCAPE
+wait world depth=2 state=5 timeout=10
+wait seconds 2.5
+send dispatch all 16 1
+wait log dispatch missions: opened the native view timeout=10
+wait seconds 2
+shot reopened
+key DOWN wait=0.6
+key DOWN wait=0.6
+key DOWN wait=0.6
+key DOWN wait=0.6
+key RETURN
+wait log dispatch missions: opened Recall timeout=10
+wait seconds 2.5
+send dispatchinfo
+shot recall-empty
+key ESCAPE wait=3
+shot main-again

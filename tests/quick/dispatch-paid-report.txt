@@ -1,0 +1,60 @@
+# ReMixed's paid Dispatch kinds, part 2 (after dispatch-paid-send.txt): the three groups home, their reports heard from
+# Recall Units in its order (the Job, the Proposition, the Contest). Each pays the story section's base, 1,250 gil at
+# section 9 (with no Mining level), but a Proposition that fails its roll pays nothing and opens again, and a Contest
+# without a placing (a score under 5) pays no gil. JP: each human's roll, 101 to 151 with no Odd Jobs level (the Job's
+# halved: one crew), a tenth of the other's (no Combat level); every unit's EXP 99. The log gives each group's numbers.
+name The Job, the Proposition and the Contest reported
+send dispatch home
+send dispatch all 9 1
+wait log dispatch missions: opened the native view timeout=10
+wait seconds 2
+key DOWN wait=0.6
+key DOWN wait=0.6
+key DOWN wait=0.6
+key DOWN wait=0.6
+key RETURN
+wait log dispatch missions: opened Recall timeout=10
+wait seconds 2.5
+send dispatchinfo
+shot recall-page
+key RETURN wait=2
+shot 1-job-question
+key RETURN wait=3
+key RETURN wait=2.5
+shot 1-job-story
+key RETURN wait=4
+shot 1-job-results
+wait log dispatch missions: Job .Mining. reported for 2 unit.s. press=RETURN every=1.5 timeout=30
+wait seconds 2
+key RETURN wait=3
+wait seconds 3
+key RETURN wait=2
+shot 2-proposition-question
+key RETURN wait=3
+key RETURN wait=2.5
+shot 2-proposition-story
+key RETURN wait=4
+shot 2-proposition-results
+wait log dispatch missions: Proposition .*reported for 1 unit.s. press=RETURN every=1.5 timeout=30
+wait seconds 2
+key RETURN wait=3
+wait seconds 3
+key RETURN wait=2
+shot 3-contest-question
+key RETURN wait=3
+key RETURN wait=2.5
+shot 3-contest-story
+key RETURN wait=4
+shot 3-contest-results
+wait log dispatch missions: Contest .*reported for 1 unit.s. press=RETURN every=1.5 timeout=30
+wait seconds 2
+key RETURN wait=3
+wait seconds 3
+shot after
+key ESCAPE wait=2.5
+key ESCAPE wait=2.5
+show roster
+expect roster slot=1 exp=99 errand=0
+expect roster slot=2 exp=99 errand=0
+expect roster slot=8 exp=99 errand=0
+send var 0x2C

@@ -7470,8 +7470,9 @@ def remixed_line(message: bytes, slots: bool = False, markup: bool = False) -> t
             at += 1
             if naming:
                 broke = True
-                if markup:
-                    name.append("\n")
+                # A line break inside emphasis is a space too ("combat / career" ran together as "combatcareer"); a
+                # speaker's name is trimmed of it.
+                name.append("\n" if markup else " ")
                 continue
             if listing:
                 if markup and coloured:
@@ -11011,15 +11012,18 @@ def english_nxd(cfg: dict, table: str) -> Path:
     return unpack_once(cfg, "0004.en.pac", f"nxd/{table.lower()}.en.nxd")
 
 
+# The Special Training courses (ReMixed's 0x90-0x96, in its menu's order), each its name's and description's message in
+# event 0xE7. What they do is the code mod's (Patches/DispatchRules.cs).
 DISPATCH_TRAINING = {
-    96: ("Valor", "Permanently raises Brave by 3 (maximum 97)."),
-    97: ("Detection", "Permanently lowers Brave by 3 (minimum 3)."),
-    98: ("Theology", "Permanently raises Faith by 3 (maximum 97)."),
-    99: ("Evolutionary", "Permanently lowers Faith by 3 (minimum 3)."),
-    100: ("Training", "Gains up to 3 levels toward the roster's highest, with current-job stat growth."),
-    101: ("Retraining", "Catches up to the roster's highest level and rebuilds stats as if every level was gained in the current job."),
-    102: ("Transitioning", "Permanently changes the unit between male and female gender data."),
+    96: (0x2A, 0x2B),   # Valor Training
+    97: (0x2C, 0x2D),   # Detection Training
+    98: (0x2E, 0x2F),   # Theology Study
+    99: (0x30, 0x31),   # Evolutionary Study
+    100: (0x3D, 0x3E),  # Training
+    101: (0x32, 0x33),  # Retraining
+    102: (0x3F, 0x40),  # Transitioning
 }
+DISPATCH_TRAINING_DONE = 0xF2  # 0xE8's "Special Training complete!"
 
 
 DISPATCH_PROPOSITIONS = [
@@ -11031,13 +11035,28 @@ DISPATCH_PROPOSITIONS = [
     ("Investigation", 0xE3, ((65, 2, 4), (67, 2, 8), (69, 2, 10), (71, 2, 13), (73, 3, 15))),
     ("Odd Jobs", 0xE4, ((76, 3, 5), (79, 3, 6), (82, 3, 10), (85, 4, 13), (89, 4, 15))),
 ]
-DISPATCH_JOBS = {
-    195: ("Mining", "Work a repeatable mining shift for gil and job points."),
-    196: ("Logging", "Work a repeatable logging shift for gil and job points."),
-    197: ("Farming", "Work a repeatable farming shift for gil and job points."),
-    198: ("Hunting", "Work a repeatable hunting shift for gil and job points."),
-}
-DISPATCH_CONTEST_MESSAGES = list(range(129, 135)) + list(range(145, 151))
+# The Jobs (ReMixed's 0x80-0x83): their names in 0xE7, the menu's line about them in 0xE5, their report in 0xE7.
+DISPATCH_JOBS = {195: 0x38, 196: 0x39, 197: 0x3A, 198: 0x3B}  # Mining, Logging, Farming, Hunting
+DISPATCH_JOBS_LINE, DISPATCH_JOB_DONE = 3, 0x37
+# The contests (0xA1-0xA6, then 0xB1-0xB6): each its name's and announcement's message in 0xE7 (0x10 + 2n, 0x11 + 2n),
+# and 0xE5's line about contests.
+DISPATCH_CONTESTS, DISPATCH_CONTESTS_LINE = 12, 5
+# A contest's report by its placing (0xE8 1D039E-1D04A4): 0xE7's line for first, second, third or none, the contest's
+# name in its slot, but for the lines of its own a few contests have (by the contest's place, 0 Aries, and placing:
+# the World Martial Arts Tournament's three, Darkness within Darkness', the Dimensional Contest's and Sleight of Hand's
+# first). The report shows them from text rows of their own (TavernStorage.ContestPlacingFirst), four a contest.
+DISPATCH_PLACINGS = (0xF, 0xE, 0xD, 0xC)
+DISPATCH_PLACING_LINES = {(1, 1): 0x36, (1, 2): 0x35, (1, 3): 0x34, (4, 1): 0x28, (5, 1): 0x3C, (8, 1): 0x29}
+DISPATCH_PLACING_FIRST = 222
+# A failed Proposition's report (0xE8's "No good. Perhaps your units should do Special Training ..."): the row's
+# failure text, which the remaster's report shows for a failure (its +0x10, 0x1A4188).
+DISPATCH_FAILURE = 0xF1
+# A Proposition's report when its success raises its kind's mission level (0xE9 1D38C0-1D3984): its report, then 0xE9's
+# "Well, look at that! You've increased your <kind> mission level! Now you're at <kind> level <n>, and <benefit>!"
+# (message 10; the kind k's name and benefit are messages 11 + 2k and 12 + 2k). One row a Proposition, in the catalog's
+# order, after the contests' placings (TavernStorage.LevelUpFirst); the level is the Proposition's set's number, the
+# set it completes. The code mod shows it only for the report that raises the level, as ReMixed does.
+DISPATCH_LEVEL_UP, DISPATCH_LEVEL_UP_FIRST = 10, DISPATCH_PLACING_FIRST + 4 * DISPATCH_CONTESTS
 
 
 def dispatch_event_lines(test_evt: bytes, event: int) -> list[str]:
@@ -11084,27 +11103,31 @@ def write_dispatch_text(cfg: dict, test_evt: bytes) -> str:
 
     def append(key: int, kind: str, name: str, category: str, set_number: int, unlock: int,
                days: int, units: int, effect: int, title: str, posting: str, report: str,
-               nav: str = "") -> None:
+               nav: str = "", failure: str | None = None, catalogued: bool = True) -> None:
+        # The report's text by the remaster's outcome (0x1A4188): +0xC a success, +0x10 a failure, +0x18 or +0x1C a
+        # part success.
         row = dict(template)
         client = {"Menu": "Dispatch Missions", "Proposition": "Propositions", "Job": "Jobs",
                   "Training": "Special Training", "Contest": "Contests"}[kind]
-        row.update(Key=key, Title=title, Unknown8=posting, UnknownC=report, Unknown10=report,
+        row.update(Key=key, Title=title, Unknown8=posting, UnknownC=report, Unknown10=failure or report,
                    Unknown14=f"{name} Complete", Unknown18=report, Unknown1C=report,
                    ProfitClientNameId=clients[client])
         db.execute(f'insert into "Profit-en" ({",".join(profit_columns)}) values '
                    f'({",".join("?" for _ in profit_columns)})', [row[column] for column in profit_columns])
-        catalog.append({"Key": key, "Kind": kind, "Name": name, "Category": category, "Set": set_number,
-                        "UnlockStory": unlock, "Days": days, "MaxUnits": units, "Effect": effect, "Nav": nav})
+        if catalogued:
+            catalog.append({"Key": key, "Kind": kind, "Name": name, "Category": category, "Set": set_number,
+                            "UnlockStory": unlock, "Days": days, "MaxUnits": units, "Effect": effect, "Nav": nav})
 
-    for key, (title, effect) in DISPATCH_TRAINING.items():
-        posting = (f"Special Training - {title}\n\nSend one unit away for three days. {effect} "
-                   "The native dispatch screen handles selection, cancellation, time away, and the final report.")
-        report = f"The three-day {title} course is complete. {effect}"
-        append(key, "Training", title, "Special Training", 0, 0, 3, 1, key - 96,
-               f"Training - {title}", posting, report)
-
+    menu_lines = dispatch_event_lines(test_evt, 0xE5)
+    course_lines = dispatch_event_lines(test_evt, 0xE7)
     report_lines = dispatch_event_lines(test_evt, 0xE8)
+    for key, (name_message, description) in DISPATCH_TRAINING.items():
+        title = course_lines[name_message - 1]
+        append(key, "Training", title, "Special Training", 0, 0, 7, 3, key - 96, title,
+               f"Special Training - {title}\n\n{course_lines[description - 1]}", report_lines[DISPATCH_TRAINING_DONE - 1])
+
     proposition_key = 103
+    level_ups = []  # (kind, set, report) for each Proposition
     for category, event, sets in DISPATCH_PROPOSITIONS:
         lines = dispatch_event_lines(test_evt, event)
         first_of_kind = sets[0][0]
@@ -11116,22 +11139,53 @@ def write_dispatch_text(cfg: dict, test_evt: bytes) -> str:
                 # title is what the player saw while choosing the Proposition, so keep it in the native catalog.
                 append(proposition_key, "Proposition", title, category, set_number, unlock, 7, 3, mission,
                        f"Proposition - {category}: {title}",
-                       f"Proposition - {category}, Set {set_number}\n\n{posting}", report)
+                       f"Proposition - {category}, Set {set_number}\n\n{posting}", report,
+                       failure=report_lines[DISPATCH_FAILURE - 1])
+                level_ups.append((category, set_number, title, report))
                 proposition_key += 1
     if proposition_key != 195:
         raise SystemExit(f"Dispatch catalog built {proposition_key - 103} Propositions, expected 92")
 
-    for key, (name, description) in DISPATCH_JOBS.items():
-        append(key, "Job", name, "Jobs", 0, 3, 7, 3, key - 195,
-               f"Job - {name}", f"Repeatable Job - {name}\n\n{description}",
-               f"The {name} job is complete. The dispatched units receive the standard gil and job-point report.")
+    for key, name_message in DISPATCH_JOBS.items():
+        name = course_lines[name_message - 1]
+        # "We finished the <job> job and made some decent money ...": its slot is the Job's name.
+        done = course_lines[DISPATCH_JOB_DONE - 1]
+        if done.count("the job") != 1:
+            raise SystemExit(f"Dispatch's Job report no longer reads 'the job': {done!r}")
+        append(key, "Job", name, "Jobs", 0, 0, 7, 3, key - 195, f"Job - {name}",
+               f"Job - {name}\n\n{menu_lines[DISPATCH_JOBS_LINE - 1]}", done.replace("the job", f"the {name} job"))
 
-    for contest, message in enumerate(DISPATCH_CONTEST_MESSAGES):
-        name = report_lines[message - 1]
-        append(199 + contest, "Contest", name, "Contests", 0, 5, 3, 3, contest,
-               f"Contest - {name}",
-               f"Monthly Contest - {name}\n\nSend up to three units. Their native dispatch report awards gil and job points.",
-               f"The {name} is complete. The dispatched units receive their contest report.")
+    for contest in range(DISPATCH_CONTESTS):
+        name = course_lines[0x10 + 2 * contest - 1]
+        append(199 + contest, "Contest", name, "Contests", 0, 5, 7, 3, contest, f"Contest - {name}",
+               f"Contest - {name}\n\n{course_lines[0x11 + 2 * contest - 1]}\n\n{menu_lines[DISPATCH_CONTESTS_LINE - 1]}",
+               f"The {name} is over.")
+        for placing, message in enumerate(DISPATCH_PLACINGS, 1):
+            line = course_lines[DISPATCH_PLACING_LINES.get((contest, placing), message) - 1]
+            if (contest, placing) not in DISPATCH_PLACING_LINES:
+                line, slots = re.subn(r"at the (?=[,!])", f"at the {name}", line, count=1)
+                if slots != 1:
+                    raise SystemExit(f"Dispatch's contest placing line {message:#x} has no slot for its name: {line!r}")
+            append(DISPATCH_PLACING_FIRST + 4 * contest + placing - 1, "Contest", name, "Contests", 0, 5, 7, 3,
+                   contest, f"Contest - {name}", f"Contest - {name}", line, catalogued=False)
+
+    level_lines = dispatch_event_lines(test_evt, 0xE9)
+    # Its slots (the kind, the kind, the level, the benefit) come out of the line as gaps: put them back.
+    plain = level_lines[DISPATCH_LEVEL_UP - 1]
+    gaps = ("your mission level!", "your {} mission level!"), ("at level ,", "at {} level {},"), ("and !", "and {}!")
+    level_up = plain
+    for gap, slot in gaps:
+        if level_up.count(gap) != 1:
+            raise SystemExit(f"Dispatch's mission level line no longer has its slots: {plain!r}")
+        level_up = level_up.replace(gap, slot)
+    kinds = [category for category, _event, _sets in DISPATCH_PROPOSITIONS]
+    for offset, (category, set_number, title, report) in enumerate(level_ups):
+        k = kinds.index(category)
+        name, benefit = level_lines[DISPATCH_LEVEL_UP + 2 * k], level_lines[DISPATCH_LEVEL_UP + 1 + 2 * k]
+        line = level_up.format(name, name, set_number, benefit)
+        append(DISPATCH_LEVEL_UP_FIRST + offset, "Proposition", title, category, set_number, 0, 7, 3, 0,
+               f"Proposition - {category}: {title}", f"Proposition - {category}: {title}", f"{report}\n\n{line}",
+               failure=report_lines[DISPATCH_FAILURE - 1], catalogued=False)
 
     # Native-control navigation. These rows never enter the sender: TavernStorage consumes their confirmation event,
     # replaces the same native list's backing rows, and keeps its keyboard/controller focus intact.
@@ -12060,7 +12114,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.100"
+RELEASE_VERSION = "0.9.101"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:

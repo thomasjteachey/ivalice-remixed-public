@@ -20,7 +20,9 @@ namespace IvaliceRemixed;
 /// <item><c>event HEX PHASE</c>: in a running ReMixed battle, run that event phase through the ordinary battle
 /// condition walker (for example <c>event 34D 2</c>);</item>
 /// <item><c>dispatch KIND [STORY] [MONTH]</c>: from the stable Tavern menu, open the native Dispatch view directly,
-/// optionally restricted to propositions, jobs, training or contests; <c>dispatchinfo</c> lists its virtual rows;</item>
+/// optionally restricted to propositions, jobs, training or contests; <c>dispatchinfo</c> lists its virtual rows and the
+/// groups out; <c>dispatch home</c> brings every group home at once, as a won battle does; <c>dispatch roll N</c> makes
+/// the next Proposition's success roll N;</item>
 /// <item><c>worldpad BITS [FRAMES]</c>: buttons held in the pad words the world map's buttons read, as a controller would
 /// (0x08000800 Start; default 4 frames);</item>
 /// <item><c>find text TEXT</c> / <c>find hex HEX...</c>: where the bytes are in the process's readable memory (text as
@@ -179,6 +181,13 @@ internal static unsafe class Harness
             }
             case "entries":
                 return LogEntries();
+            case "dispatch" when parts.Length > 2 && parts[1].Equals("roll", StringComparison.OrdinalIgnoreCase):
+                // The next Proposition's success roll (0-99; below its odds succeeds), for a report's test.
+                Patches.TavernStorage.HarnessRoll = Math.Clamp(Number(parts[2]), 0, 99);
+                return $"the next Proposition rolls {Patches.TavernStorage.HarnessRoll}";
+            case "dispatch" when parts.Length > 1 && parts[1].Equals("home", StringComparison.OrdinalIgnoreCase):
+                // Every group out home at once, as a won battle brings them (ReMixed's flag 0xD4), for a report's test.
+                return Patches.TavernStorage.HarnessHome();
             case "dispatch":
                 return Patches.RemixedScenarios.RequestDispatchForHarness(parts.Length > 1 ? parts[1] : "all",
                     parts.Length > 2 ? Number(parts[2]) : 16, parts.Length > 3 ? Number(parts[3]) : 1);
@@ -444,7 +453,7 @@ internal static unsafe class Harness
             }
             case "help":
                 return "state | peek ADDR [N] | poke ADDR HEX | var ID | setvar ID VALUE | event HEX PHASE | "
-                       + "entries | dispatch KIND [STORY] [MONTH] | dispatchinfo | find text T | find hex H | call ADDR ARGS | "
+                       + "entries | dispatch KIND [STORY] [MONTH] | dispatch home | dispatch roll N | dispatchinfo | find text T | find hex H | call ADDR ARGS | "
                        + "snap ADDR N | diff [OLD NEW] | worldpad BITS [FRAMES] | code | line ID [TEXT] | testmode record|auto | "
                        + "speed 5|3|off | option NAME VALUE | buyback ITEM AMOUNT | battlemark off|on | movefind [near | tiles | kinds ITEM TRAP] | stage [QUEST [VALUE]] | roads off|on | markers [...] | "
                        + "act SKILLSET ABILITY foe|ally|INDEX|X,Y[,LEVEL] [TIMES] | act clear | "

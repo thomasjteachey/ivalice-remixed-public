@@ -13,6 +13,7 @@ key S wait=0.5
 key RETURN
 wait world depth=2 state=5 timeout=10
 wait seconds 2
+setvar 0x2C 100000
 send dispatch training 16 1
 wait log dispatch missions: opened the native view timeout=10
 wait seconds 2
@@ -48,9 +49,10 @@ key RETURN
 wait log dispatch missions: opened Recall timeout=10
 wait seconds 2.5
 wait log dispatch missions: a finished group.s report asked for; 1 group.s. lent their rows press=RETURN every=2 timeout=12
-wait log dispatch missions: Training .Retraining. reported for 1 unit.s.; 1 permanent training effect.s. press=RETURN every=1.5 timeout=40
+wait log dispatch missions: Training .Retraining. reported for 1 unit.s.: success.*; [1-9][0-9]* lasting change.s. press=RETURN every=1.5 timeout=40
 expect peek +0x11A8D95 0A
-expect peek +0x11A8D94 63
+# EXP stays as it was: ReMixed's courses end (0xE9 CASE 94, GOTO ff) without FUNCTION 0a, the reports' EXP 99.
+expect peek +0x11A8D94 60
 expect not-peek +0x11A8D98 FF FF FF
 send peek +0x11A8D98 15
 expect roster errand=1 count=0

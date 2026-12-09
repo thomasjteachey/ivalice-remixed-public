@@ -57,7 +57,7 @@ internal static unsafe class TavernStorage
     /// +0xF8, re-read when +0x13C is set; a row's nodes are copied from these as the list is shown (0x3F0E40).</summary>
     private const int ColumnHeadAnchor = 0x420, LayoutNodeBytes = 0x1C8, LayoutNodesScanned = 24,
                       NodeTextAt = 0xF8, NodeDirtyAt = 0x13C, DaysHeadText = 0x74F, FeeHeadText = 0x750,
-                      NoDaysText = 0x75A, NoErrandsText = 0x758;
+                      NoDaysText = 0x75A, NoErrandsText = 0x758, ErrandsHeadingText = 0x74E;
     private static readonly List<(nint Node, int Text)> ColumnHeads = [];
     private static nint _emptyListNode;
 
@@ -109,6 +109,11 @@ internal static unsafe class TavernStorage
         "48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 41 56 48 83 EC 30 41 8B F0 48 8B D9 83 EA 01";
     internal const string ProfitMainShowPattern =
         "48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 48 89 78 20 41 56 48 83 EC 40 48 8D 69 60 48 8B F9";
+    /// <summary>The Errands list's description panel ("Contents", the list's +0x58) shown or hidden (0x19F100: rcx the
+    /// list, dl show, r8b force). A focused row shows it with its text (0x1A0D64); only the list's first entry hides
+    /// it, so a page with no rows kept the last row's description (seen in the PC game, 2026-12-09).</summary>
+    internal const string ProfitContentsPattern =
+        "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 30 41 8A F0 40 8A FA 48 8B D9 3A 91 DC 03 00 00 75 05 45 84 C0 74 28 48 8B 51 58";
     internal const string ProfitHeaderPattern =
         "B8 4E 07 00 00 39 82 F8 00 00 00 74 0D 89 82 F8 00 00 00 C6 82 3C 01 00 00 01 C3";
     internal const string SetTextPattern =
@@ -126,19 +131,38 @@ internal static unsafe class TavernStorage
     /// ([[UI root] + 0x10] + 0x58) has the cursor's unit at +0xB4, as the picker's button bar (0x19E1C8) reads it.</summary>
     internal const int PickedAt = 0xB30, PickedCountAt = 0xB40, MostPicked = 3, UnitViewAt = 0x58, CursorUnitAt = 0xB4,
                        SelectPress = 1, ConfirmUnitsPress = 2;
-    /// <summary>The Tavern's state for the catalog's requests (0x2ED540). Its request 0xD, a finished group's report,
-    /// puts the Tavern in its report state (13), then looks among the records' +1 for the focused row (the catalog
-    /// record's +0x138) and starts that record's results and report screens. ReMixed's groups keep their entry's key
-    /// there, not their carrier row, so none matched: the report never started and the Tavern stayed in its report
-    /// state for good, the game frozen as a Special Training group came back (a player on Nexus, 0.9.41).
-    /// <see cref="OnReportRequest"/> lends them their carrier rows for the search.</summary>
+    /// <summary>A finished errand's results (0x2D29C0, ecx the record's index), worked out before its report shows
+    /// them: the errand's numeric row into the results (rcx of its first call, 0xD49430: its 23 halfwords), then
+    /// <see cref="ResultOutcome"/> 0 a success, 1 a part success, 2 a failure; each unit's JP and gil
+    /// (<see cref="ResultJp"/>, <see cref="ResultGil"/>, ints in the record's unit order); something found
+    /// (<see cref="ResultFound"/> 1 a treasure, flag 0x321 + <see cref="ResultFoundId"/>; 2 a wonder, 0x350 + id;
+    /// 3 an item sold for <see cref="ResultFoundGil"/>). The report's last screen (0x36FF30) makes the gil
+    /// (<see cref="ResultTotalGil"/>) the units' gil and the find's, and its payout (<see cref="ReportAt"/>) adds it,
+    /// each unit's JP to its job's and its total, and the find's flag. ReMixed's groups are given ReMixed's results here
+    /// (<see cref="DispatchRules"/>), so the report shows and pays them.</summary>
+    internal const string ResultsPattern =
+        "48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 48 89 78 20 41 54 41 56 41 57 48 83 EC 20 48 63 D9 " +
+        "4C 8D 35 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? 48 8D 3C DB 42 0F B6 94 37";
+    internal const int ResultTotalGil = 0x30, ResultUnit = 0x40, ResultIndex = 0x4C, ResultOutcome = 0x50,
+                       ResultFound = 0x54, ResultFoundId = 0x58, ResultFoundGil = 0x5C, ResultSkipped = 0x60,
+                       ResultJp = 0x74, ResultBase = 0x80, ResultGil = 0x8C;
+    /// <summary>The Tavern's state for the catalog's requests (0x2ED540): request 0xD reports the focused finished
+    /// errand, found by its row (the catalog record's +0x138) among the records' +1. ReMixed's groups keep their
+    /// entry's key there, not the carrier row, so <see cref="OnReportRequest"/> lends them their rows meanwhile.</summary>
     internal const string ReportRequestPattern =
         "48 89 5C 24 10 48 89 74 24 18 57 48 83 EC 40 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 44 24 30 8B 15 ?? ?? ?? ?? " +
         "33 DB 48 8B F1 F6 C2 04";
-    internal const int ReportFinishedRequest = 0xD;
-    /// <summary>The finished errands' dates, 9 bits an errand from 0x11A70D0 (the report's payout writes its row's),
-    /// which ends where the count downs (<see cref="States"/>) begin.</summary>
-    internal const int DateBits = 9, DatesBefore = 0x70;
+    /// <summary>The finished errands' dates, 9 bits an errand from 0x11A70D0 (the payout writes the row's), which ends
+    /// where the count downs (<see cref="States"/>) begin.</summary>
+    internal const int DateBits = 9, DatesBefore = 0x70, ReportFinishedRequest = 0xD;
+    /// <summary>Whether a roster unit can go on an errand (0x2EE37C, ecx the slot; its record, or 0): the remaster's
+    /// errand picker lists only a generic human who isn't away. ReMixed's tavern (0xC7, its free-unit list) lists any
+    /// unit but Ramza (slot 0) that isn't away or kept (+4 &amp; 4), monsters and special characters among them; the
+    /// PS1's slots 1-19 are its whole party but Ramza, so here it's every party slot before the guests'
+    /// (<see cref="OldGuests.FirstGuestSlot"/>).</summary>
+    internal const string CandidatePattern =
+        "83 F9 36 72 04 33 C0 EB 14 48 63 C1 48 8D 0D ?? ?? ?? ?? 48 69 C0 58 02 00 00 48 03 C1 " +
+        "80 B8 1E 01 00 00 00 75 21";
 
     internal const int ProfitTable = 0xB6, ListBegin = 0x60, ListEnd = 0x68;
     internal static nint DayChangeAt { get; private set; }
@@ -167,7 +191,10 @@ internal static unsafe class TavernStorage
     internal static nint ProfitHeaderAt { get; private set; }
     internal static nint SetTextAt { get; private set; }
     internal static nint PickerPressAt { get; private set; }
+    internal static nint ResultsAt { get; private set; }
     internal static nint ReportRequestAt { get; private set; }
+    internal static nint CandidateAt { get; private set; }
+    internal static byte* Results { get; private set; }
     internal static byte* Count { get; private set; }
     internal static byte* RecordsAt { get; private set; }
     internal static byte* States { get; private set; }
@@ -199,14 +226,23 @@ internal static unsafe class TavernStorage
     private static delegate* unmanaged<nint, int, int*, void> _profitMainUpdate;
     private static delegate* unmanaged<nint, int, int, void> _profitMainState;
     private static delegate* unmanaged<nint, int, void> _profitMainShow;
+    private static delegate* unmanaged<nint, byte, byte, void> _profitContents;
     private static delegate* unmanaged<nint, nint, void> _profitHeader;
     private static delegate* unmanaged<nint, int, nint, void> _setText;
     private static delegate* unmanaged<nint, int*, void> _pickerPress;
+    private static delegate* unmanaged<int, void> _results;
     private static delegate* unmanaged<int*, void> _reportRequest;
+    private static delegate* unmanaged<int, byte*> _candidate;
     /// <summary>The records <see cref="OnReportRequest"/> lent their carrier rows, by index (-1 none), with their
     /// entries' keys, while the native request runs.</summary>
     private static readonly int[] LentKeys = Enumerable.Repeat(-1, NativeRecords).ToArray();
     private static bool _inReportRequest;
+    private static byte* _inventory;
+    /// <summary>A Eureka report's spin of the Treasure Wheel, for <see cref="RemixedScenarios"/> to start on the map.</summary>
+    internal static volatile bool WheelPending;
+    /// <summary>ReMixed's results for the group being reported, worked out with the report's results and applied with
+    /// its payout.</summary>
+    private static DispatchRules.Outcome? _pendingOutcome;
     private static delegate* unmanaged<nint, nint> _profitRecordInit;
     private static nint* _profitTable;
     private static nint* _tableManager;
@@ -232,7 +268,11 @@ internal static unsafe class TavernStorage
     /// <summary>The Tavern screen whose Dispatch Missions button was chosen, until Errands' Prepare opens the view.</summary>
     private static nint _menuDispatchScreen;
     private static nint _profitMain;
+    /// <summary>The list's heading node(s), which the remaster names once, as the Tavern screen's list is built
+    /// (<see cref="OnProfitHeader"/>), and the list they belong to. They are kept while the Tavern screen lasts: a
+    /// Dispatch view opened again in one visit had no node to rename and read the native "Errands".</summary>
     private static readonly HashSet<nint> ProfitHeaderNodes = [];
+    private static nint _profitHeaderMain;
     private static int _dispatchTitleText;
     private static int _dispatchPromptText;
     private static int _dispatchEmptyText;
@@ -267,7 +307,6 @@ internal static unsafe class TavernStorage
         _roster = game.Units.Roster;
         if (Count == null)
             Find(game.Image);
-        TavernTraining.Find(game.Image);
 
         var image = game.Image;
         ProfitRowsAt = image.FindUnique(ProfitRowsPattern, ".data");
@@ -300,7 +339,13 @@ internal static unsafe class TavernStorage
         ProfitHeaderAt = image.FindUnique(ProfitHeaderPattern);
         SetTextAt = image.FindUnique(SetTextPattern);
         PickerPressAt = image.FindUnique(PickerPressPattern);
+        ResultsAt = image.FindUnique(ResultsPattern);
+        Results = (byte*)GameImage.Rip(ResultsAt + 0x27, 3, 7);
         ReportRequestAt = image.FindUnique(ReportRequestPattern);
+        CandidateAt = image.FindUnique(CandidatePattern);
+        DispatchRules.Install(game, ReportAt);
+        _inventory = (byte*)IvaliceCore.Inventory.FindCount(image).Inventory;
+        FindPickedSlots(image);
         if (*(byte*)(SendAt + 0x37) != 0x0F || *(byte*)(SendAt + 0x38) != 0xB7)
             throw new InvalidDataException("the native errand sender's selected row moved");
         SelectedRow = (ushort*)GameImage.Rip(SendAt + 0x37, 3, 7);
@@ -345,6 +390,7 @@ internal static unsafe class TavernStorage
             "the Tavern Errands catalog's controls");
         _profitMainState = (delegate* unmanaged<nint, int, int, void>)ProfitMainStateAt;
         _profitMainShow = (delegate* unmanaged<nint, int, void>)ProfitMainShowAt;
+        _profitContents = (delegate* unmanaged<nint, byte, byte, void>)image.FindUnique(ProfitContentsPattern);
         _profitRecordInit = (delegate* unmanaged<nint, nint>)(BarStateAt - 0x78);
         _profitHeader = (delegate* unmanaged<nint, nint, void>)game.Hooks.Hook(
             ProfitHeaderAt, (nint)(delegate* unmanaged<nint, nint, void>)&OnProfitHeader,
@@ -353,8 +399,12 @@ internal static unsafe class TavernStorage
         _pickerPress = (delegate* unmanaged<nint, int*, void>)game.Hooks.Hook(
             PickerPressAt, (nint)(delegate* unmanaged<nint, int*, void>)&OnPickerPress,
             "the roster picker's presses (confirm on a picked unit)");
+        _results = (delegate* unmanaged<int, void>)game.Hooks.Hook(
+            ResultsAt, (nint)(delegate* unmanaged<int, void>)&OnResults, "a finished errand's results");
         _reportRequest = (delegate* unmanaged<int*, void>)game.Hooks.Hook(
             ReportRequestAt, (nint)(delegate* unmanaged<int*, void>)&OnReportRequest, "the Tavern catalog's requests");
+        _candidate = (delegate* unmanaged<int, byte*>)game.Hooks.Hook(
+            CandidateAt, (nint)(delegate* unmanaged<int, byte*>)&OnCandidate, "the errand picker's units");
 
         _log.Info("dispatch missions: in the Tavern's menu in place of Errands, with Propositions, Jobs, Special " +
                   "Training, Contests and recall/reports in the native view");
@@ -368,6 +418,7 @@ internal static unsafe class TavernStorage
         {
             LoadCatalog();
             MigrateLegacyRecords();
+            CountJobCrewsHome();
             _dispatchView = true;
             _barScreen = barScreen;
             _page = HarnessPage();
@@ -397,6 +448,7 @@ internal static unsafe class TavernStorage
             RewriteProfitRecords();
             RefreshProfitMain();
             _profitMainState(_profitMain, 4, 6);
+            HideEmptyContents();
             ApplyProfitHeading(true);
             ApplyProfitPrompt(true);
             _log.Info($"dispatch missions: opened the native view with {_carrierCount} available row(s)");
@@ -430,8 +482,8 @@ internal static unsafe class TavernStorage
         return _harnessKind ?? "all";
     }
 
-    /// <summary>For the harness: every one of ReMixed's groups out home now (its days up, done), as its days running
-    /// out on the world map would bring them.</summary>
+    /// <summary>For the harness: every one of ReMixed's groups out home now (its days up, done), as a won battle brings
+    /// them (ReMixed's flag 0xD4, which 0xC7 reads as the tavern opens).</summary>
     internal static string HarnessHome()
     {
         var count = Math.Min(*Count, (byte)NativeRecords);
@@ -448,6 +500,22 @@ internal static unsafe class TavernStorage
         return $"{home} group(s) home";
     }
 
+    /// <summary>The groups out, for the harness: each record's state, entry, days and units.</summary>
+    private static string HarnessGroups()
+    {
+        var count = Math.Min(*Count, (byte)NativeRecords);
+        var lines = new List<string>();
+        for (var i = 0; i < count; i++)
+        {
+            var record = RecordsAt + i * RecordBytes;
+            var name = IsDispatchRecord(record) && Entries.TryGetValue(record[1], out var entry)
+                ? $"{entry.Kind} '{entry.Name}'" : $"the remaster's errand {record[1]}";
+            lines.Add($"group {i}: {name}, state 0x{record[0]:X2}, day {record[2]} of {record[3]}, " +
+                      $"{record[5]} unit(s): {string.Join(",", Enumerable.Range(0, Math.Min(record[5], (byte)MostPicked)).Select(k => record[6 + k]))}");
+        }
+        return lines.Count == 0 ? "no groups out" : string.Join("\n", lines);
+    }
+
     internal static string HarnessSummary()
     {
         var entries = CarrierKeys.Take(_carrierCount).Select(key => Entries.GetValueOrDefault(key)).OfType<DispatchEntry>().ToArray();
@@ -462,7 +530,7 @@ internal static unsafe class TavernStorage
                 $"{k + 1}: {e.Kind} | {e.Category} | {e.Name} | key {e.Key}")) +
                 $"\nprofit-main: rows {profitRows}, focus {profitFocus}, state {profitState}, gate {profitGate}, " +
                 $"pending {profitPending}, at 0x{_profitMain:X}, heading nodes " +
-                string.Join(" ", ProfitHeaderNodes.Select(node => $"0x{node:X}"));
+                string.Join(" ", ProfitHeaderNodes.Select(node => $"0x{node:X}")) + "\n" + HarnessGroups();
     }
 
     /// <summary>The native list add-on is created just after Prepare returns on some Tavern paths. Retry on the next
@@ -751,11 +819,14 @@ internal static unsafe class TavernStorage
                 _barScreen = 0;
                 _profitMain = 0;
                 _nativeNumericTextCaptured = false;
-                ProfitHeaderNodes.Clear();
                 _needsRefresh = false;
                 _refreshDelay = 0;
                 _pendingBackFrame = -1;
             }
+            // The farewell ends the visit and the screen with its heading; its menu, Rumors or another Dispatch
+            // view keep them.
+            if (state == 0)
+                ForgetProfitHeading();
         }
         catch (Exception e)
         {
@@ -772,6 +843,11 @@ internal static unsafe class TavernStorage
             return;
         try
         {
+            if (main != _profitHeaderMain)
+            {
+                ForgetProfitHeading();
+                _profitHeaderMain = main;
+            }
             ProfitHeaderNodes.Add(node);
             if (_dispatchView && _dispatchTitleText > 0)
             {
@@ -850,10 +926,14 @@ internal static unsafe class TavernStorage
     }
 
     /// <summary>The roster picker's press (<see cref="PickerPressPattern"/>): Select Unit on a unit already picked is
-    /// Confirm Units, as Start was.</summary>
+    /// Confirm Units, as Start was. A group ReMixed's picker wouldn't send (0xE6 1CCF43-1CD025: no human for a
+    /// Proposition, Job or Contest; a pass-or-fail mission's requirement unmet) isn't confirmed: Confirm Units buzzes as
+    /// it does with nobody picked, and filling the last place keeps picking.</summary>
     [UnmanagedCallersOnly]
     private static void OnPickerPress(nint picker, int* press)
     {
+        var hidden = false;
+        byte picked = 0;
         try
         {
             if (press != null && *press == SelectPress && PickedUnderCursor(picker))
@@ -862,12 +942,103 @@ internal static unsafe class TavernStorage
                 _log.Info($"dispatch missions: confirm on a picked unit confirms the {*(byte*)(picker + PickedCountAt)} " +
                           "unit(s) picked");
             }
+            if (press != null && *press == ConfirmUnitsPress && Refused(picker))
+            {
+                picked = *(byte*)(picker + PickedCountAt);
+                *(byte*)(picker + PickedCountAt) = 0;
+                hidden = true;
+            }
         }
         catch (Exception e)
         {
             _log.Error($"dispatch missions: the roster picker's press couldn't be read ({e.Message})");
         }
         _pickerPress(picker, press);
+        if (hidden)
+            *(byte*)(picker + PickedCountAt) = picked;
+        try
+        {
+            if (!hidden && press != null && *press == ConfirmState && Refused(picker))
+                *press = KeepPickingState;
+        }
+        catch (Exception e)
+        {
+            _log.Error($"dispatch missions: the roster picker's full group couldn't be checked ({e.Message})");
+        }
+    }
+
+    internal const int ConfirmState = 7, KeepPickingState = 0x19;
+
+    /// <summary>Whether the picked group can't go on the focused entry, as ReMixed's picker refuses it; logged.</summary>
+    private static bool Refused(nint picker)
+    {
+        if (!_dispatchView || _pickRecord == null || EntryForCarrier(FocusedCarrier()) is not { } entry)
+            return false;
+        Span<byte> slots = stackalloc byte[MostPicked];
+        var units = PickedSlots(picker, slots);
+        if (units == 0)
+            return false;
+        string? why = null;
+        if (DispatchRules.NeedsHuman(entry.Kind))
+        {
+            var human = false;
+            foreach (var slot in slots[..units])
+                human |= slot < UnitTables.RosterSlots && DispatchRules.IsHuman(_roster + slot * UnitTables.RosterSize);
+            if (!human)
+                why = "needs a human in the group";
+        }
+        if (why == null && entry.Kind == "Proposition"
+            && DispatchRules.Missions[entry.Effect - 1].Level == DispatchRules.Requirement
+            && !DispatchRules.RequirementMet(slots[..units], _roster))
+            why = "needs a unit who can reach it (job 0x5F or 0x57, or a human with movement 0x1EC, 0x1FB, 0x1F2 or 0x1F3)";
+        if (why == null)
+            return false;
+        _log.Info($"dispatch missions: {entry.Kind} '{entry.Name}' {why}; the group isn't confirmed");
+        return true;
+    }
+
+    /// <summary>The send's way from the picker's picks to roster slots (0x36CE26 in 0x36CC50): a unit list's filter
+    /// (0x2C0D14, its struct with 0x101 at +8), each pick's place in it (0x0FABC4) and that menu record's slot
+    /// (<see cref="MenuRecordsAt"/>[place] + 0x2C).</summary>
+    internal const string PickedSlotsPattern =
+        "4C 89 7C 24 48 C7 44 24 50 01 01 00 00 4C 89 7C 24 40 E8 ?? ?? ?? ?? 4C 8B 35 ?? ?? ?? ?? 48 8D 1D";
+    private static delegate* unmanaged<byte*, void> _pickFilter;
+    private static delegate* unmanaged<int, byte*, byte*, int, int> _pickRecord;
+    private static nint* _menuRecords;
+    internal static nint PickFilterAt => (nint)_pickFilter;
+    internal static nint PickRecordAt => (nint)_pickRecord;
+    internal static nint MenuRecordsAt => (nint)_menuRecords;
+
+    private static void FindPickedSlots(GameImage image)
+    {
+        var at = image.FindUnique(PickedSlotsPattern);
+        if (*(byte*)(at + 0x12) != 0xE8 || *(byte*)(at + 0x68) != 0xE8 || *(ushort*)(at + 0x71) != 0x8D48)
+            throw new InvalidDataException("the send's picks-to-slots steps moved");
+        _pickFilter = (delegate* unmanaged<byte*, void>)GameImage.Rip(at + 0x12, 1, 5);
+        _pickRecord = (delegate* unmanaged<int, byte*, byte*, int, int>)GameImage.Rip(at + 0x68, 1, 5);
+        _menuRecords = (nint*)GameImage.Rip(at + 0x71, 3, 7);
+    }
+
+    /// <summary>The picker's picks as roster slots, as the send finds them.</summary>
+    private static int PickedSlots(nint picker, Span<byte> slots)
+    {
+        var buffer = stackalloc byte[0x40];
+        new Span<byte>(buffer, 0x40).Clear();
+        *(int*)(buffer + 0x10) = 0x101;
+        _pickFilter(buffer + 8);
+        var units = 0;
+        var picked = Math.Min((int)*(byte*)(picker + PickedCountAt), MostPicked);
+        for (var k = 0; k < picked && units < slots.Length; k++)
+        {
+            var view = *(int*)(picker + PickedAt + 4 * k);
+            if (view < 0)
+                break;
+            *(int*)(buffer + 4) = view;
+            var place = _pickRecord(0, buffer + 8, buffer, 0);
+            if (place >= 0 && _menuRecords[place] != 0)
+                slots[units++] = (byte)*(short*)(_menuRecords[place] + 0x2C);
+        }
+        return units;
     }
 
     /// <summary>The Tavern screen ([[0x3CD9DA8] + 0x10] + 0x148), or 0.</summary>
@@ -907,13 +1078,32 @@ internal static unsafe class TavernStorage
         _listDetail(addon, row);
     }
 
+    /// <summary>The text rows of a contest's report by its placing, four a contest (first, second, third, none), after
+    /// the catalog's (tools/build_mod.py, DISPATCH_PLACING_FIRST): its row stands in for the contest's own while its
+    /// report is up, so the report says what ReMixed's 0xE8 does for that placing.</summary>
+    internal const int ContestPlacingFirst = 222;
+
+    /// <summary>The text rows of a Proposition's report when its success raises its kind's mission level, one a
+    /// Proposition in the catalog's order, after the contests' (tools/build_mod.py, DISPATCH_LEVEL_UP_FIRST): its report
+    /// with ReMixed's "Well, look at that! You've increased your ... mission level!" (0xE9's message 10). A mission
+    /// completes the set it's in, so the level it can raise its kind to is its set's number.</summary>
+    internal const int LevelUpFirst = ContestPlacingFirst + 4 * 12;
+
     [UnmanagedCallersOnly]
     private static nint OnTableRow(int table, int key)
     {
         try
         {
             if (_dispatchView && table == ProfitTable && EntryForCarrier(key) is { } entry)
+            {
                 key = entry.Key;
+                if (entry.Kind == "Contest" && _pendingOutcome is { Kind: "Contest", Placing: >= 1 and <= 4 } report
+                    && report.Effect == entry.Effect)
+                    key = ContestPlacingFirst + 4 * entry.Effect + report.Placing - 1;
+                else if (entry.Kind == "Proposition" && _pendingOutcome is { Kind: "Proposition", Success: true } done
+                         && done.LevelUp > 0 && done.Effect == entry.Effect)
+                    key = LevelUpFirst + entry.Key - PropositionTextFirst;
+            }
         }
         catch (Exception e)
         {
@@ -939,20 +1129,27 @@ internal static unsafe class TavernStorage
         }
     }
 
+    /// <summary>An entry's numbers in its native row (23 halfwords, as 0x2CCDC4 leaves them): the most units (+1),
+    /// the fee (+4 and +5, which the sender adds up and takes), the days (+6, +7). ReMixed's: <see
+    /// cref="DispatchRules.MaxUnits"/>, <see cref="DispatchRules.Cost"/> and <see cref="DispatchRules.Days"/>.</summary>
     private static void PrepareNumericEntry(ushort* output, DispatchEntry entry)
     {
-        output[1] = (ushort)Math.Clamp(entry.MaxUnits, 0, 3);
-        output[6] = (ushort)Math.Clamp(entry.Days, 0, 30);
-        output[7] = output[6];
         output[16] = 0;
         output[17] = 0;
         if (entry.Kind == "Menu")
         {
-            // Native fee is the sum of two indexed amounts. Navigation is not an errand and must not look as if
-            // accepting the row costs 2,000 gil or takes seven days.
+            // Navigation is not an errand and must not look as if accepting the row costs gil or takes days.
+            output[1] = 0;
             output[4] = 0;
             output[5] = 0;
+            output[6] = output[7] = 0;
+            return;
         }
+        var story = Math.Max(0, Nemesis.GetVariable(StoryVariable));
+        output[1] = (ushort)DispatchRules.MaxUnits(entry.Kind, story);
+        output[4] = (ushort)DispatchRules.Cost(entry.Kind, entry.Effect, story, Get);
+        output[5] = 0;
+        output[6] = output[7] = (ushort)DispatchRules.Days(Get);
     }
 
     [UnmanagedCallersOnly]
@@ -1157,6 +1354,11 @@ internal static unsafe class TavernStorage
                 var record = RecordsAt + before * RecordBytes;
                 record[0] |= DispatchRecord;
                 record[1] = (byte)entry.Key;
+                // ReMixed's days (0xE6 1CD24A): out from the Exploration level, of 7; no stale units past the group's.
+                record[2] = (byte)DispatchRules.KindLevel(DispatchRules.Exploration, Get);
+                record[3] = 7;
+                for (var k = Math.Min(record[5], (byte)MostPicked); k < MostPicked; k++)
+                    record[6 + k] = 0;
                 sent = true;
                 _log.Info($"dispatch missions: sent {record[5]} unit(s) on {entry.Kind} '{entry.Name}'");
             }
@@ -1175,7 +1377,11 @@ internal static unsafe class TavernStorage
         }
         if (sent && entry.Kind == "Proposition")
             Set(0x35F + entry.Effect, 0xA);
+        if (sent && entry.Kind == "Contest")
+            States[ContestByte] = (byte)ContestId(entry);
     }
+
+    private static int ContestId(DispatchEntry entry) => entry.Effect < 6 ? 0xA1 + entry.Effect : 0xB1 + entry.Effect - 6;
 
     /// <summary>The carrier of the catalog's focused record, as the remaster's own abandon (0x2EE1C8) finds it: the
     /// record at the focus (ProfitMain's +0xC0; 0x1A1D28: the records 0x158 bytes each from +0x3E8 to +0x3F0), its row
@@ -1245,8 +1451,11 @@ internal static unsafe class TavernStorage
         }
         if (*Count < before)
         {
+            // No refund (0xE8 LABEL 04): the Proposition open again, or the sign's contest enterable again.
             if (entry.Kind == "Proposition")
                 Set(0x35F + entry.Effect, 0);
+            if (entry.Kind == "Contest")
+                States[ContestByte] = 0;
             _log.Info($"dispatch missions: recalled {entry.Kind} '{entry.Name}'");
         }
         else
@@ -1263,6 +1472,138 @@ internal static unsafe class TavernStorage
                 }
             }
         }
+    }
+
+    /// <summary>The errand picker's units (<see cref="CandidatePattern"/>): in the Dispatch view, ReMixed's.</summary>
+    [UnmanagedCallersOnly]
+    private static byte* OnCandidate(int slot)
+    {
+        try
+        {
+            if (_dispatchView && _roster != null)
+                return DispatchRules.CanGo(_roster, slot) ? _roster + slot * UnitTables.RosterSize : null;
+        }
+        catch (Exception e)
+        {
+            _log.Error($"dispatch missions: roster slot {slot} couldn't be checked for the picker ({e.Message})");
+        }
+        return _candidate(slot);
+    }
+
+    /// <summary>A finished errand's results (<see cref="ResultsPattern"/>): for ReMixed's group, the native ones are
+    /// replaced by ReMixed's (<see cref="DispatchRules.Report"/>), which the report then shows and pays.</summary>
+    [UnmanagedCallersOnly]
+    private static void OnResults(int index)
+    {
+        DispatchEntry? entry = null;
+        byte* record = null;
+        var lent = false;
+        try
+        {
+            if (index >= 0 && index < Math.Min(*Count, (byte)NativeRecords))
+            {
+                record = RecordsAt + index * RecordBytes;
+                if (LentKeys[index] >= 0)
+                    entry = Entries.GetValueOrDefault(LentKeys[index]);
+                else if (IsDispatchRecord(record) && Entries.TryGetValue(record[1], out entry)
+                         && Carriers.TryGetValue(entry.Key, out var carrier))
+                {
+                    // The native reads the record's errand row; lend it the carrier so it reads a native one.
+                    LentKeys[index] = entry.Key;
+                    record[1] = (byte)carrier;
+                    record[0] &= 0x7F;
+                    lent = true;
+                }
+            }
+        }
+        catch (Exception e)
+        {
+            _log.Error($"dispatch missions: a finished group couldn't be read for its results ({e.Message})");
+        }
+        _results(index);
+        if (lent)
+        {
+            record[1] = (byte)LentKeys[index];
+            record[0] |= DispatchRecord;
+            LentKeys[index] = -1;
+        }
+        if (entry == null)
+            return;
+        try
+        {
+            var units = Math.Min(record[5], (byte)MostPicked);
+            var outcome = DispatchRules.Report(entry.Kind, entry.Effect, new ReadOnlySpan<byte>(record + 6, units),
+                _roster, ReportContext(entry));
+            if (DispatchRules.FoundFlag(outcome.Found, outcome.FoundId) is var flag && flag > 0
+                && Nemesis.GetVariable(flag) != 0)
+            {
+                // Already found (by the remaster's own errands, or an earlier find): the remaster's report would show it
+                // discovered again and count it toward its Adventurer and Treasure Hunter ranks, so past Master every
+                // such report said "Level up!" (a player, 2026-12-09). ReMixed only sets the flag, already set.
+                _log.Info($"dispatch missions: {entry.Name}'s find {outcome.Found}:{outcome.FoundId} was already found");
+                outcome.Found = outcome.FoundId = 0;
+            }
+            WriteResults(outcome, units);
+            _pendingOutcome = outcome;
+            _log.Info($"dispatch missions: {entry.Kind} '{entry.Name}' results: {outcome}");
+        }
+        catch (Exception e)
+        {
+            _pendingOutcome = null;
+            _log.Error($"dispatch missions: {entry.Name}'s results couldn't be worked out ({e.Message})");
+        }
+    }
+
+    /// <summary>What a report reads besides its group: the missions' states, the variables, the story section, whether
+    /// a Job's JP is whole (<see cref="WholeJobJp"/>) and the Enemy Level Boost's floor for the party level.</summary>
+    private static DispatchRules.Context ReportContext(DispatchEntry entry) =>
+        new(Get, id => Nemesis.GetVariable(id), Math.Max(0, Nemesis.GetVariable(StoryVariable)),
+            entry.Kind == "Job" && entry.Effect is >= 0 and < 4 && WholeJobJp[entry.Effect],
+            LevelScaling.Floor == null ? 0 : *LevelScaling.Floor, Random.Shared,
+            entry.Kind == "Proposition" ? Interlocked.Exchange(ref HarnessRoll, -1) : -1);
+
+    /// <summary>For the harness (<c>dispatch roll N</c>): the next Proposition's success roll, 0-99 (-1 none).</summary>
+    internal static int HarnessRoll = -1;
+
+    internal const int StoryVariable = 0x6F;
+
+    /// <summary>Whether each Job pays its JP whole: two or more of its crews were home when the Dispatch view opened
+    /// (0xC7's flags 0x89, 0x8D, 0x8E and 0x8F, set as the tavern opens); otherwise halved.</summary>
+    private static readonly bool[] WholeJobJp = new bool[4];
+
+    private static void CountJobCrewsHome()
+    {
+        Span<int> home = stackalloc int[4];
+        var count = Math.Min(*Count, (byte)NativeRecords);
+        for (var i = 0; i < count; i++)
+        {
+            var record = RecordsAt + i * RecordBytes;
+            if (IsDispatchRecord(record) && (record[0] & 4) != 0 && Entries.TryGetValue(record[1], out var entry)
+                && entry.Kind == "Job" && entry.Effect is >= 0 and < 4)
+                home[entry.Effect]++;
+        }
+        for (var job = 0; job < 4; job++)
+            WholeJobJp[job] = home[job] >= 2;
+    }
+
+    /// <summary>ReMixed's outcome into the native results: a success (0) or a failure (2), each unit's JP and the
+    /// group's gil as the report shows them (0x370C58 passes the JP, the gil added up, the find and the date to its
+    /// screen), and a treasure or wonder found. The payout pays the gil and the find; the JP goes to the job
+    /// ReMixed names (<see cref="DispatchRules.Apply"/>), so <see cref="OnReport"/> keeps the payout's hands off it.</summary>
+    private static void WriteResults(DispatchRules.Outcome outcome, int units)
+    {
+        *(int*)(Results + ResultSkipped) = 0;
+        *(int*)(Results + ResultOutcome) = outcome.NativeOutcome;
+        for (var k = 0; k < MostPicked; k++)
+        {
+            ((int*)(Results + ResultBase))[k] = 0;
+            ((int*)(Results + ResultJp))[k] = k < units ? outcome.Jp[k] : 0;
+            // The report adds the units' gil up (0x36FF30); ReMixed earns it as the group's, so it's the first's.
+            ((int*)(Results + ResultGil))[k] = k == 0 ? outcome.Gil : 0;
+        }
+        *(int*)(Results + ResultFound) = outcome.Found;
+        *(int*)(Results + ResultFoundId) = outcome.FoundId;
+        *(int*)(Results + ResultFoundGil) = 0;
     }
 
     [UnmanagedCallersOnly]
@@ -1294,8 +1635,13 @@ internal static unsafe class TavernStorage
             }
             new Span<byte>(RecordsAt + kept * RecordBytes, (count - kept) * RecordBytes).Clear();
             *Count = (byte)kept;
+            // The day change counts the 96 bytes from States down (each one's low six bits, less 1 a day); the first
+            // 48 hold ReMixed's mission states and its contest byte, which it would wear away. Put them back.
+            Span<byte> states = stackalloc byte[StatesBytes];
+            new ReadOnlySpan<byte>(States, StatesBytes).CopyTo(states);
             _dayChange();
             calledNative = true;
+            states.CopyTo(new Span<byte>(States, StatesBytes));
             var afterNative = Math.Min(*Count, (byte)NativeRecords);
             for (var i = 0; i < dispatchCount && afterNative < NativeRecords; i++, afterNative++)
             {
@@ -1415,7 +1761,19 @@ internal static unsafe class TavernStorage
         var dates = States - DatesBefore;
         var dateAt = carrier < 0 ? 0 : carrier * DateBits / 8;
         var savedDates = carrier < 0 ? (ushort)0 : *(ushort*)(dates + dateAt);
+        // The payout adds each unit's JP to its current job; ReMixed's go where its rules say (DispatchRules.Apply).
+        Span<int> shownJp = stackalloc int[MostPicked];
+        var jp = (int*)(Results + ResultJp);
+        if (entry != null)
+            for (var k = 0; k < MostPicked; k++)
+            {
+                shownJp[k] = jp[k];
+                jp[k] = -1;
+            }
         _report(screen);
+        if (entry != null)
+            for (var k = 0; k < MostPicked; k++)
+                jp[k] = shownJp[k];
         if (variable >= 0)
         {
             Nemesis.SetVariable(variable, savedVariable, 0);
@@ -1426,13 +1784,21 @@ internal static unsafe class TavernStorage
             return;
         try
         {
-            var changed = entry.Kind == "Training"
-                ? ApplyTraining(89 + entry.Effect, slots[..units], _roster)
-                : 0;
-            _log.Info($"dispatch missions: {entry.Kind} '{entry.Name}' reported for {units} unit(s); " +
-                      $"{changed} permanent training effect(s)");
+            var outcome = _pendingOutcome ?? DispatchRules.Report(entry.Kind, entry.Effect, slots[..units], _roster,
+                ReportContext(entry));
+            _pendingOutcome = null;
+            var changed = DispatchRules.Apply(outcome, slots[..units], _roster, id => Nemesis.GetVariable(id),
+                (id, value) => Nemesis.SetVariable(id, value, 0), _inventory, Random.Shared);
+            _log.Info($"dispatch missions: {entry.Kind} '{entry.Name}' reported for {units} unit(s): {outcome}; " +
+                      $"{changed} lasting change(s)");
             if (entry.Kind == "Proposition")
-                Set(0x35F + entry.Effect, 0xC);
+                Set(0x35F + entry.Effect, outcome.Success ? 0xC : 0);
+            if (outcome.Success && outcome.Reward == DispatchRules.Eureka)
+            {
+                // ReMixed goes on from the reports to the Treasure Wheel (0xE8 LABEL 05); here once on the world map.
+                WheelPending = true;
+                _log.Info("dispatch missions: Eureka's spin of the Treasure Wheel waits for the world map");
+            }
         }
         catch (Exception e)
         {
@@ -1556,14 +1922,34 @@ internal static unsafe class TavernStorage
 
     private static void ApplyProfitHeading(bool dispatch)
     {
-        var text = dispatch && _dispatchTitleText > 0 ? _dispatchTitleText : 0x74E;
+        // A node that no longer reads either heading isn't the heading any more (its screen gone): leave it be.
+        var text = dispatch && _dispatchTitleText > 0 ? _dispatchTitleText : ErrandsHeadingText;
         foreach (var node in ProfitHeaderNodes)
         {
-            if (node == 0)
+            if (node == 0 || !Harness.Readable(node, LayoutNodeBytes))
                 continue;
-            *(int*)(node + 0xF8) = text;
-            *(byte*)(node + 0x13C) = 1;
+            var now = *(int*)(node + NodeTextAt);
+            if (now != ErrandsHeadingText && (now != _dispatchTitleText || _dispatchTitleText <= 0))
+                continue;
+            if (now == text)
+                continue;
+            *(int*)(node + NodeTextAt) = text;
+            *(byte*)(node + NodeDirtyAt) = 1;
         }
+    }
+
+    private static void ForgetProfitHeading()
+    {
+        ProfitHeaderNodes.Clear();
+        _profitHeaderMain = 0;
+    }
+
+    /// <summary>The description panel follows the page: a page with no rows hides it (none is focused to fill it),
+    /// and the next page's focused row shows it again.</summary>
+    private static void HideEmptyContents()
+    {
+        if (_carrierCount == 0 && _profitMain != 0 && _profitContents != null)
+            _profitContents(_profitMain, 0, 1);
     }
 
     private static void ApplyProfitPrompt(bool dispatch)
@@ -1596,23 +1982,36 @@ internal static unsafe class TavernStorage
                 chosen.AddRange(_catalog.Where(e => e.Kind == "Menu" && e.Nav.StartsWith("category:",
                     StringComparison.Ordinal)));
                 break;
+            // ReMixed's menus (0xE5 1CA077-1CA78D): nothing can be sent with eight groups out; Propositions, Jobs and
+            // Contests need a human free to go, Special Training any unit. A row whose group is out isn't listed: these
+            // pages' rows are always made as rows to send (RewriteProfitRecords), so it would send a second group; its
+            // group is under Recall Units, where it's recalled or reported, as in ReMixed. So one group a course and one
+            // crew a Job (ReMixed's several crews a Job from section 13 aren't possible here).
             case DispatchPage.Propositions:
-                if (_category != null && CurrentPropositionSet(_category, story) is var set && set > 0)
+                if (_category != null && Sendable(needsHuman: true) && CurrentPropositionSet(_category, story) is var set
+                    && set > 0)
                     chosen.AddRange(_catalog.Where(e => e.Kind == "Proposition" && e.Category == _category
                         && e.Set == set && Get(0x35F + e.Effect) == 0));
                 break;
             case DispatchPage.Jobs:
-                chosen.AddRange(_catalog.Where(e => e.Kind == "Job" && e.UnlockStory <= story));
+                if (Sendable(needsHuman: true))
+                    chosen.AddRange(_catalog.Where(e => e.Kind == "Job" && !Out(e)));
                 break;
             case DispatchPage.Training:
-                chosen.AddRange(_catalog.Where(e => e.Kind == "Training" && e.UnlockStory <= story));
+                if (Sendable(needsHuman: false))
+                    chosen.AddRange(_catalog.Where(e => e.Kind == "Training" && !Out(e)));
                 break;
             case DispatchPage.Contests:
-                if (story >= 5)
+                // From section 5, the zodiac sign's contest, once a sign and one at a time (0xE5 1CA5DE-1CA763).
+                if (story >= 5 && Sendable(needsHuman: true) && !_catalog.Any(e => e.Kind == "Contest" && Out(e)))
                 {
-                    var contests = _catalog.Where(e => e.Kind == "Contest").OrderBy(e => e.Effect).ToArray();
-                    if (contests.Length > 0)
-                        chosen.Add(contests[(Math.Max(1, Nemesis.GetVariable(0x2E)) - 1) % contests.Length]);
+                    var contest = DispatchRules.ContestOf(Nemesis.GetVariable(0x2E), Nemesis.GetVariable(0x2F));
+                    if (States[ContestByte] != contest)
+                    {
+                        States[ContestByte] = 1; // ReMixed stores its comparison's result there, not 0
+                        chosen.AddRange(_catalog.Where(e => e.Kind == "Contest"
+                            && e.Effect == DispatchRules.ContestIndex(contest)));
+                    }
                 }
                 break;
             case DispatchPage.Recall:
@@ -1659,13 +2058,55 @@ internal static unsafe class TavernStorage
         _carrierCount = Carriers.Count;
     }
 
+    /// <summary>The set a kind offers, 1-based (0 none): its next unfinished one while the story allows it
+    /// (<see cref="DispatchRules.OfferedSet"/>).</summary>
     private static int CurrentPropositionSet(string category, int story)
     {
-        foreach (var group in _catalog.Where(e => e.Kind == "Proposition" && e.Category == category
-                    && e.UnlockStory <= story).GroupBy(e => e.Set).OrderBy(g => g.Key))
-            if (group.Any(entry => Get(0x35F + entry.Effect) != 0xC))
-                return group.Key;
-        return 0;
+        var kind = Array.IndexOf(Kinds, category);
+        return kind < 0 ? 0 : DispatchRules.OfferedSet(kind, story, Get) + 1;
+    }
+
+    private static readonly string[] Kinds = ["Salvaging", "Mining", "Exploration", "Combat", "Investigation", "Odd Jobs"];
+
+    /// <summary>The byte holding nibbles 0x3BE and 0x3BF, where ReMixed keeps the contest entered this sign
+    /// (0x800579A7).</summary>
+    internal const int ContestByte = (0x3BE - FirstState) / 2;
+
+    /// <summary>ReMixed's groups out (its eight records, the count byte 0x80057CE8).</summary>
+    private static int GroupsOut()
+    {
+        var groups = 0;
+        var count = Math.Min(*Count, (byte)NativeRecords);
+        for (var i = 0; i < count; i++)
+            if (IsDispatchRecord(RecordsAt + i * RecordBytes))
+                groups++;
+        return groups;
+    }
+
+    /// <summary>Whether an entry has a group out.</summary>
+    private static bool Out(DispatchEntry entry)
+    {
+        var count = Math.Min(*Count, (byte)NativeRecords);
+        for (var i = 0; i < count; i++)
+        {
+            var record = RecordsAt + i * RecordBytes;
+            if (IsDispatchRecord(record) && record[1] == entry.Key)
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>Whether a group can be sent at all: fewer than eight out and a unit (a human, if needed) free.</summary>
+    private static bool Sendable(bool needsHuman)
+    {
+        if (GroupsOut() >= DispatchRules.MostGroups)
+            return false;
+        if (needsHuman)
+            return DispatchRules.AnyHumanFree(_roster);
+        for (var slot = 1; slot < OldGuests.FirstGuestSlot; slot++)
+            if (DispatchRules.CanGo(_roster, slot))
+                return true;
+        return false;
     }
 
     private static DispatchPage HarnessPage() => _harnessKind switch
@@ -1922,6 +2363,7 @@ internal static unsafe class TavernStorage
         RewriteProfitRecords();
         RefreshProfitMain();
         _profitMainState(_profitMain, 4, 6);
+        HideEmptyContents();
         ApplyProfitHeading(true);
         ApplyProfitPrompt(true);
     }
@@ -1969,80 +2411,6 @@ internal static unsafe class TavernStorage
         var context = root == 0 ? 0 : *(nint*)(root + 0x10);
         var model = context == 0 ? 0 : *(nint*)(context + 0xC8);
         return model == 0 ? 0 : *(nint*)(model + 0x50);
-    }
-
-    /// <summary>A Special Training course's effect on the units in <paramref name="slots"/> (roster records): Valor and
-    /// Detection Brave, Theology and Evolutionary Faith (3 each way, 3-97), Training up to three levels toward the
-    /// roster's highest, Retraining a catch-up and stat rebuild in the current job, and Transitioning as ReMixed's
-    /// 0x0E8 does it (TransitionUnit). How many units it changed.</summary>
-    internal static int ApplyTraining(int course, ReadOnlySpan<byte> slots, byte* roster)
-    {
-        const int empty = 1, brave = 0x1E, faith = 0x1F;
-        var changed = 0;
-        foreach (var slot in slots)
-        {
-            if (slot >= UnitTables.RosterSlots)
-                continue;
-            var unit = roster + slot * UnitTables.RosterSize;
-            if (unit[empty] == 0xFF)
-                continue;
-            switch (course)
-            {
-                case 89:
-                    unit[brave] = (byte)Math.Min(unit[brave] + 3, 97);
-                    changed++;
-                    break;
-                case 90:
-                    unit[brave] = (byte)Math.Max(unit[brave] - 3, 3);
-                    changed++;
-                    break;
-                case 91:
-                    unit[faith] = (byte)Math.Min(unit[faith] + 3, 97);
-                    changed++;
-                    break;
-                case 92:
-                    unit[faith] = (byte)Math.Max(unit[faith] - 3, 3);
-                    changed++;
-                    break;
-                case 93:
-                case 94:
-                    changed += TavernTraining.Apply(course, [slot], roster);
-                    break;
-                case 95:
-                    if (TransitionUnit(unit))
-                        changed++;
-                    break;
-            }
-        }
-        return changed;
-    }
-
-    /// <summary>Transitioning, as ReMixed's 0x0E8 does it to a roster record: the gender byte (+4, the PS1's too) a man's
-    /// 0x80 to a woman's 0x40 and back, a generic's sprite set with it (0x80 and 0x81, which pick its look), and the
-    /// gendered job: ReMixed's male Bard and female Dancer swap (the remaster's 0x5B and 0x5C), its two Dark Knights are
-    /// the remaster's one (0xA0) and stay. 0.9.7's port flipped bits of +6, which isn't the gender: it did nothing to
-    /// most units and changed another byte of the rest. Whether the unit changed (not for a monster).</summary>
-    internal static bool TransitionUnit(byte* unit)
-    {
-        const int sprites = 0, job = 2, gender = 4;
-        const byte man = 0x80, woman = 0x40, maleGeneric = 0x80, femaleGeneric = 0x81, bard = 0x5B, dancer = 0x5C;
-        var before = unit[gender] & 0xC0;
-        if (before != man && before != woman)
-            return false;
-        unit[gender] = before == man ? woman : man;
-        unit[sprites] = unit[sprites] switch
-        {
-            maleGeneric => femaleGeneric,
-            femaleGeneric => maleGeneric,
-            var other => other,
-        };
-        unit[job] = unit[job] switch
-        {
-            bard => dancer,
-            dancer => bard,
-            var other => other,
-        };
-        return true;
     }
 
     internal static string TrainingName(int course) => course switch

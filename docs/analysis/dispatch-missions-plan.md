@@ -1,5 +1,61 @@
 # Dispatch Missions: porting ReMixed's tavern (plan, 2026-11-11)
 
+> **2026-11-20: ReMixed's rules in the native view.** Read again from its events (0xC7, 0xE5-0xE9; the listings in
+> work/analysis/tavern), and ported in `Patches/DispatchRules.cs`; the native screens show and pay them. Until now the
+> view sent groups with a native errand's fee, days and payout (template row 89's 2,000 gil; the carrier row's own
+> errand's gil, JP and finds), one unit to a course, and Training and Retraining did nothing.
+> - **Offered** (`TavernStorage.BuildCarrierMap`): a kind's set is its level (the sets finished in a row) while the
+>   story allows it (0xC7's caps, uneven by kind); one crew a Job below section 13; one group a course; the zodiac
+>   sign's contest from section 5, once a sign (0x800579A7, the byte of nibbles 0x3BE/0x3BF) and one at a time;
+>   nothing with eight groups out, nor without a free human (Propositions, Jobs, Contests) or unit (Training).
+> - **Units** (0x2EE37C, the picker's check): any but Ramza, a guest (+4 & 6) or one away; monsters and special
+>   characters too. A group without a human (Propositions, Jobs, Contests), or a pass-or-fail mission (0x2C, 0x2F)
+>   without a unit who can reach it, isn't confirmed: the picker buzzes (`OnPickerPress`).
+> - **Costs and days** (the catalog's numeric row): a Proposition its set's price, the rest the story section's
+>   (200 at 3 up to 15,000 at 0x10, 100 outside), less 10% a Salvaging level; 7 days, less one an Exploration level;
+>   three units, a Job's one before section 5 and two before 9.
+> - **Reports** (`OnResults`, the native results 0x2D29C0, and the payout): a Proposition succeeds on a roll below its
+>   odds (15 a unit, 20 a preference met, 3 an Investigation level), worked out at the report (the record's +4 is the
+>   location the remaster shows, so they aren't kept from the send); failing opens it again. Gil: the story section's
+>   base, a fifth again a Mining level (a contest's first ×2, third ÷2, none 0). JP: each human's roll (20 L + 101 and up
+>   to 10 L + 50 more, L the Odd Jobs level) in its job, and (Combat + 2)/20 of each other's in theirs; a Job's halved
+>   unless two of its crews were home when the view opened; a contest's by placing, with the first roll again in its job.
+>   EXP 99. Treasures and wonders through the payout's find; mission 0x3D's three items and Sunken State; Eureka its
+>   wonder and a spin of the Treasure Wheel (scenario 0x368, loot set 0x1BA) once back on the map.
+> - **Special Training**: Valor and Theology raise Brave and Faith by 15/10/5/3/2 (below 50/60/70/75/80, to 80),
+>   Detection and Evolutionary lower them by 15/16/5/3/2 (above 50/40/30/25/20, to 20), twice with the Fortress of
+>   Trials, Tozus Village, the White Materia or the Scriptures. **Training (0x94)** raises P to the roster's highest
+>   level and takes each unit up to 3 levels toward it with vanilla's growth step (raw + raw / (C + level)), the lower
+>   of its job's and its secondary's growths with 0x1E5; 50 JP a level. **Retraining (0x95)** makes the unit again at P
+>   (or its own level): new level-1 stats grown in its job; 20 JP a level. This plan had the two the other way round.
+>   Transitioning also takes off the secondary skillset, reaction, support and movement and puts the gear away.
+> - Left as ReMixed has them: Detection's 16, the Mime secondary's JP only in its total, a zero roll made again from
+>   gil and the date. Not ported: Training's L1+Select (no 3-level cap), and ReMixed's write of a no-secondary unit's
+>   course JP into its job levels.
+> - Also fixed: the remaster's day change counted the states' bytes down (the low six bits, a day), wearing ReMixed's
+>   mission states away; `OnDayChange` puts them back.
+> - Seen in the hidden PC game (2026-11-20; tests/quick/dispatch-courses-*.txt, dispatch-paid-*.txt): a course costs
+>   1,500 gil at section 9, 7 days, three places, Ramza not offered; the four courses from Recall Units ("Report
+>   Ready", the remaster's "Hear Report"): Transitioning made Alexis a man with no secondary skillset, Retraining took
+>   Tony from 5 to 8 with new stats and 120 JP, Training David from 3 to 6 (raw HP × 1.1875, growth 12) with 300 JP,
+>   Valor Rachel's Brave 69 to 74, no gil; then a Mining Job (1,250 gil, JP 75 and 70, halved for one crew), Mining's
+>   Mission 17 (odds 75, roll 10: 1,250 gil, 103 JP, ReMixed's own report text) and January's Enchantment Contest (no
+>   placing: no gil, 175 JP); EXP 99 for each. The report shows ReMixed's text and title, its gil and each unit's JP.
+>   Two fixes it took: the view stayed open through the report's states (it closed at 13, and the borrowed row showed
+>   its native errand), and rows with a group out aren't listed on their pages (they'd be made as rows to send).
+> - The report's own lines (the same day): the remaster's report shows a row's text by its outcome (0x1A4188: +0xC a
+>   success, +0x10 a failure, +0x18 or +0x1C a part success). A Proposition's row has ReMixed's failure line ("No good.
+>   Perhaps your units should do Special Training before trying it again.") as its failure text; a contest's report
+>   is a success at first place and a part success otherwise, and while it's up its row is one of four text rows of
+>   its placing (keys 222-269: 0xE7's placing lines with its name, the World Martial Arts Tournament's, Darkness
+>   within Darkness', the Dimensional Contest's and Sleight of Hand's own). Seen in the hidden PC game
+>   (tests/quick/dispatch-report-lines.txt): Darkness within Darkness at first place (Master Xehanort's line, 2,500
+>   gil), Salt Mine Expedition failed on a fixed roll of 99 (ReMixed's line, no gil, open again), the Enchantment
+>   Contest at third place ("We won third place at the Enchantment Contest!", 625 gil). The units' lines and the
+>   Tavernmaster's around the report stay the remaster's.
+> - Not seen in the game yet: a treasure, wonder or the item set, Eureka's Treasure Wheel, the picker refusing a group
+>   with no human.
+
 > **2026-11-19: the confirm button, not Start.** ReMixed itself sends a group with Start: in its picker (0x0E6)
 > Circle (button word 0x20) adds the unit under the cursor, Cross (0x40) takes one out, Left/Right (0x8000/0x2000)
 > move between the group's places, L1/R1 (0x4/0x8) step through the roster, and Start (0x800) sends the group, after
@@ -88,8 +144,8 @@ Nothing is reported until the tavern opens.
   15,000), paying gil and JP; one unit, then two (story section 5), three (9) and several crews (13).
 - **Special Training**, one group a course, same prices: Valor (+Brave), Detection (−Brave), Theology (+Faith),
   Evolutionary (−Faith), by 15/10/5/3/2 depending on the value, doubled with certain treasures; Training (levels up
-  toward the roster's highest, at most 3); Retraining (levels again, through ReMixed's 0x80150440); Transitioning
-  (the other gender: sprite, jobs, gear off).
+  toward the roster's highest, at most 3, through ReMixed's 0x80150440); Retraining (made again at the party level,
+  through 0xE0: its stats rolled anew); Transitioning (the other gender: sprite, jobs, abilities and gear off).
 - **Contests**: one a month by the zodiac (vars 0x2E, 0x2F), from story section 5, one group: the squad's Job Levels
   in the contest's job score it (5–9 third, 10–14 second, 15 first); gil ×½/×1/×2 and JP in that job.
 - **Recall**: no refund; the mission opens again and the units come back at once.
@@ -109,7 +165,7 @@ event, mission j's title, posting and report are messages 10 + 3j, 11 + 3j and 1
 ## What the port has
 
 Every ReMixed opcode these events use is ported (`RemixedScript.cs`), and every vanilla one runs in the remaster
-with the same length. One native call (0x80150440, Retraining) is ported; event 0xE0 once (a unit from the roster
+with the same length. One native call (0x80150440, Training's) is ported; event 0xE0 once (a unit from the roster
 into battle slot 16) is handled by `CreateUnit`. What's missing, most work first:
 
 1. **Text made while the event runs.** The menus and screens fill in slots (code 0xEB: message list[k] + 1, 273

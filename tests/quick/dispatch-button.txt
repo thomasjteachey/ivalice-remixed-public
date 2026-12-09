@@ -4,9 +4,10 @@
 # says "No missions available." under the native columns. A group goes out with the confirm button alone (asked
 # 2026-11-19; Start was the only way to send fewer units than the places): in Special Training's roster picker, Enter
 # picks a unit, Left goes back onto it, and Enter there confirms the units (the button bar says "Confirm Units" for it);
-# the remaster's days and its confirmation, "Dispatch" or "Cancel", follow, both on Enter, and the group is sent (the
-# 2,000 gil fee paid from the fixture's 14,480) as ReMixed's Valor group, its unit away. Its Abandon Errand (the
-# remaster's held button, injected as action 0xB4) asks, and Enter recalls it: the unit back, the record gone.
+# the remaster's days and its confirmation, "Dispatch" or "Cancel", follow, both on Enter, and the group is sent (its
+# fee paid from the fixture's 14,480: ReMixed's 100 gil, its price outside story sections 3-16) as ReMixed's Valor
+# group, its unit away. Its Abandon Errand (the remaster's held button, injected as action 0xB4) asks, and Enter
+# recalls it: the unit back, the record gone.
 # With the story back before the unlock, the button is the remaster's locked "???" and choosing it does nothing.
 name Dispatch Missions in the Tavern
 wait world depth=1 state=0 timeout=20
@@ -50,7 +51,7 @@ key RETURN
 wait log dispatch missions: sent 1 unit.s. on Training .Valor. timeout=10
 wait seconds 3
 shot sent
-expect var 0x2C 12480
+expect var 0x2C 14380
 expect roster errand=1
 key RETURN wait=3
 shot in-progress

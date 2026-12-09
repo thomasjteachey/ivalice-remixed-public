@@ -223,14 +223,28 @@ def roster_records(data: bytes | None = None) -> list[dict]:
         r = data[k * harness.ROSTER_SIZE:(k + 1) * harness.ROSTER_SIZE]
         if r[1] == 0xFF or not any(r[:4]):
             continue
-        found.append({"slot": k, "sprites": r[0], "job": r[2], "exp": r[0x1C], "level": r[0x1D],
-                      "raw_hp": int.from_bytes(r[0x20:0x23], "little"), "raw_pa": int.from_bytes(r[0x29:0x2C], "little"),
+        index = job_index(r[2])
+        found.append({"slot": k, "sprites": r[0], "job": r[2], "exp": r[0x1C],
+                      "raw_pa": int.from_bytes(r[0x29:0x2C], "little"),
                       "name_id": int.from_bytes(r[harness.ROSTER_NAME_ID:harness.ROSTER_NAME_ID + 4], "little"),
-                      "errand": r[ROSTER_ERRAND], **job_fields(r, ROSTER_JOBS), **level_fields(r, ROSTER_LEVELS)})
+                      "errand": r[ROSTER_ERRAND], "gender": r[4], "secondary": r[7], "level": r[0x1D],
+                      "brave": r[0x1E], "faith": r[0x1F], "raw_hp": int.from_bytes(r[0x20:0x23], "little"),
+                      "jp": int.from_bytes(r[0x80 + 2 * index:0x82 + 2 * index], "little"),
+                      "total_jp": int.from_bytes(r[0xAE + 2 * index:0xB0 + 2 * index], "little"),
+                      **job_fields(r, ROSTER_JOBS), **level_fields(r, ROSTER_LEVELS)})
     return found
 
 
-# A battle unit's live fields beyond `units`' listing, read in one peek of the whole array.
+def job_index(job: int) -> int:
+    """A job's place among the 22 a roster record keeps JP for: generic jobs 0-19, the Dark Knight and Onion Knight
+    20 and 21, any other (a special character's own) the Squire's."""
+    if 0x4A <= job < 0x5E:
+        return job - 0x4A
+    return job - 0x8C if job in (0xA0, 0xA1) else 0
+
+
+# A battle unit's live fields beyond `units`' listing, read in one peek of the whole array: the turn flag, moved and
+# acted, the pending action's ability and charge (0xFF none), the action statuses (+0x61: 8 Charging) and the HP.
 UNIT_FIELDS = {"turn": (0x1B8, 1), "moved": (0x1B9, 1), "acted": (0x1BA, 1), "ability": (0x1A2, 2),
                "charge": (0x18D, 1), "statuses": (0x61, 1), "hp": (harness.UNIT_HP, 2), "right_hand": (0x20, 2),
                "bravery": (0x2B, 1), "pa": (0x3E, 1), "ma": (0x3F, 1), "speed": (0x40, 1),

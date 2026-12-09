@@ -267,6 +267,21 @@ It keeps that PC's game lock (TAKING and FREE lines for SESSION) and refuses whi
 `[laptop]` settings (ssh host, its folder, its lock file) go in local.toml; `laptop.py setup` copies Reloaded-II, the
 .NET runtime it needs and the configs over once.
 
+Dispatch's reports don't wait out the days: `send dispatch home` brings every group out home at once, as a won battle
+does, and Recall Units lists them "Report Ready". ReMixed's rules are checked in two rounds from one start
+(`--restart --location 2`, about seven minutes): `dispatch-rules-tavern.txt`, `dispatch-courses-send.txt` and
+`dispatch-courses-report.txt` (four Special Training courses and their changes to the roster), then
+`dispatch-paid-send.txt` and `dispatch-paid-report.txt` (a Job, a Proposition and a Contest: gil, JP and EXP 99).
+`dispatch-report-lines.txt` (after the tavern case, about three minutes) checks ReMixed's lines for a contest's
+placing and a failed Proposition: `send dispatch roll 99` fixes the next Proposition's success roll, and pokes of
+the roster's job-level nibbles (+0x74) give a contest's score.
+`show roster` and `expect roster` read a record's level, Brave, Faith, gender, secondary skillset, raw HP and its
+current job's JP too.
+`dispatch-level-up.txt` and `dispatch-master-finds.txt` (each after the tavern case, about two minutes) check the
+mission level line once a set is finished, the days by the Exploration level, one contest a sign, and a find already
+found (every artefact and wonder flagged) shown and counted by the remaster's ranks no more. The missions' states are
+the errand count downs' nibbles (`send poke +0x11A7140`, mission m at nibble m - 1, low first), not event variables.
+
 **A map's look** (its water, lighting, textures): don't play a story scene to reach it. `python -I tools/harness.py
 maps N` lists the scenarios fought on map N from the exe (no game needed; Siedge Weald, map 74: 0x1E, 0x1F, 0x20). The
 one after a story battle's first starts at its formation: `send scenario 1F`, Enter past the Formation banner, and the

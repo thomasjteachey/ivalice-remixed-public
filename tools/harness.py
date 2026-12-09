@@ -1098,8 +1098,11 @@ def cmd_roster(_: argparse.Namespace) -> None:
             continue
         name = r[ROSTER_NAME:ROSTER_NAME + 32].split(b"\0")[0].decode("utf-8", "replace")
         name_id = int.from_bytes(r[ROSTER_NAME_ID:ROSTER_NAME_ID + 4], "little")
-        print(f"{k:2}: sprites 0x{r[0]:02X} id 0x{r[1]:02X} job 0x{r[2]:02X} level {r[0x1D]} name id {name_id} "
-              f"name {name!r}")
+        # gender +4, secondary skillset +7, EXP +0x1C, level +0x1D, Brave +0x1E, Faith +0x1F, raw HP +0x20 (3 bytes),
+        # the errand byte +0x11E
+        print(f"{k:2}: sprites 0x{r[0]:02X} id 0x{r[1]:02X} job 0x{r[2]:02X} name id {name_id} name {name!r} "
+              f"gender 0x{r[4]:02X} secondary 0x{r[7]:02X} lv {r[0x1D]} exp {r[0x1C]} br {r[0x1E]} fa {r[0x1F]} "
+              f"raw hp {int.from_bytes(r[0x20:0x23], 'little')} errand {r[0x11E]}")
 
 
 BATTLE_UNITS, BATTLE_UNIT_COUNT = 0x1853CE0, 21

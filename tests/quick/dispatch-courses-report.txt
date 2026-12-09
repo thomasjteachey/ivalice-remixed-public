@@ -1,0 +1,83 @@
+# ReMixed's Special Training, part 2 (after dispatch-courses-send.txt): the four groups home at once, as a won battle
+# brings them (the harness's `dispatch home`), and Recall Units listing them for their reports, heard in its order:
+# Transitioning (Alexis a man, her abilities off, free again), Retraining (Tony made again at the party level, 8, with
+# 20 JP a level in his job and his secondary's), Training (David up 3 levels toward the roster's highest, 8, with 50 JP
+# a level), Valor Training (Rachel's Brave 69 up 5). No gil for Special Training. Each report's screens are shot.
+name Four Special Training courses home
+send dispatch home
+send dispatch all 9 1
+wait log dispatch missions: opened the native view timeout=10
+wait seconds 2
+key DOWN wait=0.6
+key DOWN wait=0.6
+key DOWN wait=0.6
+key DOWN wait=0.6
+key RETURN
+wait log dispatch missions: opened Recall timeout=10
+wait seconds 2.5
+send dispatchinfo
+shot recall-page
+key RETURN wait=2
+shot 1-transitioning-question
+key RETURN wait=3
+shot 1-transitioning-opening
+key RETURN wait=2.5
+shot 1-transitioning-story
+key RETURN wait=2.5
+shot 1-transitioning-results
+wait log dispatch missions: Training .Transitioning. reported for 1 unit.s. press=RETURN every=1.5 timeout=30
+wait seconds 2
+key RETURN wait=3
+wait seconds 3
+shot 1-transitioning-after
+send dispatchinfo
+key RETURN wait=2
+shot 2-retraining-question
+key RETURN wait=3
+shot 2-retraining-opening
+key RETURN wait=2.5
+shot 2-retraining-story
+key RETURN wait=2.5
+shot 2-retraining-results
+wait log dispatch missions: Training .Retraining. reported for 1 unit.s. press=RETURN every=1.5 timeout=30
+wait seconds 2
+key RETURN wait=3
+wait seconds 3
+shot 2-retraining-after
+send dispatchinfo
+key RETURN wait=2
+shot 3-training-question
+key RETURN wait=3
+shot 3-training-opening
+key RETURN wait=2.5
+shot 3-training-story
+key RETURN wait=2.5
+shot 3-training-results
+wait log dispatch missions: Training .Training. reported for 1 unit.s. press=RETURN every=1.5 timeout=30
+wait seconds 2
+key RETURN wait=3
+wait seconds 3
+shot 3-training-after
+send dispatchinfo
+key RETURN wait=2
+shot 4-valor-question
+key RETURN wait=3
+shot 4-valor-opening
+key RETURN wait=2.5
+shot 4-valor-story
+key RETURN wait=2.5
+shot 4-valor-results
+wait log dispatch missions: Training .Valor Training. reported for 1 unit.s. press=RETURN every=1.5 timeout=30
+wait seconds 2
+key RETURN wait=3
+wait seconds 3
+shot 4-valor-after
+send dispatchinfo
+key ESCAPE wait=2.5
+key ESCAPE wait=2.5
+show roster
+expect roster slot=8 gender=0x80 secondary=0 errand=0
+expect roster slot=2 level=8 errand=0
+expect roster slot=7 level=6 errand=0
+expect roster slot=1 brave=74 errand=0
+expect var 0x2C 94000

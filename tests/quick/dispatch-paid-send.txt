@@ -1,0 +1,74 @@
+# ReMixed's paid Dispatch kinds (asked 2026-11-20), part 1, after dispatch-courses-report.txt (all four units free, gil
+# 94,000, story section 9): the Mining Job with Rachel and Tony (1,500 gil; up to three units from section 9), Mining's
+# first Proposition, "mission 0x11", with David (200 gil; it wants level 5, Brave 60 and a Knight, Chemist, Black Mage
+# or Time Mage: David meets all three, 75%), and the zodiac sign's Contest with Alexis (1,500 gil). The picker lists
+# David, Alexis, Rachel and Tony; after picking the last in the list the cursor stays on it.
+name A Job, a Proposition and a Contest sent
+send dispatch jobs 9 1
+wait log dispatch missions: opened the native view timeout=10
+wait seconds 2
+send dispatchinfo
+shot jobs-page
+key RETURN wait=3
+shot job-picker
+key RIGHT wait=0.8
+key RIGHT wait=0.8
+key RETURN wait=1.5
+key RETURN wait=1.5
+key RETURN
+wait log dispatch missions: confirm on a picked unit confirms the 2 unit.s. picked timeout=10
+wait seconds 2
+key RETURN wait=2.5
+key RETURN
+wait log dispatch missions: sent 2 unit.s. on Job .Mining. timeout=10
+wait seconds 3
+key ESCAPE wait=2.5
+key ESCAPE
+wait world depth=2 state=5 timeout=10
+wait seconds 1.5
+send dispatch propositions 9 1
+wait log dispatch missions: opened the native view timeout=10
+wait seconds 2
+shot proposition-kinds
+key DOWN wait=0.6
+key RETURN
+wait log dispatch missions: opened Propositions .Mining. timeout=10
+wait seconds 2.5
+send dispatchinfo
+shot mining-set
+key RETURN wait=3
+shot proposition-picker
+key RETURN wait=1.5
+key LEFT wait=1.5
+key RETURN
+wait log dispatch missions: confirm on a picked unit confirms the 1 unit.s. picked timeout=10
+wait seconds 2
+key RETURN wait=2.5
+key RETURN
+wait log dispatch missions: sent 1 unit.s. on Proposition timeout=10
+wait seconds 3
+key ESCAPE wait=2.5
+key ESCAPE
+wait world depth=2 state=5 timeout=10
+wait seconds 1.5
+send dispatch contests 9 1
+wait log dispatch missions: opened the native view timeout=10
+wait seconds 2
+send dispatchinfo
+shot contest-page
+key RETURN wait=3
+shot contest-picker
+key RETURN wait=1.5
+key RETURN
+wait log dispatch missions: confirm on a picked unit confirms the 1 unit.s. picked timeout=10
+wait seconds 2
+key RETURN wait=2.5
+key RETURN
+wait log dispatch missions: sent 1 unit.s. on Contest timeout=10
+wait seconds 3
+key ESCAPE wait=2.5
+key ESCAPE
+wait world depth=2 state=5 timeout=10
+wait seconds 1.5
+expect var 0x2C 90800
+send dispatchinfo

@@ -14,6 +14,7 @@ key S wait=0.5
 key RETURN
 wait world depth=2 state=5 timeout=10
 wait seconds 2
+setvar 0x2C 100000
 send dispatch training 16 1
 wait log dispatch missions: opened the native view timeout=10
 wait seconds 2
@@ -25,7 +26,7 @@ wait log dispatch missions: confirm on a picked unit confirms the 1 unit.s. pick
 wait seconds 2
 key RETURN wait=2.5
 key RETURN
-wait log dispatch missions: sent 1 unit.s. on Training .Valor. timeout=10
+wait log dispatch missions: sent 1 unit.s. on Training .Valor Training. timeout=10
 wait seconds 3
 expect roster errand=1
 key RETURN wait=3
@@ -49,7 +50,7 @@ shot recall-page
 wait log dispatch missions: a finished group.s report asked for; 1 group.s. lent their rows press=RETURN every=2 timeout=12
 wait seconds 2
 shot report-opening
-wait log dispatch missions: Training .Valor. reported for 1 unit.s.; 1 permanent training effect.s. press=RETURN every=1.5 timeout=40
+wait log dispatch missions: Training .Valor Training. reported for 1 unit.s.: success.*; [1-9][0-9]* lasting change.s. press=RETURN every=1.5 timeout=40
 wait seconds 3
 shot after-report
 expect roster errand=1 count=0

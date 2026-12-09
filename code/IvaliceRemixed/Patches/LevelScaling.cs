@@ -72,6 +72,9 @@ internal static unsafe class LevelScaling
     internal static nint PartyBack { get; private set; }
     internal static nint RosterAt { get; private set; }
     internal const int RosterStubSize = 64, Errand = 0x11E, RosterLevel = 0x1D;
+    /// <summary>P set: the roster's highest level, capped at 99, then stored (its +20 the store).</summary>
+    internal const string PartyPattern =
+        "B9 63 00 00 00 41 0F B6 C2 44 3A D1 0F 47 C1 B9 39 00 00 00 88 05 ?? ?? ?? ?? E8 ?? ?? ?? ?? B9 09 00 00 00";
     internal static byte* PartyLevel => _partyLevel;
     internal static byte* Floor => _floor;
 
@@ -99,7 +102,7 @@ internal static unsafe class LevelScaling
             "40 B5 64 8A 03 BE 63 00 00 00 88 07 41 BB FF 7F 00 00 C6 47 02 FF 44 8A 53 03 41 8D 42 02 A8 FD 74 ?? " +
             "44 3A D6 76 ?? 8A 05 ?? ?? ?? ??");
         // P: the roster's highest level, capped at 99, then stored.
-        var party = image.FindUnique("B9 63 00 00 00 41 0F B6 C2 44 3A D1 0F 47 C1 B9 39 00 00 00 88 05 ?? ?? ?? ?? E8 ?? ?? ?? ?? B9 09 00 00 00");
+        var party = image.FindUnique(PartyPattern);
         var partyLevel = (byte*)GameImage.Rip(level + 39, 2, 6);
         if ((byte*)GameImage.Rip(party + 20, 2, 6) != partyLevel)
             throw new InvalidDataException("the party level and the level step disagree");

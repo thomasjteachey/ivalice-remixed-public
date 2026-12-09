@@ -1,0 +1,134 @@
+# The remaster's errand ranks with everything found (a player, 2026-12-09: past Master Treasure Hunter the report's
+# "Level up!" came after every Dispatch mission, and treasures kept coming). Run after dispatch-rules-tavern.txt
+# (--restart --location 2), in the Tavern's menu at story section 9, not after dispatch-level-up.txt (which finishes
+# 0x22). Every artefact (flags 0x321-0x34F) and wonder (0x350-0x35F) is set; Exploration's first Proposition, 0x22
+# (ReMixed's reward: wonder 0x3B), is sent with David, brought home and heard, a shot after each press: ReMixed's
+# results, its wonder already found, so no "Wonder Discovered" card and no rank "Level up!" from the remaster (both came
+# for an already-found wonder before).
+name A Proposition's report with every treasure found
+setvar 0x2C 100000
+setvar 0x321 1
+setvar 0x322 1
+setvar 0x323 1
+setvar 0x324 1
+setvar 0x325 1
+setvar 0x326 1
+setvar 0x327 1
+setvar 0x328 1
+setvar 0x329 1
+setvar 0x32A 1
+setvar 0x32B 1
+setvar 0x32C 1
+setvar 0x32D 1
+setvar 0x32E 1
+setvar 0x32F 1
+setvar 0x330 1
+setvar 0x331 1
+setvar 0x332 1
+setvar 0x333 1
+setvar 0x334 1
+setvar 0x335 1
+setvar 0x336 1
+setvar 0x337 1
+setvar 0x338 1
+setvar 0x339 1
+setvar 0x33A 1
+setvar 0x33B 1
+setvar 0x33C 1
+setvar 0x33D 1
+setvar 0x33E 1
+setvar 0x33F 1
+setvar 0x340 1
+setvar 0x341 1
+setvar 0x342 1
+setvar 0x343 1
+setvar 0x344 1
+setvar 0x345 1
+setvar 0x346 1
+setvar 0x347 1
+setvar 0x348 1
+setvar 0x349 1
+setvar 0x34A 1
+setvar 0x34B 1
+setvar 0x34C 1
+setvar 0x34D 1
+setvar 0x34E 1
+setvar 0x34F 1
+setvar 0x350 1
+setvar 0x351 1
+setvar 0x352 1
+setvar 0x353 1
+setvar 0x354 1
+setvar 0x355 1
+setvar 0x356 1
+setvar 0x357 1
+setvar 0x358 1
+setvar 0x359 1
+setvar 0x35A 1
+setvar 0x35B 1
+setvar 0x35C 1
+setvar 0x35D 1
+setvar 0x35E 1
+setvar 0x35F 1
+send dispatch propositions 9 1
+wait log dispatch missions: opened the native view timeout=10
+wait seconds 2
+key DOWN wait=0.6
+key DOWN wait=0.6
+key RETURN
+wait log dispatch missions: opened Propositions .Exploration. timeout=10
+wait seconds 2.5
+send dispatchinfo
+shot exploration-set
+key RETURN wait=3
+key RETURN wait=1.5
+key LEFT wait=1.5
+key RETURN
+wait log dispatch missions: confirm on a picked unit confirms the 1 unit.s. picked timeout=10
+wait seconds 2
+key RETURN wait=2.5
+key RETURN
+wait log dispatch missions: sent 1 unit.s. on Proposition timeout=10
+wait seconds 3
+key ESCAPE wait=2.5
+key ESCAPE
+wait world depth=2 state=5 timeout=10
+wait seconds 1.5
+send dispatch roll 1
+send dispatch home
+send dispatch all 9 1
+wait log dispatch missions: opened the native view timeout=10
+wait seconds 2
+key DOWN wait=0.6
+key DOWN wait=0.6
+key DOWN wait=0.6
+key DOWN wait=0.6
+key RETURN
+wait log dispatch missions: opened Recall timeout=10
+wait seconds 2.5
+send dispatchinfo
+key RETURN wait=2
+shot r01
+key RETURN wait=3
+shot r02
+key RETURN wait=2.5
+shot r03
+wait log dispatch missions: Frontier Expedition.s find 2:11 was already found timeout=15
+key RETURN wait=4
+shot r04
+key RETURN wait=3
+shot r05
+key RETURN wait=3
+shot r06
+key RETURN wait=3
+shot r07
+key RETURN wait=3
+shot r08
+key RETURN wait=3
+shot r09
+key RETURN wait=3
+shot r10
+wait log dispatch missions: Proposition .*reported for 1 unit.s. press=RETURN every=1.5 timeout=30
+wait seconds 2
+shot after-report
+send var 0x35A

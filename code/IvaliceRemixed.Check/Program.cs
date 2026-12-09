@@ -6651,16 +6651,6 @@ internal static unsafe class SelfTest
         *(ushort*)(unit + Battle.UnitMaxMp) = 40;
     }
 
-    [System.Runtime.InteropServices.UnmanagedCallersOnly]
-    private static void FakeTavernBase(byte** stats, int kind)
-    {
-        for (var k = 0; k < 5; k++)
-        {
-            stats[k][0] = 100;
-            stats[k][1] = stats[k][2] = 0;
-        }
-    }
-
     /// <summary>
     /// Improved Level Scaling's default: the levels a scaling unit gets from the deployed units, and the rebuild on a
     /// made-up enemy (the game's base stat roll and level-ups, a stand-in for the recalculation).
@@ -12011,55 +12001,146 @@ internal static unsafe class SelfTest
         Check("native errand rows 89-95 remain byte-for-byte unrepurposed",
               firstCourse[0] == 7 && firstCourse[1] == 2 && firstCourse[2] == 0x5A && firstCourse[6] == 0x0B
               && lastCourse[0] == 8 && lastCourse[1] == 3 && lastCourse[2] == 0x60 && lastCourse[6] == 0x0E);
+        Check($"ReMixed's reports: the results 0x{Off(TavernStorage.ResultsAt):X} (into 0x{(nint)TavernStorage.Results - game.Image.ImageStart:X}), " +
+              $"the catalog's requests 0x{Off(TavernStorage.ReportRequestAt):X}, the picker's units 0x{Off(TavernStorage.CandidateAt):X}, " +
+              $"picks to slots 0x{Off(TavernStorage.PickFilterAt):X}/0x{Off(TavernStorage.PickRecordAt):X}/" +
+              $"0x{TavernStorage.MenuRecordsAt - game.Image.ImageStart:X}, base stats 0x{Off(DispatchRules.BaseStatsAt):X}, " +
+              $"P 0x{DispatchRules.PartyLevelAt - game.Image.ImageStart:X}",
+              Off(TavernStorage.ResultsAt) == 0x2D29C0 && (nint)TavernStorage.Results - game.Image.ImageStart == 0xD49430
+              && Off(TavernStorage.ReportRequestAt) == 0x2ED540 && Off(TavernStorage.CandidateAt) == 0x2EE37C
+              && Off(TavernStorage.PickFilterAt) == 0x2C0D14 && Off(TavernStorage.PickRecordAt) == 0xFABC4
+              && TavernStorage.MenuRecordsAt - game.Image.ImageStart == 0x1800F50 && Off(DispatchRules.BaseStatsAt) == 0x2757B0
+              && DispatchRules.PartyLevelAt - game.Image.ImageStart == 0xD405AB);
+        // ReMixed's Brave and Faith courses (0xE9 FUNCTION 03/04): raising to at most 80, lowering to at least 20.
+        int Up(int s, bool twice = false) => DispatchRules.CourseStat(s, true, twice);
+        int Down(int s, bool twice = false) => DispatchRules.CourseStat(s, false, twice);
+        Check($"Valor and Theology: 45 -> {Up(45)}, 55 -> {Up(55)}, 65 -> {Up(65)}, 72 -> {Up(72)}, 79 -> {Up(79)}, " +
+              $"80 -> {Up(80)}, 90 -> {Up(90)}, 0 -> {Up(0)}; with the treasure 45 -> {Up(45, true)}, 70 -> {Up(70, true)}",
+              Up(45) == 60 && Up(55) == 65 && Up(65) == 70 && Up(72) == 75 && Up(79) == 80 && Up(80) == 80 && Up(90) == 90
+              && Up(0) == 0 && Up(45, true) == 75 && Up(70, true) == 76);
+        Check($"Detection and Evolutionary: 60 -> {Down(60)}, 45 -> {Down(45)}, 35 -> {Down(35)}, 28 -> {Down(28)}, " +
+              $"22 -> {Down(22)}, 20 -> {Down(20)}, 100 -> {Down(100)}; with the wonder 60 -> {Down(60, true)}",
+              Down(60) == 45 && Down(45) == 29 && Down(35) == 30 && Down(28) == 25 && Down(22) == 20 && Down(20) == 20
+              && Down(100) == 100 && Down(60, true) == 30);
         var trainingRoster = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(UnitTables.RosterSlots * UnitTables.RosterSize);
-        for (var slot = 0; slot < UnitTables.RosterSlots; slot++)
-            trainingRoster[slot * UnitTables.RosterSize + 1] = 0xFF;
+        var inventory = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(0x200);
         var trainee = trainingRoster + UnitTables.RosterSize;
-        trainee[1] = 1;
-        trainee[0x1E] = 96;
-        trainee[0x1F] = 96;
         trainee[0] = 0x80;
         trainee[2] = 0x5B;
-        trainee[4] = 0x80;
-        trainee[6] = 0x71;
-        var effects = TavernStorage.ApplyTraining(89, [(byte)1], trainingRoster)
-                      + TavernStorage.ApplyTraining(90, [(byte)1], trainingRoster)
-                      + TavernStorage.ApplyTraining(91, [(byte)1], trainingRoster)
-                      + TavernStorage.ApplyTraining(92, [(byte)1], trainingRoster)
-                      + TavernStorage.ApplyTraining(95, [(byte)1], trainingRoster);
-        Check($"Special Training clamps Brave and Faith; Transitioning makes a male Bard a female Dancer (sprite set "
-              + $"0x{trainee[0]:X2}, job 0x{trainee[2]:X2}, gender 0x{trainee[4]:X2}) and leaves +6 (0x{trainee[6]:X2})",
-              effects == 5 && trainee[0x1E] == 94 && trainee[0x1F] == 94 && trainee[0] == 0x81 && trainee[2] == 0x5C
-              && trainee[4] == 0x40 && trainee[6] == 0x71);
-        TavernStorage.ApplyTraining(95, [(byte)1], trainingRoster);
-        Check($"and back: a male Bard again (0x{trainee[0]:X2}, 0x{trainee[2]:X2}, 0x{trainee[4]:X2})",
-              trainee[0] == 0x80 && trainee[2] == 0x5B && trainee[4] == 0x80);
-        trainee[0] = 0x82;
-        trainee[4] = 0x20;
-        Check("a monster isn't transitioned", TavernStorage.ApplyTraining(95, [(byte)1], trainingRoster) == 0 && trainee[0] == 0x82);
-        var leader = trainingRoster;
-        leader[1] = 0;
-        leader[OldGuests.RosterLevel] = 10;
-        trainee[0] = 0x80;
-        trainee[4] = 0x80;
-        trainee[2] = 0x4A;
-        trainee[OldGuests.RosterLevel] = 5;
-        trainee[SideChapterRoster.RosterExp] = 20;
-        var trainRaw = trainee + SideChapterRoster.RosterRaw;
-        trainRaw[0] = 120;
-        var trainJobs = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(0x100 * Growth.JobRecord);
-        for (var k = 0; k < 5; k++)
-            trainJobs[0x4A * Growth.JobRecord + 2 * k] = 10;
-        var trained = TavernTraining.Apply(93, [(byte)1], trainingRoster, trainJobs, &FakeTavernBase);
-        Check($"Training catches up by at most 3 levels with existing stats: level {trainee[OldGuests.RosterLevel]}, raw HP {trainRaw[0]}",
-              trained == 1 && trainee[OldGuests.RosterLevel] == 8 && trainRaw[0] == 144
-              && trainee[SideChapterRoster.RosterExp] == 99);
-        var retrained = TavernTraining.Apply(94, [(byte)1], trainingRoster, trainJobs, &FakeTavernBase);
-        Check($"Retraining catches up and regrows in the current job: level {trainee[OldGuests.RosterLevel]}, raw HP {trainRaw[0]}",
-              retrained == 1 && trainee[OldGuests.RosterLevel] == 10 && trainRaw[0] == 181
-              && trainee[SideChapterRoster.RosterExp] == 99);
-        System.Runtime.InteropServices.NativeMemory.Free(trainJobs);
+        trainee[4] = 0x84;
+        trainee[7] = 0x12;
+        *(ushort*)(trainee + 0x0A) = 0x1E5;
+        *(ushort*)(trainee + 0x0E) = 0x90;
+        *(ushort*)(trainee + 0x10) = 0xFF;
+        var transitioned = DispatchRules.Transition(trainee, inventory);
+        Check("Transitioning makes a male Bard a female Dancer, its whole gender byte with it, its abilities off and its " +
+              $"gear in the inventory (sprite set 0x{trainee[0]:X2}, job 0x{trainee[2]:X2}, gender 0x{trainee[4]:X2}, " +
+              $"secondary 0x{trainee[7]:X2}, head 0x{*(ushort*)(trainee + 0x0E):X}, item 0x90 owned {inventory[0x90]})",
+              transitioned && trainee[0] == 0x81 && trainee[2] == 0x5C && trainee[4] == 0x40
+              && trainee[7] == 0 && *(ushort*)(trainee + 0x0A) == 0 && *(ushort*)(trainee + 0x0E) == 0xFF && inventory[0x90] == 1);
+        // The kinds' levels and sets (0xC7): Salvaging's first set (missions 1 and 2) done is level 1; the story allows
+        // its second set from section 7.
+        var missionStates = new Dictionary<int, int> { [0x35F + 1] = 0xC, [0x35F + 2] = 0xC, [0x35F + 3] = 0xA };
+        int State(int id) => missionStates.GetValueOrDefault(id);
+        Check($"Salvaging with its first set done and a mission of its second out: level {DispatchRules.KindLevel(0, State)}, " +
+              $"offered at section 4 {DispatchRules.OfferedSet(0, 4, State)}, at 7 {DispatchRules.OfferedSet(0, 7, State)} " +
+              $"(missions {DispatchRules.SetMissions(0, 1)}); Odd Jobs' cap at 0xE {DispatchRules.SetCap(5, 0xE, State)}",
+              DispatchRules.KindLevel(0, State) == 1 && DispatchRules.OfferedSet(0, 4, State) == -1
+              && DispatchRules.OfferedSet(0, 7, State) == 1 && DispatchRules.SetMissions(0, 1) == (3, 3)
+              && DispatchRules.SetCap(5, 0xE, State) == 3 && DispatchRules.KindLevel(1, State) == 0);
+        Check($"prices: a Job at section 9 {DispatchRules.Price(9)}, at 0x11 {DispatchRules.Price(0x11)}; Salvaging level 1 " +
+              $"takes 10% ({DispatchRules.Cost("Training", 0, 9, State)}); mission 3's {DispatchRules.Cost("Proposition", 3, 9, State)}; " +
+              $"days {DispatchRules.Days(State)}; a Job's most units at 4/5/9: {DispatchRules.MaxUnits("Job", 4)}/" +
+              $"{DispatchRules.MaxUnits("Job", 5)}/{DispatchRules.MaxUnits("Job", 9)}",
+              DispatchRules.Price(9) == 1500 && DispatchRules.Price(0x11) == 100 && DispatchRules.Cost("Training", 0, 9, State) == 1350
+              && DispatchRules.Cost("Proposition", 3, 9, State) == 540 && DispatchRules.Days(State) == 7
+              && DispatchRules.MaxUnits("Job", 4) == 1 && DispatchRules.MaxUnits("Job", 5) == 2 && DispatchRules.MaxUnits("Job", 9) == 3);
+        Check($"the zodiac's contests: Apr 19 0x{DispatchRules.ContestOf(4, 19):X}, Apr 20 0x{DispatchRules.ContestOf(4, 20):X}, " +
+              $"Dec 22 0x{DispatchRules.ContestOf(12, 22):X}, Jan 1 0x{DispatchRules.ContestOf(1, 1):X}; Leo's catalog place " +
+              $"{DispatchRules.ContestIndex(0xA5)}, Libra's {DispatchRules.ContestIndex(0xB1)}",
+              DispatchRules.ContestOf(4, 19) == 0xA1 && DispatchRules.ContestOf(4, 20) == 0xA2 && DispatchRules.ContestOf(12, 22) == 0xB4
+              && DispatchRules.ContestOf(1, 1) == 0xB4 && DispatchRules.ContestIndex(0xA5) == 4 && DispatchRules.ContestIndex(0xB1) == 6);
+        // Mission 1 wants level 7, Faith 60 and a Squire, Knight, Lancer or Archer: a level-7 Squire with Faith 60 meets
+        // all three (15 + 60); a monster meets the job alone (15 + 20); together 30 + 60.
+        var squire = trainingRoster + 2 * UnitTables.RosterSize;
+        squire[2] = 0x4A;
+        squire[4] = 0x80;
+        squire[DispatchRules.Level] = 7;
+        squire[DispatchRules.Faith] = 60;
+        var monster = trainingRoster + 3 * UnitTables.RosterSize;
+        monster[2] = 0x5E;
+        monster[4] = 0x20;
+        monster[DispatchRules.Level] = 3;
+        monster[DispatchRules.Faith] = 10;
+        int Odds(params byte[] slots) => DispatchRules.Odds(1, slots, trainingRoster, State);
+        Check($"a Proposition's odds: a Squire who meets all {Odds(2)}, a monster {Odds(3)}, both {Odds(2, 3)}",
+              Odds(2) == 75 && Odds(3) == 35 && Odds(2, 3) == 90);
+        Check($"a contest's score: Libra's Lancer levels (a man's 5 + a woman's 4) {ContestScore()}",
+              ContestScore() == 9);
+        int ContestScore()
+        {
+            squire[DispatchRules.JobLevels + (0x57 - 0x4A) / 2] = 0x05; // Lancer, index 13: an odd one's low nibble
+            trainee[DispatchRules.JobLevels + (0x57 - 0x4A) / 2] = 0x04;
+            return DispatchRules.ContestScore(0xB1, [2, 1], trainingRoster);
+        }
+        // Training's level step (vanilla's 0x8005DA10, from ReMixed's 0x80157E00): raw + raw / (C + the new level).
+        squire[DispatchRules.Level] = 10;
+        squire[DispatchRules.RawStats] = 0xA0;
+        squire[DispatchRules.RawStats + 1] = 0x86;
+        squire[DispatchRules.RawStats + 2] = 0x01; // 100,000
+        var moved = DispatchRules.ChangeLevel(squire, 2, false, [11, 11, 11, 11, 11]);
+        var raw = squire[DispatchRules.RawStats] | squire[DispatchRules.RawStats + 1] << 8 | squire[DispatchRules.RawStats + 2] << 16;
+        Check($"two levels up from 10 with growth 11: level {squire[DispatchRules.Level]}, raw HP 100000 -> {raw}",
+              moved == 2 && squire[DispatchRules.Level] == 12 && raw == 100000 + 4545 + 104545 / 23);
+        Check($"a level step stops at 99: {DispatchRules.ChangeLevel(squire, 200, false, [11, 11, 11, 11, 11])} levels, " +
+              $"then 1 at most down from 99 to 1 takes {DispatchRules.ChangeLevel(squire, 200, true, [11, 11, 11, 11, 11])}",
+              squire[DispatchRules.Level] == 1);
+        Check($"JP places: Squire {DispatchRules.JobIndex(0x4A)}, Mime {DispatchRules.JobIndex(0x5D)}, Dark Knight " +
+              $"{DispatchRules.JobIndex(0xA0)}, a special job {DispatchRules.JobIndex(0x1A)}; finds: treasure 0x10 " +
+              $"{DispatchRules.Find(0x10)}, wonder 0x3B {DispatchRules.Find(0x3B)}, Eureka {DispatchRules.Find(0x71)}",
+              DispatchRules.JobIndex(0x4A) == 0 && DispatchRules.JobIndex(0x5D) == 19 && DispatchRules.JobIndex(0xA0) == 20
+              && DispatchRules.JobIndex(0x1A) == 0 && DispatchRules.Find(0x10) == (1, 0xF) && DispatchRules.Find(0x3B) == (2, 0xB)
+              && DispatchRules.Find(0x71) == (2, 1));
+        Check($"the 92 Propositions: mission 0x2C is pass-or-fail ({DispatchRules.Missions[0x2B].Level:X}), 0x31 is Eureka " +
+              $"(0x{DispatchRules.Missions[0x30].Reward:X}), 0x5C costs {DispatchRules.Missions[0x5B].Cost}",
+              DispatchRules.Missions.Length == 92 && DispatchRules.Missions[0x2B].Level == DispatchRules.Requirement
+              && DispatchRules.Missions[0x30].Reward == DispatchRules.Eureka && DispatchRules.Missions[0x5B].Cost == 12000);
+        // The remaster's outcome picks the report's text and its units' lines: a contest's first place a success, its
+        // other placings a part success (their text from the placing rows), a failed Proposition a failure.
+        int Native(string kind, bool success, int placing) =>
+            new DispatchRules.Outcome { Kind = kind, Success = success, Placing = placing }.NativeOutcome;
+        Check($"the report's outcome: a contest's first place {Native("Contest", true, 1)}, third {Native("Contest", true, 3)}, " +
+              $"none {Native("Contest", true, 4)}; a Proposition's success {Native("Proposition", true, 0)}, failure " +
+              $"{Native("Proposition", false, 0)}; a course {Native("Training", true, 0)}",
+              Native("Contest", true, 1) == 0 && Native("Contest", true, 3) == 1 && Native("Contest", true, 4) == 1
+              && Native("Proposition", true, 0) == 0 && Native("Proposition", false, 0) == 2 && Native("Training", true, 0) == 0);
+        // A Proposition's roll fixed by the harness: 99 fails mission 1's 75% for the Squire, 10 succeeds.
+        DispatchRules.Outcome Rolled(int roll) => DispatchRules.Report("Proposition", 1, [(byte)2], trainingRoster,
+            new DispatchRules.Context(State, _ => 0, 9, false, 0, new Random(1), roll));
+        squire[DispatchRules.Level] = 7;
+        Check($"a fixed roll: 99 against odds {Rolled(99).Odds} {(Rolled(99).Success ? "succeeds" : "fails")} (gil " +
+              $"{Rolled(99).Gil}), 10 {(Rolled(10).Success ? "succeeds" : "fails")} (gil {Rolled(10).Gil})",
+              !Rolled(99).Success && Rolled(99).Gil == 0 && Rolled(10).Success && Rolled(10).Gil == 1250);
+        // The mission level line (0xE9 1D38C0): only the report that finishes a set says it, never again at level 5.
+        // Exploration's sets are missions 0x22-0x23, 0x24-0x26, 0x27-0x29, 0x2A-0x2D and 0x2E-0x31.
+        var exploration = new Dictionary<int, int>();
+        int Explored(int id) => exploration.GetValueOrDefault(id);
+        void Explore(int last, int state) { for (var m = 0x22; m <= last; m++) exploration[0x35F + m] = state; }
+        exploration[0x35F + 0x22] = DispatchRules.Done;
+        exploration[0x35F + 0x23] = DispatchRules.Out;
+        var firstSet = DispatchRules.LevelAfter(0x23, Explored);
+        exploration[0x35F + 0x23] = DispatchRules.Done;
+        var notYet = DispatchRules.LevelAfter(0x24, Explored);
+        Explore(0x31, DispatchRules.Done);
+        exploration[0x35F + 0x31] = DispatchRules.Out;
+        var fifth = DispatchRules.LevelAfter(0x31, Explored);
+        exploration[0x35F + 0x31] = DispatchRules.Done;
+        var mastered = DispatchRules.LevelAfter(0x31, Explored);
+        Check($"the mission level line: Exploration's first set finished {firstSet}, the second's first mission {notYet}, " +
+              $"its last set finished {fifth}, again at level 5 {mastered}; another kind's mission {DispatchRules.LevelAfter(0x01, Explored)}",
+              firstSet == 1 && notYet == 0 && fifth == 5 && mastered == 0 && DispatchRules.LevelAfter(0x01, Explored) == 0);
         System.Runtime.InteropServices.NativeMemory.Free(trainingRoster);
+        System.Runtime.InteropServices.NativeMemory.Free(inventory);
         var groups = stackalloc byte[2 * TavernStorage.RecordBytes];
         byte[] first = [1, 0x11, 5, 7, 75, 0, 3, 0, 0], second = [5, 0x80, 7, 7, 100, 0x80, 4, 0, 0];
         first.CopyTo(new Span<byte>(groups, 9));

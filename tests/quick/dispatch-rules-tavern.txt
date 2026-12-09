@@ -1,0 +1,14 @@
+# Into Eagrose's Tavern menu with the story past Dispatch's unlock, the roster listed (run with --location 2). The
+# first step of tests/quick/dispatch-rules.txt's checks, alone for looking around.
+name Into the Tavern for Dispatch
+wait world depth=1 state=0 timeout=60
+setvar 0x6E 0x10
+show roster
+key C wait=0.5
+key RETURN
+wait world depth=2 state=4 timeout=10
+key S wait=0.5
+key RETURN
+wait world depth=2 state=5 timeout=10
+wait seconds 2
+shot tavern-menu

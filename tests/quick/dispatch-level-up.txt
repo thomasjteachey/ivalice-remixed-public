@@ -1,0 +1,107 @@
+# Dispatch's mission levels, days and contests as ReMixed has them (a player, 2026-12-09: the level up came after every
+# mission once a kind was mastered, the days always read 3, and a contest could be entered again and again). Run after
+# dispatch-rules-tavern.txt (--restart --location 2), in the Tavern's menu, story section 9, month 1.
+# Mining's first set (missions 0x11-0x13) has two done, so 0x13 finishes it: its report says ReMixed's "Well, look at
+# that! You've increased your Mining mission level! ... level 1" once. Exploration's first set done (0x22, 0x23) makes
+# its level 1, so a group is away 7 - 1 = 6 days. The month's contest, sent and heard, isn't offered again that sign.
+name Mission level up once, days by Exploration, one contest a sign
+setvar 0x2C 100000
+# The missions' states are nibbles in the errand count downs (0x11A7140; mission m's at nibble m - 1, low first):
+# Mining's 0x11 and 0x12 done (0xC), Exploration's 0x22 and 0x23 done.
+send poke +0x11A7148 CC
+send poke +0x11A7150 C0
+send poke +0x11A7151 0C
+send dispatch propositions 9 1
+wait log dispatch missions: opened the native view timeout=10
+wait seconds 2
+key DOWN wait=0.6
+key RETURN
+wait log dispatch missions: opened Propositions .Mining. timeout=10
+wait seconds 2.5
+send dispatchinfo
+shot mining-set
+key RETURN wait=3
+shot proposition-picker
+key RETURN wait=1.5
+key LEFT wait=1.5
+key RETURN
+wait log dispatch missions: confirm on a picked unit confirms the 1 unit.s. picked timeout=10
+wait seconds 2
+shot proposition-confirm
+key RETURN wait=2.5
+key RETURN
+wait log dispatch missions: sent 1 unit.s. on Proposition timeout=10
+wait seconds 3
+send dispatchinfo
+key ESCAPE wait=2.5
+key ESCAPE
+wait world depth=2 state=5 timeout=10
+wait seconds 1.5
+send dispatch contests 9 1
+wait log dispatch missions: opened the native view timeout=10
+wait seconds 2
+send dispatchinfo
+shot contest-page
+key RETURN wait=3
+key RETURN wait=1.5
+key LEFT wait=1.5
+key RETURN
+wait log dispatch missions: confirm on a picked unit confirms the 1 unit.s. picked timeout=10
+wait seconds 2
+key RETURN wait=2.5
+key RETURN
+wait log dispatch missions: sent 1 unit.s. on Contest timeout=10
+wait seconds 3
+send dispatchinfo
+key ESCAPE wait=2.5
+key ESCAPE
+wait world depth=2 state=5 timeout=10
+wait seconds 1.5
+send dispatch roll 1
+send dispatch home
+send dispatch all 9 1
+wait log dispatch missions: opened the native view timeout=10
+wait seconds 2
+key DOWN wait=0.6
+key DOWN wait=0.6
+key DOWN wait=0.6
+key DOWN wait=0.6
+key RETURN
+wait log dispatch missions: opened Recall timeout=10
+wait seconds 2.5
+send dispatchinfo
+shot recall-page
+key RETURN wait=2
+key RETURN wait=3
+key RETURN wait=2.5
+shot 1-proposition-story
+key RETURN wait=4
+shot 1-proposition-results
+wait log dispatch missions: Proposition .*reported for 1 unit.s. press=RETURN every=1.5 timeout=30
+wait seconds 2
+key RETURN wait=3
+wait seconds 3
+key RETURN wait=2
+key RETURN wait=3
+key RETURN wait=2.5
+shot 2-contest-story
+key RETURN wait=4
+wait log dispatch missions: Contest .*reported for 1 unit.s. press=RETURN every=1.5 timeout=30
+wait seconds 2
+key RETURN wait=3
+wait seconds 3
+shot after-reports
+key ESCAPE wait=2.5
+key ESCAPE
+wait world depth=2 state=5 timeout=10
+wait seconds 1.5
+send dispatch contests 9 1
+wait log dispatch missions: opened the native view timeout=10
+wait seconds 2
+send dispatchinfo
+shot contest-page-again
+# Opened on its Contests page by the harness, one Back closes the view (a second is the Tavern's farewell).
+key ESCAPE wait=2.5
+wait world depth=2 state=5 timeout=10
+wait seconds 1.5
+send peek +0x11A7148 2

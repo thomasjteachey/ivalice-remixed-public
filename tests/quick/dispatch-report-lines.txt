@@ -1,0 +1,138 @@
+# ReMixed's report lines for a contest's placing and a failed Proposition (asked 2026-11-20), after
+# dispatch-rules-tavern.txt (--location 2), in the Tavern's menu at story section 9:
+# - Leo's Darkness within Darkness (month 8) with David and Tony, each given Dark Knight level 8 (16: first place):
+#   its own first-place line ("We got first place at the Darkness Within Darkness challenge! ... Master Xehanort ..."),
+#   the remaster's success, 2,500 gil (1,250 × 2).
+# - Mining's second Proposition (mission 0x12: level 5, Faith 60, a Chemist, Time Mage, Archer or Ninja) with Rachel,
+#   a Thief at level 8 with Faith 40 (35%), its roll fixed at 99 (`dispatch roll`): a failure, ReMixed's "No good.
+#   Perhaps your units should do Special Training before trying it again.", no gil, the mission open again.
+# - Capricorn's Enchantment Contest (month 1) with Alexis and Rachel, each given Oracle level 3 (6: third place): "We
+#   won third place at the Enchantment Contest!", the remaster's part success, 625 gil.
+# Gil: 100,000 less 1,500, 200 and 1,500 sent, plus 2,500 and 625 earned: 99,925.
+# The picker lists David, Alexis, Rachel and Tony; after picking the last in the list the cursor stays on it.
+name ReMixed's placing and failure lines in the reports
+send poke +0x11A823E 80
+send poke +0x11A8DF6 80
+send poke +0x11A7FE1 03
+send poke +0x11A9049 03
+setvar 0x2C 100000
+send dispatch contests 9 8
+wait log dispatch missions: opened the native view timeout=10
+wait seconds 2
+send dispatchinfo
+shot leo-page
+key RETURN wait=3
+key RETURN wait=1.5
+key RIGHT wait=0.8
+key RIGHT wait=0.8
+key RETURN wait=1.5
+key RETURN
+wait log dispatch missions: confirm on a picked unit confirms the 2 unit.s. picked timeout=10
+wait seconds 2
+key RETURN wait=2.5
+key RETURN
+wait log dispatch missions: sent 2 unit.s. on Contest .Darkness within Darkness. timeout=10
+wait seconds 3
+key ESCAPE wait=2.5
+key ESCAPE
+wait world depth=2 state=5 timeout=10
+wait seconds 1.5
+send dispatch propositions 9 8
+wait log dispatch missions: opened the native view timeout=10
+wait seconds 2
+key DOWN wait=0.6
+key RETURN
+wait log dispatch missions: opened Propositions .Mining. timeout=10
+wait seconds 2.5
+key DOWN wait=0.6
+key RETURN wait=3
+key RIGHT wait=0.8
+key RETURN wait=1.5
+key RETURN
+wait log dispatch missions: confirm on a picked unit confirms the 1 unit.s. picked timeout=10
+wait seconds 2
+key RETURN wait=2.5
+key RETURN
+wait log dispatch missions: sent 1 unit.s. on Proposition .Salt Mine Expedition. timeout=10
+wait seconds 3
+key ESCAPE wait=2.5
+key ESCAPE
+wait world depth=2 state=5 timeout=10
+wait seconds 1.5
+send dispatch roll 99
+send dispatch home
+send dispatch all 9 8
+wait log dispatch missions: opened the native view timeout=10
+wait seconds 2
+key DOWN wait=0.6
+key DOWN wait=0.6
+key DOWN wait=0.6
+key DOWN wait=0.6
+key RETURN
+wait log dispatch missions: opened Recall timeout=10
+wait seconds 2.5
+send dispatchinfo
+key RETURN wait=2
+key RETURN wait=3
+key RETURN wait=3
+shot leo-unit-line
+key RETURN wait=5
+shot leo-report
+wait log dispatch missions: Contest .Darkness within Darkness. reported for 2 unit.s. press=RETURN every=1.5 timeout=30
+wait seconds 2
+key RETURN wait=3
+key RETURN wait=2
+key RETURN wait=3
+key RETURN wait=3
+shot failure-unit-line
+key RETURN wait=5
+shot failure-report
+wait log dispatch missions: Proposition .Salt Mine Expedition. reported for 1 unit.s. press=RETURN every=1.5 timeout=30
+wait seconds 2
+key RETURN wait=3
+key ESCAPE wait=2.5
+key ESCAPE wait=2.5
+send dispatch contests 9 1
+wait log dispatch missions: opened the native view timeout=10
+wait seconds 2
+send dispatchinfo
+key RETURN wait=3
+key RIGHT wait=0.8
+key RETURN wait=1.5
+key RETURN wait=1.5
+key LEFT wait=1.5
+key RETURN
+wait log dispatch missions: confirm on a picked unit confirms the 2 unit.s. picked timeout=10
+wait seconds 2
+key RETURN wait=2.5
+key RETURN
+wait log dispatch missions: sent 2 unit.s. on Contest .Enchantment Contest. timeout=10
+wait seconds 3
+key ESCAPE wait=2.5
+key ESCAPE
+wait world depth=2 state=5 timeout=10
+wait seconds 1.5
+send dispatch home
+send dispatch all 9 1
+wait log dispatch missions: opened the native view timeout=10
+wait seconds 2
+key DOWN wait=0.6
+key DOWN wait=0.6
+key DOWN wait=0.6
+key DOWN wait=0.6
+key RETURN
+wait log dispatch missions: opened Recall timeout=10
+wait seconds 2.5
+key RETURN wait=2
+key RETURN wait=3
+key RETURN wait=3
+shot third-unit-line
+key RETURN wait=5
+shot third-report
+wait log dispatch missions: Contest .Enchantment Contest. reported for 2 unit.s. press=RETURN every=1.5 timeout=30
+wait seconds 2
+key RETURN wait=3
+key ESCAPE wait=2.5
+key ESCAPE wait=2.5
+expect var 0x2C 99925
+expect roster slot=1 errand=0

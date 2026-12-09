@@ -1,0 +1,107 @@
+# ReMixed's Special Training (asked 2026-11-20: Dispatch to do what ReMixed does), part 1: four courses sent from the
+# Tavern at story section 9 (a course costs 1,500 gil there, 7 days, up to three units, no human needed), one unit
+# each, later rows first so the earlier keep their places: Transitioning (Alexis), Retraining (Tony, set to level 5),
+# Training (David, set to level 3), Valor Training (Rachel). Run after dispatch-rules-tavern.txt (--location 2), in the
+# Tavern's menu. The picker lists David, Alexis, Rachel and Tony in that order (the fixture's party order), each unit
+# sent leaving it. Part 2 (dispatch-courses-report.txt) brings them home and hears each report.
+name Four Special Training courses sent
+send poke +0x11A81DD 05
+send poke +0x11A8D95 03
+setvar 0x2C 100000
+send dispatch training 9 1
+wait log dispatch missions: opened the native view timeout=10
+wait seconds 2
+send dispatchinfo
+shot training-page
+key DOWN wait=0.6
+key DOWN wait=0.6
+key DOWN wait=0.6
+key DOWN wait=0.6
+key DOWN wait=0.6
+key DOWN wait=0.6
+key RETURN wait=3
+shot transitioning-picker
+key RIGHT wait=0.8
+key RETURN wait=1.5
+key LEFT wait=1.5
+key RETURN
+wait log dispatch missions: confirm on a picked unit confirms the 1 unit.s. picked timeout=10
+wait seconds 2
+key RETURN wait=2.5
+shot transitioning-question
+key RETURN
+wait log dispatch missions: sent 1 unit.s. on Training .Transitioning. timeout=10
+wait seconds 3
+expect var 0x2C 98500
+send dispatchinfo
+shot transitioning-sent
+key ESCAPE wait=2.5
+key ESCAPE
+wait world depth=2 state=5 timeout=10
+wait seconds 1.5
+send dispatch training 9 1
+wait log dispatch missions: opened the native view timeout=10
+wait seconds 2
+key DOWN wait=0.6
+key DOWN wait=0.6
+key DOWN wait=0.6
+key DOWN wait=0.6
+key DOWN wait=0.6
+key RETURN wait=3
+shot retraining-picker
+key RIGHT wait=0.8
+key RIGHT wait=0.8
+key RETURN wait=1.5
+key RETURN
+wait log dispatch missions: confirm on a picked unit confirms the 1 unit.s. picked timeout=10
+wait seconds 2
+key RETURN wait=2.5
+key RETURN
+wait log dispatch missions: sent 1 unit.s. on Training .Retraining. timeout=10
+wait seconds 3
+key ESCAPE wait=2.5
+key ESCAPE
+wait world depth=2 state=5 timeout=10
+wait seconds 1.5
+send dispatch training 9 1
+wait log dispatch missions: opened the native view timeout=10
+wait seconds 2
+key DOWN wait=0.6
+key DOWN wait=0.6
+key DOWN wait=0.6
+key DOWN wait=0.6
+key RETURN wait=3
+shot training-picker
+key RETURN wait=1.5
+key LEFT wait=1.5
+key RETURN
+wait log dispatch missions: confirm on a picked unit confirms the 1 unit.s. picked timeout=10
+wait seconds 2
+key RETURN wait=2.5
+key RETURN
+wait log dispatch missions: sent 1 unit.s. on Training .Training. timeout=10
+wait seconds 3
+key ESCAPE wait=2.5
+key ESCAPE
+wait world depth=2 state=5 timeout=10
+wait seconds 1.5
+send dispatch training 9 1
+wait log dispatch missions: opened the native view timeout=10
+wait seconds 2
+key RETURN wait=3
+shot valor-picker
+key RETURN wait=1.5
+key RETURN
+wait log dispatch missions: confirm on a picked unit confirms the 1 unit.s. picked timeout=10
+wait seconds 2
+key RETURN wait=2.5
+key RETURN
+wait log dispatch missions: sent 1 unit.s. on Training .Valor Training. timeout=10
+wait seconds 3
+key ESCAPE wait=2.5
+key ESCAPE
+wait world depth=2 state=5 timeout=10
+wait seconds 1.5
+expect var 0x2C 94000
+expect roster errand=1 count=4
+send dispatchinfo

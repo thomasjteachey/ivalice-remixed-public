@@ -1092,6 +1092,17 @@ internal static unsafe class RemixedScenarios
                 LeaveTavern(leaving);
                 return;
             }
+            // A Dispatch report of Eureka won a spin of the Treasure Wheel (ReMixed's 0xE8 goes on to it after its
+            // reports, var 0x15 its loot set); here once the party is back on the map.
+            if (TavernStorage.WheelPending && onMap)
+            {
+                TavernStorage.WheelPending = false;
+                _log.Info($"remixed scenarios: Eureka's spin of the Treasure Wheel (scenario 0x{TreasureWheel:X}, " +
+                          $"loot set 0x{Nemesis.GetVariable(0x15):X})");
+                _watch = WatchLines;
+                Begin(TreasureWheel);
+                return;
+            }
             // Confirmation closes the Tavern and town screens with Back above. Begin once the map is clear.
             var accepted = Accepted;
             if (accepted >= 0 && accepted < Postings.Count && onMap)
@@ -1236,6 +1247,9 @@ internal static unsafe class RemixedScenarios
     /// through the replay screen's start (0x2D28C8): that marks the run as a replay (var 0x1FC, the world's flag
     /// 0x40000, its loop returning 2), and a battle started so went to a battle's preparation when its closing sent it
     /// back to the world map (0x80). The conditions' type 25 action (0x3443FC) only sets the globals this reads.</summary>
+    /// <summary>ReMixed's Treasure Wheel (its 0xC3), where the build ships it (tools/build_mod.py, WHEEL).</summary>
+    internal const int TreasureWheel = 0x368;
+
     private static void Begin(int scenario, int mode = WorldStartMode)
     {
         var depth = *WorldDepth;

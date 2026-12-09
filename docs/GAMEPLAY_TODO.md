@@ -5,7 +5,7 @@ is, and what it waits on. The technical details (what ReMixed's code does, where
 [MECHANICS.md](MECHANICS.md) and [REMASTER.md](REMASTER.md); data held back is in
 [the build report](generated/mod-build.md).
 
-**Progress: 91% of gameplay** (110 done, 15 open: 11 small, 4 medium, 0 large). Worked out from this list by
+**Progress: 92% of gameplay** (110 done, 14 open: 11 small, 3 medium, 0 large). Worked out from this list by
 `python -I tools/todo_progress.py`, open items weighted by size (small 1, medium 3, large 15) and done ones at 2 each,
 and updated with every change to the list. Everything outside the story and display ports is ported or settled
 (the formulas ReMixed rewrote in place were the last, 2026-11-12; ReMixed's own battles writing their units back,
@@ -569,7 +569,10 @@ In the order I'd take them:
    Proposition kinds, the current unfinished set, Jobs, Special Training, Contests and Recall; its category pages
    have no Days or Finder's Fee columns. Seen in the hidden PC game (`tests/quick/dispatch-button.txt`): the button,
    the category pages, an empty mission page, a group sent with the confirm button alone and recalled (2026-11-19)
-   and the locked button. Left to verify: three daily steps, reporting and returning to the Tavern.
+   and the locked button. Left to verify: three daily steps, reporting and returning to the Tavern, and ReMixed's
+   rules ported on 2026-11-20 left to see: a treasure or wonder, the item set, Eureka's Treasure Wheel, and a group
+   with no human refused (each course, a Job, Propositions won and failed and Contests at first, third and no place
+   were seen reported, with ReMixed's report lines, 2026-11-20).
 
 ## Open
 
@@ -1622,9 +1625,9 @@ Asked on the Deck (2026-11-18):
   were a remaster errand's), and the report's payout no longer writes past the remaster's 96 errands. Seen in the
   hidden PC game (`tests/quick/dispatch-training-report.txt`, which brings the group home at once with the harness's
   `dispatchhome`, 2026-11-27): Valor sent, home, its report from Recall Units played through, its Brave effect
-  applied, the unit free again and the Dispatch list back. Still wrong: the report paid 258 gil, the remaster's
-  numbers for the row it borrows, where ReMixed's Special Training pays none (ReMixed's own report rules are on the
-  unmerged branch `claude/remove-native-dispatch-text-d031b0`). *high*
+  applied, the unit free again and the Dispatch list back. The report then paid 258 gil, the remaster's numbers for
+  the row it borrows, where ReMixed's Special Training pays none: ReMixed's own report rules (from the branch
+  `claude/remove-native-dispatch-text-d031b0`) are merged since 2026-12-09, below. *high*
 - Dispatch Missions with nothing to send yet is ReMixed's own design: its catalog opens by the story section (var
   0x6F, which the story's events step and side chapter 1-A restarts at 1): Special Training from the start, Jobs and
   the first Mining and Exploration sets at section 3 (the Wiegraf and Gustav scene in chapter 1, or 1-A's scene at its
@@ -1632,6 +1635,19 @@ Asked on the Deck (2026-11-18):
 
 Reported by a player:
 
+- [x] Dispatch Missions didn't play by ReMixed's rules (a player on 0.9.98, 2026-12-09): past Master Treasure Hunter,
+  every mission's report said "Level up!"; treasures kept coming after all were found; the month's contest could be
+  entered again and again; and every mission was away 3 days. Each report still paid the remaster's numbers for the
+  errand row it borrows, finds included, and the remaster counted a find of a treasure already found toward its
+  Adventurer and Treasure Hunter ranks, so at Master each one was a "Level up!". ReMixed's own rules, ported on
+  2026-11-20 and left on a branch, are merged: its prices, its days (7 less the Exploration level), group sizes, odds
+  and rolls, its reports' gil, JP, treasures, wonders, items and EXP 99, its courses, and its contest once a zodiac
+  sign. A find already found isn't shown or counted again. And ReMixed's "Well, look at that! You've increased your
+  ... mission level!" now comes with the report that finishes a set, once, as on the PS1 (0xE9; not before). Seen on
+  the laptop (`tests/quick/dispatch-level-up.txt`, `dispatch-master-finds.txt`): Coal Mine Expedition finishing
+  Mining's first set with the line and level 1, the days 6 with Exploration at level 1, the contest gone from its page
+  once heard, and with every treasure and wonder found Frontier Expedition's report without the wonder's card or a
+  rank "Level up!". *medium*
 - [x] In Chapter 2 New Game+, Mustadio was a black shape in Goug's lowtown scene after saving his father (event 170)
   and vanished as he moved (a tester on 0.9.77, 2026-12-02, with their autosave). The party already had Mustadio,
   so the repeat join guard kept his guest copy out of Goug's battle, and the scene, which loads him from a guest
@@ -2335,9 +2351,12 @@ In order:
   virtual catalog restores all 92 Propositions, four repeatable Jobs, all seven Special Training courses, and the
   current monthly Contest; active groups stay visible for reports and Recall. The menu follows the PSX hierarchy:
   five main choices, six Proposition kinds, then the first story-eligible set not yet completed; Back returns through
-  each parent screen. Valor/Detection and Theology/Evolutionary change
-  Brave/Faith by 3, Transitioning changes gender data, Training catches up by up to three levels, and Retraining
-  catches up and rebuilds stats from level one in the current job; both still use the native JP report. Existing
+  each parent screen. Since 2026-11-20 it follows ReMixed's own rules (read again from its tavern's events): its
+  prices, days, group sizes and odds; reports that pay ReMixed's gil and JP, its treasures, wonders and items, and set
+  EXP to 99; the Brave and Faith courses' steps (to 80 and 20); Training's up to 3 levels toward the party's highest;
+  Retraining's new stats at the party level; Transitioning's abilities and gear off. Seen in the hidden PC game for
+  each course, a Job, a Proposition and a Contest (2026-11-20); the rest not yet in the
+  game. Existing
   records recognizably made by the retired screen are recalled before the native day step sees them. The native
   Profit scan is bounded to its original 96 rows while the appended text table is active, avoiding event-variable
   ids beyond the engine's 0x3BF storage limit. Seen in the hidden PC game (2026-12-01,
