@@ -413,6 +413,18 @@ internal static unsafe class Autopilot
         }
     }
 
+    /// <summary>A key held at least <paramref name="ms"/> and until the game has read its input three more times (at
+    /// most a second): on a slow machine (the laptop at ~10 frames a second, 2026-12-09) a 150 ms press fell between
+    /// two of a menu's reads and was lost.</summary>
+    private static void HoldForPolls(int ms)
+    {
+        var start = _polls;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        Thread.Sleep(ms);
+        while (_polls - start < 3 && clock.ElapsedMilliseconds < 1000)
+            Thread.Sleep(10);
+    }
+
     private static void PressKey(string name)
     {
         var key = KeyCode(name);
@@ -428,7 +440,7 @@ internal static unsafe class Autopilot
         _key = key;
         foreach (var window in windows)
             PostMessageW(window, 0x100, key, 1 | scan);                 // WM_KEYDOWN
-        Thread.Sleep(150);
+        HoldForPolls(150);
         _key = 0;
         foreach (var window in windows)
             PostMessageW(window, 0x101, key, 1 | scan | unchecked((nint)0xC0000000)); // WM_KEYUP

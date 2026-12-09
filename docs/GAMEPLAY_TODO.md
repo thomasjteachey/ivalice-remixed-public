@@ -1818,6 +1818,13 @@ Reported by a player:
   Dark Knight locked with ReMixed's requirements, back to the first page, and roster Dark Knights in ReMixed's
   armour with "Dark Knight", Darkness and their icons. Not seen: the slot opened (a poked level doesn't open it;
   levels follow JP). *medium*
+- [x] The job menu lost its place with Dark Knights (reported 2026-12-09: "sometimes greyed out", Next Unit "not
+  focusing correctly"). A Dark Knight's menu opened with no job picked (the game only points at a unit's job among the
+  first page's 19), so the first press landed anywhere on the first page. And until the first page change, the menu
+  kept the first unit's job list and page for every unit after it (a setting carried over from GenericJobs), so Next
+  Unit showed a Dark Knight that unit's list, its Dark Knight locked and greyed. Now a Dark Knight's menu opens on the
+  second page with its Dark Knight picked, each unit gets its own list, and a unit's own job is never shown locked.
+  Seen in the hidden game on the laptop (`tests/quick/dark-knight-focus.txt`). *small*
 
 
 ReMixed's in-place patches are all reviewed: BATTLE.BIN, SCUS, WORLD and the EVENT overlays (analysis/

@@ -105,8 +105,21 @@ internal static unsafe class JobMenuPages
 
     private static ushort* _list;
     private static readonly ushort[] Original = new ushort[ListLength];
+    /// <summary>The party menu's records ([0x1800F50 + 8 × index], +0x24 the job) and the menu's unit (0x1811428),
+    /// as the list builder reads them.</summary>
+    private static nint* _records;
+    private static short* _current;
+    /// <summary>The unit whose list <see cref="Original"/> holds (-1 none yet).</summary>
+    private static int _unit = -1;
+    /// <summary>The menu just built for a Dark Knight: its first frame goes to the second page, on the Dark Knight.</summary>
+    private static bool _focusDarkKnight;
+    private const int RecordJob = 0x24;
+    private const ushort Locked = 0x2000, JobMask = 0x3FF;
     private static int _page;
-    private static bool _dontReset = true;
+    /// <summary>Set while the mod builds a page itself; off, a build by the game (the menu opened, or the next unit's)
+    /// starts over from the first page with the list kept again. GenericJobs started with it set, so until the first
+    /// page change the menu kept the first unit's list and page for every unit after it.</summary>
+    private static bool _dontReset;
     private static nint _menu, _popupMenu;
     private static readonly byte[] PageOne = new byte[PageDataSize];
     private static int _state;
@@ -153,6 +166,12 @@ internal static unsafe class JobMenuPages
         var click = image.FindUnique(MenuClickPattern);
         var state = image.FindUnique(MenuStatePattern);
         var held = HeldStores.Select(h => image.FindUnique(h.Pattern) + h.At).ToArray();
+        // The builder's unit: `lea r12, records` at +0x3E and `movsx rax, word [current]` at +0x49.
+        if (*(byte*)(buildList + 0x3E) != 0x4C || *(byte*)(buildList + 0x3F) != 0x8D || *(byte*)(buildList + 0x40) != 0x25
+            || *(uint*)(buildList + 0x49) != 0x05BF0F48)
+            throw new InvalidDataException("the job menu's builder isn't the code this DLL expects (its unit)");
+        var records = (nint*)GameImage.Rip(buildList + 0x3E, 3, 7);
+        var current = (short*)GameImage.Rip(buildList + 0x49, 4, 8);
 
         GameImage.WriteCode(clear, [0x90, 0x90, 0x90]);
         GameImage.WriteCode(count + 2, [0x14]);
@@ -167,6 +186,8 @@ internal static unsafe class JobMenuPages
         _refresh = (delegate* unmanaged<nint, void>)refresh;
         _slotVisible = (delegate* unmanaged<nint, nint, byte, byte, byte>)slotVisible;
         _slotRoots = *(int*)(slotRoots + 6);
+        _records = records;
+        _current = current;
         _held = held.Select((at, k) => (at, new ReadOnlySpan<byte>((void*)at, HeldStores[k].Length).ToArray())).ToArray();
 
         var hooks = game.Hooks;
@@ -230,11 +251,37 @@ internal static unsafe class JobMenuPages
             {
                 list[k] = Extra[extra];
                 if (list[k] == DarkKnightJob)
+                {
                     list[k] += (ushort)(Original[PerPage] - DarkKnightJob);
+                    // A unit's own job is never shown locked (one made a Dark Knight without Knight 8 and Black Mage 8).
+                    if (CurrentJob() == DarkKnightJob)
+                        list[k] &= unchecked((ushort)~Locked);
+                }
             }
             else
                 list[k] = End;
         }
+    }
+
+    /// <summary>The menu's unit (its index in the party menu's records), or -1.</summary>
+    private static int CurrentUnit() => _current == null ? -1 : *_current;
+
+    /// <summary>The menu's unit's job, or -1.</summary>
+    private static int CurrentJob()
+    {
+        var unit = CurrentUnit();
+        if (unit < 0 || _records == null)
+            return -1;
+        var record = _records[unit];
+        return record == 0 ? -1 : *(short*)(record + RecordJob);
+    }
+
+    /// <summary>The list the game built kept as the pages' source, with the unit it's for.</summary>
+    private static void KeepOriginal(ushort* list)
+    {
+        for (var k = 0; k < ListLength; k++)
+            Original[k] = list[k];
+        _unit = CurrentUnit();
     }
 
     private static void SetPage(nint menu, nint cursor, int page, int index)
@@ -290,8 +337,9 @@ internal static unsafe class JobMenuPages
     {
         try
         {
-            // Changing job or learning an ability on the second page: the page built again as it is.
-            if (_page > 0 && (_state == ChangingJob || _state == LearningAbility))
+            // Changing job or learning an ability on the second page: the page built again as it is. Only for the unit
+            // whose list it shows: another unit's (the next unit's, L1 and R1) is a new list, its own.
+            if (_page > 0 && (_state == ChangingJob || _state == LearningAbility) && CurrentUnit() == _unit)
             {
                 HoldStores(true);
                 ShowPage();
@@ -307,7 +355,13 @@ internal static unsafe class JobMenuPages
             {
                 _page = 0;
                 Array.Clear(Original);
+                _unit = -1;
                 _menu = 0;
+                // The game puts the cursor on the unit's job only among the 19 slots; a Dark Knight's (the list's
+                // 20th) gets none, so its menu opens on the second page, on the Dark Knight.
+                var list = _list;
+                _focusDarkKnight = list != null && (list[PerPage] & JobMask) == DarkKnightJob
+                                   && CurrentJob() == DarkKnightJob;
             }
             return result;
         }
@@ -333,8 +387,17 @@ internal static unsafe class JobMenuPages
                 return;
             }
             if (Original[0] == 0)
-                for (var k = 0; k < ListLength; k++)
-                    Original[k] = list[k];
+                KeepOriginal(list);
+            if (_focusDarkKnight)
+            {
+                _focusDarkKnight = false;
+                if (_page == 0 && (Original[PerPage] & JobMask) == DarkKnightJob)
+                {
+                    Marshal.Copy(menu + MenuPageData, PageOne, 0, PageDataSize);
+                    SetPage(menu, cursor, 1, PageTwoStart);
+                    return;
+                }
+            }
             _moveCursor(menu, cursor, a3, a4);
             var next = *(int*)(menu + MenuIndex);
 

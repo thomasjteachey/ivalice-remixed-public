@@ -394,7 +394,7 @@ of Ruin in `tests/quick/zalbag-eagrose-ai.txt`), and
 `knight_level`, `black_mage_level`, `bard_level`, `dancer_level` and `dark_knight_level`; `roster` records also have
 `errand` (+0x11E, which the remaster shows as an errand when it isn't 0). `count=N` on an `expect` wants N records so
 (`count=0`: none). An event's opening block can be checked at once, without playing its scene
-(`tests/quick/performer-join.txt`; `river-camp-leave.txt` and `remixed-job-levels.txt` likewise). The job menu's second page and roster Dark Knights in the party menus: `tests/quick/dark-knight-page.txt` (the roster record's job, +2, poked to 0xA0; a job's level follows its JP, so poking the level nibbles at +0x74 doesn't open a job). ReMixed's skillsets on unit cards (each needs an icon, or the
+(`tests/quick/performer-join.txt`; `river-camp-leave.txt` and `remixed-job-levels.txt` likewise). A Dark Knight's own job menu (opened directly, by Next Unit, and from another unit's second page): `tests/quick/dark-knight-focus.txt`. The job menu's second page and roster Dark Knights in the party menus: `tests/quick/dark-knight-page.txt` (the roster record's job, +2, poked to 0xA0; a job's level follows its JP, so poking the level nibbles at +0x74 doesn't open a job). ReMixed's skillsets on unit cards (each needs an icon, or the
 card leaves its row blank): `tests/quick/skillset-icons-card.txt` (the roster record's secondary, +7, poked; offline,
 `python -I tools/test_name_tables.py`). A guest the story would have saved by then is
 made with `copy roster 0 50 sprites=0x29 job=0x29 name_id=25` (slot 50, the first guest slot: the guest Rafa), so the

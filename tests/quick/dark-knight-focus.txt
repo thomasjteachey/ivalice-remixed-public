@@ -1,0 +1,58 @@
+# The job menu's cursor for a unit who is a Dark Knight (Patches/JobMenuPages.cs). Run with
+#   python -I tools/quick_test.py --restart --stop tests/quick/dark-knight-focus.txt
+# The save's generics David (roster slot 7) and Alexis (slot 8) are made Dark Knights (the roster record's job, +2) with
+# Knight 8 and Black Mage 8 (+0x74, Knight byte 1's high nibble, Black Mage byte 3's), and Ramza too. Ramza's job menu, then E
+# (the next unit, R1) to the Units screen's second unit, a Dark Knight: the menu
+# should be on its second page with the cursor on the Dark Knight. Then down and up from there. Then the Dark Knight's own
+# job menu, opened from the Units screen. Then Ramza's job menu on its second page, and E to the Dark Knight from there
+# (each unit's own list, not the last one's: before the fix the first unit's list and page stayed until a page change).
+# Each step framed. (Ramza's Dark Knight stays locked here: a poked level doesn't open a job, its JP does.)
+name The job menu's cursor on a Dark Knight
+wait world depth=1 state=0 timeout=20
+send poke +0x11A8D7A A0
+send poke +0x11A8FD2 A0
+send poke +0x11A8DED 88
+send poke +0x11A8DEF 88
+send poke +0x11A9045 88
+send poke +0x11A9047 88
+send poke +0x11A7D85 88
+send poke +0x11A7D87 88
+key ESCAPE wait=1.5
+wait world depth=2 state=1 timeout=10
+key F wait=3
+key DOWN wait=1.5
+key F wait=3
+shot ramza-job-menu
+key E wait=2.5
+shot next-unit-dark-knight
+key DOWN wait=2
+shot next-unit-down
+key UP wait=2
+shot next-unit-up
+key Q wait=2.5
+shot back-to-ramza
+key ESCAPE times=4 wait=1.2
+wait world depth=1 state=0 timeout=15
+key ESCAPE wait=1.5
+wait world depth=2 state=1 timeout=10
+key RIGHT wait=0.8
+key F wait=3
+key DOWN wait=1.5
+key F wait=3
+shot dark-knight-own-menu
+key ESCAPE times=4 wait=1.2
+wait world depth=1 state=0 timeout=15
+key ESCAPE wait=1.5
+wait world depth=2 state=1 timeout=10
+key F wait=3
+key DOWN wait=1.5
+key F wait=3
+key DOWN wait=1.5
+key DOWN wait=2.5
+shot ramza-page-two
+key E wait=2.5
+shot page-two-next-unit
+key Q wait=2.5
+shot page-two-back-to-ramza
+key ESCAPE times=4 wait=1.2
+wait world depth=1 state=0 timeout=15
