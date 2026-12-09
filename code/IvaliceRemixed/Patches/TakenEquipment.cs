@@ -56,6 +56,21 @@ internal static unsafe class TakenEquipment
             taking, (nint)(delegate* unmanaged<void*>)&Taking, "the taking of equipment");
         BattleEnd.OnAfter(game, "taken equipment after battle", Flush);
         BattleEvents.OnStart(game, "taken equipment pools", Clear);
+        SaveFiles.KeepInBattle(game, "taken equipment pools", () =>
+        {
+            if (Pool.Any(v => v != 0) || DenPool.Any(v => v != 0))
+                _game.Log.Info($"taken equipment: a mid-battle save keeps {Pool.Sum(v => v)} stolen and "
+                               + $"{DenPool.Sum(v => v)} broken item(s) for after the battle");
+            return [.. Pool, .. DenPool];
+        }, data =>
+        {
+            if (data.Length != 2 * Items)
+                throw new InvalidDataException($"the taken equipment pools are {data.Length} bytes");
+            data.AsSpan(0, Items).CopyTo(Pool);
+            data.AsSpan(Items).CopyTo(DenPool);
+            _game.Log.Info($"taken equipment: back from the save, {Pool.Sum(v => v)} stolen and {DenPool.Sum(v => v)} broken "
+                           + "item(s) for after the battle");
+        });
     }
 
     /// <summary>The inventory (0x11A7C00, an owned count per item) and the game's count of an item owned and equipped

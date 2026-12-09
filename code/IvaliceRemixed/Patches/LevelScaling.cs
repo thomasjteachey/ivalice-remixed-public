@@ -286,6 +286,14 @@ internal static unsafe class LevelScaling
             Tracer.Line(_game.Log, "level scaling: this battle's ReMixed event turned the re-run off (var 0x70 is 0xFEFE)");
             return;
         }
+        if (SaveFiles.ResumedBattle)
+        {
+            // The snapshot said yes for one (seen in the hidden PC game, 2026-12-07: a battle resumed from a save, then
+            // "P 42 (the roster's) → 43: unit 0 38 → 43, ..." at its first countdown), and a rebuild fills HP: an
+            // enemy hurt before the save was whole again by its turn (a player on 0.9.98).
+            Tracer.Line(_game.Log, "level scaling: the battle was continued from a mid-battle save: its units stay as saved");
+            return;
+        }
         if (!FromFormation(_formation))
         {
             // Rebuilt, a resumed battle's enemies had their HP and MP full again (seen on the Deck, 2026-11-07).

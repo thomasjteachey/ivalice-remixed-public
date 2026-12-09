@@ -9,12 +9,26 @@ namespace IvaliceRemixed.Patches;
 /// </summary>
 internal static unsafe class BattleEvents
 {
-    private static readonly List<(string Name, Action Run)> Starting = [];
+    private static readonly List<(string Name, Action Run)> Starting = [], Started = [];
     private static delegate* unmanaged<void> _battleStart; // the original
     private static Log _log = null!;
 
     /// <summary>Run <paramref name="run"/> at the start of every battle.</summary>
     public static void OnStart(Game game, string name, Action run)
+    {
+        Hook(game);
+        Starting.Add((name, run));
+    }
+
+    /// <summary>Run <paramref name="run"/> at the start of every battle, after every <see cref="OnStart"/> (a battle
+    /// continued from a save puts back what those cleared).</summary>
+    public static void AfterStart(Game game, string name, Action run)
+    {
+        Hook(game);
+        Started.Add((name, run));
+    }
+
+    private static void Hook(Game game)
     {
         if (_battleStart == null)
         {
@@ -22,13 +36,12 @@ internal static unsafe class BattleEvents
             _battleStart = (delegate* unmanaged<void>)game.Hooks.Hook(
                 (nint)game.TurnCode.BattleStart, (nint)(delegate* unmanaged<void>)&BattleStart, "the battle setup's turn reset");
         }
-        Starting.Add((name, run));
     }
 
     [UnmanagedCallersOnly]
     private static void BattleStart()
     {
-        foreach (var (name, run) in Starting)
+        foreach (var (name, run) in Starting.Concat(Started))
         {
             try
             {

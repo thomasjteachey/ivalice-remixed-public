@@ -302,7 +302,10 @@ def start(args: argparse.Namespace) -> None:
     else:
         # until_loaded (quick_test's --keep-saves): Enter only until a save is in, as one made between scenarios loads
         # into the between-battles menu, not the world map.
-        boot = "until-loaded 150\n" if getattr(args, "until_loaded", False) else "until-world 150\n"
+        # The autopilot's Enters go on for the boot's time less a margin, 150 s at least: on a slow PC (2026-12-09, the
+        # title some 50-110 s after the window) a fixed 150 s ran out before a Continue.
+        seconds = max(150, int(getattr(args, "boot", 160)) - 10)
+        boot = f"until-loaded {seconds}\n" if getattr(args, "until_loaded", False) else f"until-world {seconds}\n"
         (mod / "autopilot.txt").write_text("# the harness\n" + (boot if args.world else ""), encoding="utf-8")
     STATE.parent.mkdir(parents=True, exist_ok=True)
     STATE.write_text(json.dumps({"logs": sorted(p.name for p in LOGS.glob("*.txt")), "started": time.time()}))

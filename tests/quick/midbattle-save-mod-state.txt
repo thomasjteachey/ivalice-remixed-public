@@ -1,0 +1,65 @@
+# A battle continued from its mid-battle save keeps the mod's own battle state (a player on 0.9.98, 2026-12-09: "my
+# casts with two spells aren't being saved", "my rent equipment to give to the poacher buyback aren't being saved",
+# "enemy hp is resetting when its their turn"). The game's mid-battle save is the autosave's kind 1 (0x217EF8 with 1),
+# which the mod didn't keep anything beside; Improved Level Scaling's re-run took the continued battle for a new one
+# and rebuilt its enemies at full HP at the first countdown (Patches/SaveFiles.cs, LevelScaling.cs).
+# Run with python -I tools/quick_test.py --restart --location 24 --stop tests/quick/midbattle-save-mod-state.txt
+# A Mandalia random battle, two units placed. The first party turn rends the other unit's Grand Helmet (as in
+# broken-equipment-den.txt); the next fires Two Shots twice (as in two-shots.txt), the second going to the mod's
+# second slot. Every party unit's CT is then put at 99, so the game's autosave at the next party turn comes while that
+# slot is full. The restart's Continue loads that save: the slot, the broken helmet and the enemies' levels come back
+# as saved, the second shot fires, and the helmet reaches the Den at the battle's end.
+name A mid-battle save keeps Two Spells' slot, broken gear and the enemies as saved
+send testmode record
+wait world depth=1 state=0 timeout=20
+key RETURN
+wait log "reveal treasures: map" press=RETURN every=3 timeout=180
+formation units=2
+poke unit player=1 present=1 offset=0x13 hex=07
+poke unit player=1 present=1 offset=0xA8 or=40
+poke unit player=1 present=1 offset=0x3E hex=63
+poke unit player=1 present=1 offset=0x1A hex=9C00
+send act 07 08A ally
+wait log "taken equipment: item 0x09C broken on unit \d+ goes to the Poachers' Den" timeout=240
+poke unit player=1 present=1 offset=0x13 hex=08
+poke unit player=1 present=1 offset=0xAB or=04
+poke unit player=1 present=1 offset=0x20 hex=5100
+send act 08 195 foe 2
+wait log "second slot holds the second, 0x195 at CT" press=F every=2 timeout=300
+poke unit player=1 present=1 offset=0x41 hex=63
+# A wait counts every line since the boot, so this waits for what only a save after the second shot keeps: the game
+# also writes a mid-battle save at the encounter and at each party turn's start (seen on the laptop, 2026-12-09).
+wait log "two spells: a mid-battle save keeps unit \d+'s second slot, 0x195" press=F every=2 timeout=180
+expect log-count "taken equipment: a mid-battle save keeps 0 stolen and 1 broken" 1 20
+# The save's write is done (as in midbattle-stat-bonuses.txt) before the game stops.
+wait peek +0x2FF9E38 00 00 00 00 timeout=60
+wait seconds 5
+restart keep-saves
+# The save's read logs as the Continue loads it (the game reads it three times, and the battle's setup puts the parts
+# back once more), before the restart's boot is over (the boot waits for that load), so it's counted, not waited for.
+wait seconds 5
+expect log-count "saves: a battle continued from a mid-battle save gets back .*Two Spells' second slots" 1 8
+expect log-count "two spells: unit \d+'s second slot is back from the save, 0x195" 1 8
+expect log-count "taken equipment: back from the save, 0 stolen and 1 broken" 1 8
+# The save was made at a party unit's turn, which comes back at its command menu: Wait, then the facing (the loaded
+# battle takes some 12 s before its first key, docs/TESTING.md). Both units' CT was 99, so the other party unit's
+# turn comes next (its start writes a mid-battle save): Wait there too, then the countdown runs. No keys while it
+# runs: F at a command menu opens Move (seen on the laptop, 2026-12-09).
+wait seconds 12
+key DOWN wait=1.5
+key DOWN wait=1.5
+key RETURN wait=1.5
+wait seconds 3
+key RETURN wait=1.5
+wait log "saves: a mid-battle save keeps" timeout=120
+wait seconds 8
+key DOWN wait=1.5
+key DOWN wait=1.5
+key RETURN wait=1.5
+wait seconds 3
+key RETURN wait=1.5
+wait log "second spell 0x195 takes the charge" timeout=200
+expect log-count "level scaling: the battle was continued from a mid-battle save" 1 1
+expect log-count "level scaling: P \d+ \(the roster's\)" 0 0
+defeat
+wait log "buyback: item 0x09C, stock \d+ -> \d+" press=RETURN every=3 timeout=240

@@ -2592,7 +2592,12 @@ In order:
 - [ ] A battle resumed from its autosave keeps its enemies as saved (asked from the Deck, 2026-11-07): their HP went
   back to full, as Improved Level Scaling's re-run rebuilt them again at the first countdown (the Deck's test mode,
   Record, re-runs it every battle; its log showed the loaded enemies redone 4 → 4). The re-run now skips a battle set up
-  without the formation screen. To see on the Deck: load a mid-battle autosave with hurt enemies.
+  without the formation screen. That test missed (a player on 0.9.98, 2026-12-09: an enemy's HP back to full by its
+  turn; the hidden PC game's log, 2026-12-07, has the re-run after "a battle resumed from a save"), so now it skips a
+  battle read from a mid-battle save (Patches/SaveFiles.cs). The same save now keeps the mod's own battle state: a Two
+  Spells caster's second spell, gear broken or stolen in the battle (and the Den's stock), First Move's turn counts,
+  the unit presets (`tests/quick/midbattle-save-mod-state.txt`). To see on the Deck: load a mid-battle autosave with
+  hurt enemies, a second spell charging and a piece of gear broken.
 - [x] ReMixed's characters' faces (built 2026-11-12). Seen on the PC the same day: in 1-A's rescue, Hirame's own
   purple-haired portrait in her speech box where a boy's showed, as on the PS1; Luso's at Mandalia (red cap) where
   Malak's showed; the Lich's in his lines and on his unit card at Zeklaus; Ashley's in her lines and on her card in

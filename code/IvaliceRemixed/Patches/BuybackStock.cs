@@ -135,6 +135,14 @@ internal static unsafe class BuybackStock
         SaveFiles.Saved += slot => Save((byte*)slot);
         SaveFiles.Loaded += slot => Load((byte*)slot);
         SaveFiles.FreshGame += FreshGame;
+        // A mid-battle save's slot is the world map's from before the battle; the stock is kept with the battle too.
+        SaveFiles.KeepInBattle(game, "the Poachers' Den's buyback stock", () => [.. Stock], data =>
+        {
+            if (data.Length != Stock.Length)
+                throw new InvalidDataException($"the buyback stock is {data.Length} bytes");
+            data.CopyTo(Stock, 0);
+            _game.Log.Info($"buyback: {Stock.Sum(v => v)} item(s) back from a mid-battle save");
+        });
         Available = true;
     }
 

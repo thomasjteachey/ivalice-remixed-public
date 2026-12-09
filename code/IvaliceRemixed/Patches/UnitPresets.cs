@@ -129,6 +129,14 @@ internal static unsafe class UnitPresets
         _draw = (delegate* unmanaged<byte*, void>)game.Hooks.Hook(
             DrawAt, (nint)(delegate* unmanaged<byte*, void>)&Draw, "the battle sprite drawing");
         BattleEvents.OnStart(game, "unit presets", Clear);
+        // An event can give a unit a preset mid-battle (the Nemesis's return): kept with a mid-battle save, its scales
+        // are worked out again at the unit's next recalculation, as for an event's write.
+        SaveFiles.KeepInBattle(game, "unit presets", () => new Span<byte>(Slots, Battle.UnitCount).ToArray(), data =>
+        {
+            if (data.Length != Battle.UnitCount)
+                throw new InvalidDataException($"the unit presets are {data.Length} bytes");
+            data.CopyTo(new Span<byte>(Slots, Battle.UnitCount));
+        });
         game.Log.Info($"unit presets: ReMixed's tables ({Tables.Length} bytes) and {Scenarios.Count} scenario(s)' units");
     }
 

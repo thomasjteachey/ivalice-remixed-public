@@ -292,6 +292,7 @@ internal static unsafe class TwoSpells
         Rules.HookQueue(game);
         Movement.HookEndOfTurn(game);
         BattleEvents.OnStart(game, "Two Spells' pairs and slots", ResetAll);
+        SaveFiles.KeepInBattle(game, "Two Spells' second slots", SaveSlots, LoadSlots);
         _actionSetup = (delegate* unmanaged<byte*, void>)game.Hooks.Hook(
             setup, (nint)(delegate* unmanaged<byte*, void>)&ActionSetup, "the action's setup");
         SetupAt = setup;
@@ -682,6 +683,7 @@ internal static unsafe class TwoSpells
         {
             TestRecorder.AutoBattle(_game.TurnCode.Units); // the test mode's AI-played units, before the first turn
             LevelScaling.AfterFormation(_game.TurnCode.Units);
+            SaveFiles.BattleCountdown();
         }
         if (!Turns || !Active)
             return;
@@ -796,6 +798,30 @@ internal static unsafe class TwoSpells
     }
 
     /// <summary>A new battle (and the offline check): no pairs, empty slots.</summary>
+    /// <summary>The pairs and the second slots, for a mid-battle save (<see cref="SaveFiles.KeepInBattle"/>): the first
+    /// spell's charge is the unit's own and the game saves it; the second's is only here.</summary>
+    internal static byte[] SaveSlots()
+    {
+        for (var index = 0; index < Battle.UnitCount; index++)
+            if (SlotCt[index] != Empty)
+                Tracer.Line(_game.Log, $"two spells: a mid-battle save keeps unit {index}'s second slot, "
+                                       + $"0x{SlotRecords[index * RecordSize + 2] | SlotRecords[index * RecordSize + 3] << 8:X3} at CT {SlotCt[index]}");
+        return [.. Pair, .. SlotCt, .. SlotRecords];
+    }
+
+    internal static void LoadSlots(byte[] data)
+    {
+        if (data.Length != 2 * Battle.UnitCount + SlotRecords.Length)
+            throw new InvalidDataException($"Two Spells' slots are {data.Length} bytes");
+        data.AsSpan(0, Battle.UnitCount).CopyTo(Pair);
+        data.AsSpan(Battle.UnitCount, Battle.UnitCount).CopyTo(SlotCt);
+        data.AsSpan(2 * Battle.UnitCount).CopyTo(SlotRecords);
+        for (var index = 0; index < Battle.UnitCount; index++)
+            if (SlotCt[index] != Empty)
+                Tracer.Line(_game.Log, $"two spells: unit {index}'s second slot is back from the save, "
+                                       + $"0x{SlotRecords[index * RecordSize + 2] | SlotRecords[index * RecordSize + 3] << 8:X3} at CT {SlotCt[index]}");
+    }
+
     internal static void ResetAll()
     {
         Array.Clear(Pair);

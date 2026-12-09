@@ -52,6 +52,12 @@ internal static unsafe class Movement
             HookEndOfTurn(game);
             _firstMove = true;
             BattleEvents.OnStart(game, "First Move's turn count", ResetTurns);
+            SaveFiles.KeepInBattle(game, "First Move's turn counts", () => [.. TurnsEnded], data =>
+            {
+                if (data.Length != TurnsEnded.Length)
+                    throw new InvalidDataException($"First Move's turn counts are {data.Length} bytes");
+                data.CopyTo(TurnsEnded, 0);
+            });
             enabled.Add("0x1F4 First Move");
         }
         if (cleanse)

@@ -78,6 +78,8 @@ STALL = 45.0
 # waits, its shots, films, keys and `wait seconds` at the game's own speed. A case that sets the speed itself (`send
 # speed`) or says `fast-forward off` (one that times the game: a film, say) is left alone; --no-fast-forward for all.
 FAST_FORWARD = True
+# The boot's time (--boot-timeout), for a case's own restart too (run_cases sets it).
+BOOT_TIMEOUT = 160.0
 
 
 class Stall:
@@ -536,7 +538,7 @@ def run_case(path: Path) -> None:
                     if time.monotonic() > gone_by:
                         raise CaseFailure("the game was still running 30 s after the stop")
                     time.sleep(0.5)
-                start_game(location, 160, keep_saves=keep)
+                start_game(location, BOOT_TIMEOUT, keep_saves=keep)
                 starting_logs = harness.log_lines()
                 log_matches.clear()
                 print(f"PASS {case}: restarted{' with the saves kept' if keep else ''}")
@@ -885,7 +887,8 @@ def start_game(location: int | None = None, boot_timeout: float = 160, new_game_
             raise CaseFailure("the game is running without the quick-test harness; stop it first")
         return
     args = argparse.Namespace(world=not title, script=None, timeout=120.0, keep_saves=keep_saves, location=location,
-                              new_game_plus=new_game_plus, until_loaded=keep_saves, cleared=cleared)
+                              new_game_plus=new_game_plus, until_loaded=keep_saves, cleared=cleared,
+                              boot=boot_timeout)
     harness.start(args)
     if title:
         return
@@ -1005,6 +1008,8 @@ def timing(started: float, booted: float) -> str:
 
 
 def run_cases(args: argparse.Namespace) -> int:
+    global BOOT_TIMEOUT
+    BOOT_TIMEOUT = args.boot_timeout
     if args.restart_each:
         if args.start or args.restart:
             print("FAIL choose --restart-each alone, not with --start or --restart")
