@@ -584,7 +584,8 @@ WHEEL = 872
 def advance(until: str, timeout: float, key: str = "RETURN", every: float = 6, shots: bool = False,
             shot_dir: Path | None = None) -> dict:
     """Press key every few seconds while a scene runs, printing each change of event or scenario, until: "world" (the
-    world map runs again: its frame counter moves; nothing is pressed there, as Enter searches for enemies on a field),
+    world map runs again: its frame counter moves; nothing is pressed once it does, as Enter searches for enemies on a
+    field and opens a town on a town's spot),
     "opening" (ReMixed's code has reached an END and stays there: the battle is on), or "event N" (it's running).
     On the Treasure Wheel, once two presses in a row change nothing (its code stays at the same instruction: the
     chest in front is open), Right turns the ring to the next chest for the presses to open, until its tries are
@@ -602,6 +603,11 @@ def advance(until: str, timeout: float, key: str = "RETURN", every: float = 6, s
             last = (now["event"], now["scenario"])
         if until == "world" and now["world"] > start["world"] + 30:
             return now
+        if until == "world" and now["world"] > start["world"]:
+            # The map runs again: no more presses while its 30 frames are waited for (Enter on a town's spot opened the
+            # town, and the next one its Outfitter: tests/quick/tavern-mission-return.txt, 2026-12-09).
+            before = now
+            continue
         if until.startswith("event ") and now["event"] == int(until.split()[1]):
             return now
         if until == "opening":

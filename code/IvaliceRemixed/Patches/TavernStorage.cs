@@ -714,16 +714,24 @@ internal static unsafe class TavernStorage
         return _breadcrumb(crumbs, level, text);
     }
 
+    /// <summary>The Rumors list as the Tavern's farewell (state 0) leaves it: its own heading and prompt back and every
+    /// rumor listed. For a Tavern left without its farewell (a mission accepted: RemixedScenarios.LeaveTavern), whose
+    /// next visit reaches its menu without a state change seen here: the Missions heading stayed "Rumors" on it.</summary>
+    internal static void ListLeft()
+    {
+        if (RemixedScenarios.RumorFilter == RemixedScenarios.AllRumors)
+            return;
+        HideMissionsTexts();
+        RemixedScenarios.RumorFilter = RemixedScenarios.AllRumors;
+    }
+
     [UnmanagedCallersOnly]
     private static void OnBarState(nint screen, int state)
     {
         try
         {
-            if (state is 0 or MenuState && RemixedScenarios.RumorFilter != RemixedScenarios.AllRumors)
-            {
-                HideMissionsTexts();
-                RemixedScenarios.RumorFilter = RemixedScenarios.AllRumors;
-            }
+            if (state is 0 or MenuState)
+                ListLeft();
             // The view closes as the Tavern leaves its errand screens: its farewell (0), menu (1), Rumors (2, 3) or the
             // locked Errands' note (5). A report runs through states past 12 (13: its story and results), where the
             // view closing let the report read the borrowed row as a native errand and the list come back without
@@ -860,6 +868,14 @@ internal static unsafe class TavernStorage
             _log.Error($"dispatch missions: the roster picker's press couldn't be read ({e.Message})");
         }
         _pickerPress(picker, press);
+    }
+
+    /// <summary>The Tavern screen ([[0x3CD9DA8] + 0x10] + 0x148), or 0.</summary>
+    internal static nint BarScreenObject()
+    {
+        var root = _uiRoot == null ? 0 : *_uiRoot;
+        var context = root == 0 ? 0 : *(nint*)(root + 0x10);
+        return context == 0 ? 0 : *(nint*)(context + 0x148);
     }
 
     /// <summary>Whether the unit under the picker's cursor is one of its picked units.</summary>

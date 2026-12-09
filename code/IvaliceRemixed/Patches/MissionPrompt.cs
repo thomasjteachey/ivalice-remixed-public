@@ -8,8 +8,11 @@ namespace IvaliceRemixed.Patches;
 /// scenes). ReMixed's own list (WORLD 0x8013E4EC) takes a mission with Start while its text is up and asks nothing
 /// more; the port's list shows each posting's text beside it and took Start the same way. Now the confirm button on a
 /// posting asks in the list's prompt line, "Accept this mission? (confirm) Yes (back) No"
-/// (the build's DISPATCH_UI_TEXT, with the remaster's own button icons): the confirm button fades to the mission while
-/// the Tavern and town close; the back button leaves the list as it was. Installed at startup.
+/// (the build's DISPATCH_UI_TEXT, with the remaster's own button icons): the confirm button leaves the Tavern for the
+/// mission's battle at once, the Tavern fading out as the battle loads (<see cref="RemixedScenarios.Leaving"/>; asked
+/// 2026-12-09: accept, battle transition, formation, without the screens backing out behind a black screen); the back
+/// button leaves the list as it was.
+/// Installed at startup.
 /// </summary>
 /// <remarks>
 /// The list is the Tavern screen's rumor list (its +0x70, the remaster's GossipMain), whose frame (0x1A0100: rcx the
@@ -174,7 +177,7 @@ internal static unsafe class MissionPrompt
                 }
                 Answer(false, "the list closed");
             }
-            else if (RemixedScenarios.Accepted < 0 && state == ListState && RemixedScenarios.RumorFilter == RemixedScenarios.MissionsOnly
+            else if (RemixedScenarios.Accepted < 0 && RemixedScenarios.Leaving < 0 && state == ListState && RemixedScenarios.RumorFilter == RemixedScenarios.MissionsOnly
                      && list == RemixedScenarios.RumorList && Pressed(Confirm))
             {
                 var at = RemixedScenarios.PostingAt();
@@ -207,13 +210,19 @@ internal static unsafe class MissionPrompt
         var posting = RemixedScenarios.Postings[at];
         if (accept)
         {
-            RemixedScenarios.CloseForAcceptedMission(at);
             var visit = RemixedScenarios.Visits.Contains(posting.Rumor);
-            if (!visit)
-                FadeToMission();
+            var leave = !visit && RemixedScenarios.CanLeaveTavern;
+            if (leave)
+                RemixedScenarios.Leaving = at;
+            else
+            {
+                RemixedScenarios.CloseForAcceptedMission(at);
+                if (!visit)
+                    FadeToMission();
+            }
             TavernStorage.ShowMissionsPrompt(visit ? TavernStorage.MissionsPrompt.VisitAccepted : TavernStorage.MissionsPrompt.Accepted);
             _log.Info($"missions: Yes to the posting of mission scenario 0x{posting.Scenario:X} (rumor {posting.Rumor}): "
-                      + "accepted, closing the Tavern to start");
+                      + (leave ? "accepted, leaving the Tavern for its battle" : "accepted, closing the Tavern to start"));
         }
         else
         {

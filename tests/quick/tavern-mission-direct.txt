@@ -1,5 +1,6 @@
-# Confirm a Tavern mission with A, A and reach formation without leaving the menu by hand.
-# Run with --restart --location 2 (Eagrose).
+# Confirm a Tavern mission with A, A: the Tavern left for the battle in one frame (no backing out), its screen fading as the battle loads, then formation.
+# Run with --restart --location 2 (Eagrose). At the game's own speed, so the shots catch the cut.
+fast-forward off
 name Tavern mission direct to formation
 wait world depth=1 state=0 timeout=20
 setvar 0x6E 0x10
@@ -20,7 +21,16 @@ wait log missions: asked whether to accept timeout=10
 shot question
 key RETURN
 wait log missions: Yes to the posting timeout=10
-wait log missions: fading directly to the accepted mission timeout=10
-wait log "scenario 0x[0-9A-F]+ starts as a story event .the world map.s state 0, depth 1." timeout=90
-wait log "formation: screen open" timeout=120
+wait log "missions: the town.s menu not reopened" timeout=10
+wait log "scenario 0x[0-9A-F]+ starts as a story event .the world map.s state 0, depth 1, mode 2." timeout=10
+shot cut-0
+wait seconds 0.3
+shot cut-1
+wait seconds 0.5
+shot cut-2
+wait seconds 1
+shot cut-3
+wait seconds 2
+shot cut-4
+wait log "formation: screen open" timeout=150 stall=0 film=gap film_every=3
 shot formation

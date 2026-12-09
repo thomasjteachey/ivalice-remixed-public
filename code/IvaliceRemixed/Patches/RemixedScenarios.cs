@@ -99,6 +99,126 @@ internal static unsafe class RemixedScenarios
 
     internal static bool AcceptedUiBack() => AcceptedBackDue(ref _acceptedUiBackFrame, ref _acceptedUiBackState);
 
+    /// <summary>A mission accepted in the Tavern's Missions that leaves the Tavern without its screens backing out
+    /// (<see cref="LeaveTavern"/>), or -1.</summary>
+    internal static volatile int Leaving = -1;
+    // 0x2D541C: the Tavern's text panel (the task block of screen 0xE at [0x78D5D8] + 0x7000); -1 closes it, as the
+    // Tavern's Back does. mov r9, [blocks]; lea eax, [rcx+1]; neg eax; sbb rax, rax; mov r8d, [r9+0x7008]; and eax, 0x19.
+    internal const string TavernPanelPattern = "4C 8B 0D ?? ?? ?? ?? 8D 41 01 F7 D8 48 1B C0 45 8B 81 08 70 00 00 83 E0 19";
+    // 0x2D50E4: the world map's Tavern state's exit, which the state (0x2D5210) runs once its screen has closed: the
+    // Tavern's scene put away, its state off the stack and the town's entry back. mov [rsp+8], rbx; push rdi;
+    // sub rsp, 0x30; call; mov rcx, [the Tavern's scene]; mov edi, 1; mov dl, dil; call.
+    internal const string TavernExitPattern = "48 89 5C 24 08 57 48 83 EC 30 E8 ?? ?? ?? ?? 48 8B 0D ?? ?? ?? ?? BF 01 00 00 00 40 8A D7 E8";
+    // 0x1D1EAC: a widget hidden (its node at +0x18 turned off). push rbx; sub rsp, 0x20; mov rbx, [rcx+0x18];
+    // test rbx, rbx; je; cmp byte [rbx+0x4a], 0; je; mov word [rcx+0x2a], 0x100.
+    internal const string HideWidgetPattern = "40 53 48 83 EC 20 48 8B 59 18 48 85 DB 74 28 80 7B 4A 00 74 06 66 C7 41 2A 00 01";
+    private static delegate* unmanaged<int, long, void> _tavernPanel;
+    private static delegate* unmanaged<void> _tavernExit;
+    private static delegate* unmanaged<nint, void> _hideWidget;
+    /// <summary>The town's entry (0x344B68, the location; the Tavern's exit calls it at +0xE9): the town menu set up
+    /// and its state pushed. Passed over while a mission leaves the Tavern (<see cref="_skipTownEntry"/>).</summary>
+    private static delegate* unmanaged<uint, void> _townEntry;
+    private static bool _skipTownEntry;
+    internal const int TownEntryCall = 0xE9;
+    internal static bool CanLeaveTavern => _tavernPanel != null && _tavernExit != null && _hideWidget != null && _townEntry != null;
+
+    private static void FindTavernExit(Game game)
+    {
+        var image = game.Image;
+        try
+        {
+            _tavernPanel = (delegate* unmanaged<int, long, void>)image.FindUnique(TavernPanelPattern);
+            var exit = image.FindUnique(TavernExitPattern);
+            _tavernExit = (delegate* unmanaged<void>)exit;
+            _hideWidget = (delegate* unmanaged<nint, void>)image.FindUnique(HideWidgetPattern);
+            var call = exit + TownEntryCall;
+            var entry = *(byte*)call == 0xE8 ? GameImage.Rip(call, 1, 5) : 0;
+            if (entry == 0 || (*(uint*)entry & 0xFFFFFF) != 0xC48B48) // mov rax, rsp
+                throw new InvalidDataException("the Tavern's exit doesn't call the town's entry where expected");
+            _townEntry = (delegate* unmanaged<uint, void>)game.Hooks.Hook(
+                entry, (nint)(delegate* unmanaged<uint, void>)&TownEntry, "the town's entry");
+        }
+        catch (Exception e)
+        {
+            _tavernPanel = null;
+            _log.Info($"remixed scenarios: missions close the Tavern with Back before they start ({e.Message})");
+        }
+    }
+
+    [UnmanagedCallersOnly]
+    private static void TownEntry(uint location)
+    {
+        if (_skipTownEntry)
+        {
+            _log.Info($"missions: the town's menu not reopened at location {location}: the Tavern is left for the battle");
+            return;
+        }
+        _townEntry(location);
+    }
+
+    private static string WorldStack()
+    {
+        var depth = *WorldDepth;
+        return $"depth {depth}, states {string.Join(",", Enumerable.Range(0, Math.Clamp(depth, 0, 8)).Select(i => WorldStates[i]))}, "
+               + $"world flags 0x{*_flags:X}";
+    }
+
+    /// <summary>A mission accepted in the Tavern starts its battle from there in one world frame, not backing out
+    /// through the Tavern's screens: the Tavern screen fades out (hidden), its text panel closes, the rumor list's state
+    /// comes off the world map's stack and the Tavern state's own exit runs (0x2D50E4) with the town's menu not set up
+    /// again and the Missions list's texts and filter put back (as the Tavern's farewell does), then the battle starts as a story event does, with the cut (<see cref="WorldStartMode"/>; the map's spin
+    /// needs the map drawn, which it isn't behind a town). Without the exit the Tavern's screen came back over the
+    /// battle and formation. If the stack isn't the map's alone after it, the Tavern is closed with Back instead.</summary>
+    private static void LeaveTavern(int accepted)
+    {
+        Leaving = -1;
+        var screen = TavernStorage.BarScreenObject();
+        var node = screen == 0 ? 0 : *(nint*)(screen + 0x18);
+        _log.Info($"missions: leaving the Tavern for the battle ({WorldStack()}, the Tavern screen 0x{screen:X} in state "
+                  + $"{(screen == 0 ? -1 : *(int*)(screen + 0x98))})");
+        if (screen != 0 && node != 0)
+            _hideWidget(screen);
+        _tavernPanel(-1, -1);
+        TavernStorage.ListLeft(); // as the Tavern's farewell, which this leave doesn't pass through, does
+        if (*WorldDepth > 0 && WorldStates[*WorldDepth - 1] == RumorListState)
+        {
+            *WorldDepth -= 1;
+            *_flags &= ~4u;
+        }
+        if (*WorldDepth > 0 && WorldStates[*WorldDepth - 1] == TavernMenuState)
+        {
+            _skipTownEntry = true;
+            try
+            {
+                _tavernExit();
+            }
+            finally
+            {
+                _skipTownEntry = false;
+            }
+        }
+        if (*WorldDepth != 1 || WorldStates[0] != MapState)
+        {
+            _log.Error($"missions: the Tavern's exit didn't leave the map alone ({WorldStack()}); closing it with Back instead");
+            CloseForAcceptedMission(accepted);
+            return;
+        }
+        StartPosting(accepted, WorldStartMode);
+    }
+
+    private static void StartPosting(int accepted, int mode)
+    {
+        _watch = WatchLines;
+        // As ReMixed's Bonus Content does for whichever entry it starts: the Depths read it (FromTheMenu), and
+        // the missions clear it as they open. Off for the Depths with the ending left open (EndingLeftOpen).
+        var fromTheMenu = PostingFromTheMenu(Postings[accepted].Rumor);
+        Nemesis.SetVariable(FromTheMenu, fromTheMenu, 0);
+        if (fromTheMenu == 0)
+            _log.Info($"remixed scenarios: the ending was left open, so scenario 0x{Postings[accepted].Scenario:X} "
+                      + "starts as the ending's own visit to the Depths (New Game+, Continue+, Regular Ending)");
+        Begin(Postings[accepted].Scenario, mode);
+    }
+
     private static bool AcceptedBackDue(ref int lastFrame, ref int lastState)
     {
         var depth = *WorldDepth;
@@ -536,6 +656,7 @@ internal static unsafe class RemixedScenarios
         FlowManagerAt = GameImage.Rip(image.FindUnique(NewGamePlusPattern), 3, 7);
         if (*(uint*)ButtonsAt != 0xC1058B48)  // mov rax, [first pad]
             throw new InvalidDataException("the world's button function isn't laid out as this DLL expects");
+        FindTavernExit(game);
 
         NameGuard.Install(game);
         RosterGuard.Install(game);
@@ -964,23 +1085,21 @@ internal static unsafe class RemixedScenarios
                 Begin(asked);
                 return;
             }
-            // Confirmation closes the Tavern and town screens with Back above. Begin once the map is clear.
             var onMap = depth == 1 && state == MapState && (*_flags & 4) == 0;
+            var leaving = Leaving;
+            if (leaving >= 0 && leaving < Postings.Count)
+            {
+                LeaveTavern(leaving);
+                return;
+            }
+            // Confirmation closes the Tavern and town screens with Back above. Begin once the map is clear.
             var accepted = Accepted;
             if (accepted >= 0 && accepted < Postings.Count && onMap)
             {
                 Accepted = -1;
                 Autopilot.MissionBack(false);
                 InjectFrames = 0;
-                _watch = WatchLines;
-                // As ReMixed's Bonus Content does for whichever entry it starts: the Depths read it (FromTheMenu), and
-                // the missions clear it as they open. Off for the Depths with the ending left open (EndingLeftOpen).
-                var fromTheMenu = PostingFromTheMenu(Postings[accepted].Rumor);
-                Nemesis.SetVariable(FromTheMenu, fromTheMenu, 0);
-                if (fromTheMenu == 0)
-                    _log.Info($"remixed scenarios: the ending was left open, so scenario 0x{Postings[accepted].Scenario:X} "
-                              + "starts as the ending's own visit to the Depths (New Game+, Continue+, Regular Ending)");
-                Begin(Postings[accepted].Scenario);
+                StartPosting(accepted, WorldStartMode);
                 return;
             }
         }
@@ -1117,13 +1236,13 @@ internal static unsafe class RemixedScenarios
     /// through the replay screen's start (0x2D28C8): that marks the run as a replay (var 0x1FC, the world's flag
     /// 0x40000, its loop returning 2), and a battle started so went to a battle's preparation when its closing sent it
     /// back to the world map (0x80). The conditions' type 25 action (0x3443FC) only sets the globals this reads.</summary>
-    private static void Begin(int scenario)
+    private static void Begin(int scenario, int mode = WorldStartMode)
     {
         var depth = *WorldDepth;
         _log.Info($"remixed scenarios: scenario 0x{scenario:X} starts as a story event (the world map's state "
-                  + $"{(depth > 0 ? WorldStates[depth - 1] : -1)}, depth {depth})");
+                  + $"{(depth > 0 ? WorldStates[depth - 1] : -1)}, depth {depth}, mode {mode})");
         WorldEvent[0] = scenario;
-        *WorldMode = WorldStartMode;
+        *WorldMode = mode;
         WorldStart(0);
     }
 
