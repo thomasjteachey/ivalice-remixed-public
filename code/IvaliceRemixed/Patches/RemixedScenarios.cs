@@ -273,7 +273,8 @@ internal static unsafe class RemixedScenarios
     /// </summary>
     internal static readonly Dictionary<int, nint> OwnEntries = [];
 
-    // Be A Beta's alternate cast is optional in the data. Roll once per setup so every read sees the same cast.
+    // Be A Beta's alternate cast (OronJoker's last build in every build slot) is optional in the data. Roll once per
+    // setup so every read sees the same cast.
     private static int _betaScenario = -1, _betaCameoOneIn;
     private static readonly List<(int Actor, nint Records)> BetaCameos = [];
     private static byte* _betaCameoEntry;
@@ -722,7 +723,7 @@ internal static unsafe class RemixedScenarios
             {
                 var (actor, records) = BetaCameos[Random.Shared.Next(BetaCameos.Count)];
                 _betaCameoEntry = (byte*)records;
-                _log.Info($"remixed scenarios: Be A Beta rolls the Drazureal cameo in slot 0x{actor:X}");
+                _log.Info($"remixed scenarios: Be A Beta rolls its alternate cast (OronJoker build 0x{actor:X})");
             }
             var own = Presets.ContainsKey(run) ? FindRecord(run) : null;
             StartStatuses.SceneRun = own != null && *(ushort*)(own + 9) == 0;

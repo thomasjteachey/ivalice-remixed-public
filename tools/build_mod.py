@@ -4421,25 +4421,34 @@ def hold_credit_cards(code: bytes, lengths: bytes, lines: list[tuple[str, str]])
     return bytes(out)
 
 
+# Be A Beta's cast gains a seventh tester, Drazureal, as Delita's Chapter 2-3 Holy Knight: always there (added with
+# OronJoker in the opening, as ReMixed adds its testers with special sprites), beside the
+# others (2026-12-09; until then he stood in for a random tester one battle in four). The entry's 16 slots
+# are full: 0x80-0x84 the testers and Banana Phone, 0x85-0x87 the Robo-Cats, 0x90-0x97 OronJoker's eight builds, of
+# which the opening rolls one (RANDOM 8, + 0x90) to be 0x88. Drazureal takes the last build's slot (0x97, the one the
+# opening gives 10 HP) as battle id BETA_CAMEO_ID, so the roll is of seven. That eighth build is kept as an alternate
+# cast the code mod picks one setup in eight (RemixedScenarios.BetaCameos): all seven build slots hold it, so the roll
+# lands on it whatever it gives, and its 10 HP goes to whichever unit the roll makes OronJoker when it's that build.
 BETA_CAMEO = "Drazureal"
-BETA_CAMEO_ONE_IN = 4
-# The five opening testers and Banana Phone, who joins after ArmoredKori falls.
-BETA_TESTER_SLOTS = {0x80: 0, 0x81: 1, 0x82: 2, 0x83: 3, 0x84: 4, 0x88: 8}
-BETA_DEFEAT_LINES = {0x80: 9, 0x81: 8, 0x82: 13, 0x83: 6, 0x84: 11, 0x88: 14}
+BETA_CAMEO_ID = 0x8A  # his battle id and his fall's flag (flags 0x80-0x89 are the others')
+BETA_CAMEO_TILE = (9, 5)  # x, y: on the testers' rise (height 11) between ArmoredKori (8, 4) and OronJoker (8, 6)
+BETA_CAMEO_SET = 12  # his fall's condition set in the battle's preset; the event's var 1 when it runs
+BETA_PRESET = 0xC5  # the preset Be A Beta's opening loads (0xCE 0xC5)
+BETA_BUILDS = range(8, 16)  # OronJoker's builds' slots, battle ids 0x90-0x97
+BETA_BASE_SLOT = 0  # ArmoredKori: a tester on the field from the start, whose record his is made from
+BETA_LEVEL_SLOT = 8  # OronJoker's first build: his level scaling, Brave, Faith and gear
+BETA_ALTERNATE_ONE_IN = 8
 BETA_CAMEO_LINES = (
     (BETA_CAMEO, "By the power of Ceiling Cat, I shall smite you!"),
     (BETA_CAMEO, "Basement Cat, curse them please."),
 )
+BETA_OPENING_LINE, BETA_FALL_LINE = 15, 16  # after the event's 14 messages
 
 
-def prepare_beta_event(code: bytes) -> bytes:
-    """Give the alternate Holy Knight each tester's place in the scene and keep their battle phases."""
-    cameo_name = fft_text.encode(BETA_CAMEO).ljust(12, b"\xFE")
-    name = bytearray()
-    for i in range(0, len(cameo_name), 4):
-        name += bytes.fromhex("AC 72 00") + cameo_name[i + 2:i + 4]  # SETHI var 0x72
-        name += bytes.fromhex("B0 72 00") + cameo_name[i:i + 2]  # ADD its low half
-        name += bytes([0xC4, 0x72, 0x2C + i, 0x01, 0x75, 0x04])  # POKE the name word on the unit
+def prepare_beta_event(code: bytes, last_build_job: int) -> bytes:
+    """Drazureal in Be A Beta (BETA_CAMEO_ID): named with the others, a line after the opening's, his own fall, and
+    OronJoker's roll of the seven builds left (the eighth's 10 HP kept for the alternate cast)."""
+    cameo = BETA_CAMEO_ID
 
     def replace(old: bytes, new: bytes) -> None:
         nonlocal code
@@ -4447,70 +4456,134 @@ def prepare_beta_event(code: bytes) -> bytes:
             raise ValueError(f"Be A Beta is missing its expected instructions: {old.hex(' ')}")
         code = code.replace(old, new)
 
-    def regular_job(address: int = 0x75) -> bytes:
-        # PEEK the job into var 0. SUB leaves var 0 nonzero for the ordinary build, zero for Delita's Holy Knight.
-        return bytes([0xC1, 0, 3, 0, address, 1]) + bytes.fromhex("B2 00 00 05 00 01")
+    # His fall runs set BETA_CAMEO_SET: a case of its own in the opening's switch on var 1.
+    fall_label = 0x8C
+    if bytes([0x0E, fall_label]) in code or bytes([0x0D, fall_label]) in code:
+        raise ValueError("Be A Beta already uses the label for Drazureal's fall")
+    replace(bytes.fromhex("06 0B 00 0D 75 08 09"),
+            bytes.fromhex("06 0B 00 0D 75 08") + bytes([0x06, BETA_CAMEO_SET, 0, 0x0D, fall_label, 0x08, 0x09]))
 
-    # Caazan is normally made from NinjaWeazel. Leave a cameo in Caazan's slot intact, and skip the copy from
-    # NinjaWeazel when the cameo is there. In that cast, Caazan starts with the Ninja build from the entry data.
-    caazan = bytes.fromhex("C2 81 70")
-    initial = bytes.fromhex("C1 15 1D 00 70 04 AE 00 00 56 00 C4 00 03 00 70 01 CF 00 10 15 80")
-    replace(caazan + initial, caazan + regular_job(0x70) + initial + b"\x04")
-    replace(caazan + b"\x0C\x01", caazan + regular_job(0x70) + b"\x0C\x01\x04")
-    copy_start = bytes.fromhex("0A 01 C1 71 3C 01 75 04")
-    replace(copy_start, copy_start[:2] + regular_job() + copy_start[2:])
-    copy_end = bytes.fromhex("C4 71 1A 00 70 02 AE 71 00 11 12")
-    replace(copy_end, copy_end[:6] + b"\x04" + copy_end[6:])
+    # His name, poked as the others' are (the unit's +0x12C), before the Robo-Cats'.
+    name_bytes = fft_text.encode(BETA_CAMEO).ljust(12, b"\xFE")
+    name = bytearray([0xC2, cameo, 0x75])  # UNIT_ADDRESS into var 0x75
+    for i in range(0, len(name_bytes), 4):
+        name += bytes.fromhex("AC 72 00") + name_bytes[i + 2:i + 4]  # SETHI var 0x72
+        name += bytes.fromhex("B0 72 00") + name_bytes[i:i + 2]  # ADD its low half
+        name += bytes([0xC4, 0x72, 0x2C + i, 0x01, 0x75, 0x04])  # POKE the name word on the unit
+    robo_cat = bytes.fromhex("C2 87 70 AC 71 00 26 2B")  # the third Robo-Cat's, as the opening names it
+    replace(robo_cat, bytes(name) + robo_cat)
 
-    # OronJoker's eight builds share one role. When its first build is the cameo, select it before the id is set to 0x88.
-    slot_roll = bytes.fromhex("BF 71 08 00")
-    replace(slot_roll, bytes.fromhex("C2 90 75") + regular_job() + slot_roll + bytes.fromhex("03 BE 71 00 04"))
-
-    # Keep the original speaker roll and camera. Override its speaker and line if the cameo is on the starting field.
-    opening_end = bytes.fromhex("09 E6 00 70 E6 02 70")
-    speakers = bytearray()
-    for actor in BETA_TESTER_SLOTS:
-        speakers += bytes([0xC2, actor, 0x75]) + regular_job() + b"\x03" + name
-        if actor != 0x84:  # Banana Phone's slot names its own entrance when it arrives as a reinforcement.
-            speakers += bytes([0xAE, 0x70, 0, actor, 0, 0xAE, 0x71, 0, 15, 0])
-        speakers += b"\x04"
-    replace(opening_end, opening_end[:1] + speakers + opening_end[1:])
+    # OronJoker's roll: seven builds now. The last build's 10 HP (the opening's UNIT_ADDRESS 0x97) goes to the unit the
+    # roll makes OronJoker when its job is that build's: only the alternate cast has it.
+    ten_hp = bytes.fromhex("C2 97 70 AC 71 00 0A 00 B0 71 00 0A 00 C4 71 28 00 70 04")
+    replace(ten_hp, b"")
+    roll = bytes.fromhex("BF 71 08 00")
+    replace(roll, bytes.fromhex("BF 71 07 00"))
+    chosen = bytes.fromhex("C2 FF 70 AE 71 00 88 00")
+    weak = (bytes([0xC1, 0, 3, 0, 0x70, 1]) + bytes([0xB2, 0, 0]) + last_build_job.to_bytes(2, "little")  # PEEK, SUB
+            + b"\x01\x03" + ten_hp[3:] + b"\x04")  # IF (another build) ELSE the 10 HP ENDIF
+    replace(chosen, chosen[:3] + weak + chosen[3:])
 
     def speech(actor: int, line: int) -> bytes:
         return bytes([0x10, 0x10, 0x11, line, 0, actor]) + bytes(8) + b"\x03"
 
-    dialogue = [(actor, line, 16) for actor, line in BETA_DEFEAT_LINES.items()]
-    dialogue.append((0x84, 10, 15))
-    for actor, line, cameo_line in dialogue:
-        original = speech(actor, line)
-        replace(original, bytes([0xC2, actor, 0x75]) + regular_job() + original + b"\x03"
-                + speech(actor, cameo_line) + b"\x04")
-    # Akashachi has a second line about surviving while allies stand. Keep the recovery script on both rolls.
-    recovery = speech(0x83, 7) + bytes.fromhex("E5 01 00")
-    replace(recovery, bytes.fromhex("C2 83 75") + regular_job() + recovery + b"\x04")
+    def look_at(actor: int, speed: int) -> bytes:  # the camera to the unit, as the event's falls do
+        return (bytes([0x1F, actor, 0, actor, 0, 0])
+                + bytes.fromhex("19 F4 01 E0 FC BC 02 55 01 00 FE 00 00 00 10") + bytes([speed, 0])
+                + bytes.fromhex("E5 04 00"))
+
+    # He comes on as OronJoker does, right after him (AddUnit 0x45, WaitAddUnit 0x48), on his own tile.
+    oron_joker_added = bytes.fromhex("45 88 00 00 48")
+    replace(oron_joker_added, oron_joker_added + bytes([0x45, cameo, 0, 0, 0x48]))
+
+    # His line after the opening speaker's, before the battle begins.
+    opening_end = bytes.fromhex("E5 01 00 F1 2D 00")
+    replace(opening_end, opening_end[:3] + look_at(cameo, 0x50) + speech(cameo, BETA_OPENING_LINE)
+            + opening_end)
+
+    # His fall, as NinjaWeazel's (LABEL 74): the line, he goes, and his flag for the victory's set.
+    fall = (bytes([0x0E, fall_label]) + look_at(cameo, 0x20) + bytes.fromhex("F1 0A 00")
+            + bytes([0x92, cameo, 0, 0, 0x0C, 0]) + bytes.fromhex("E5 43 00")
+            + speech(cameo, BETA_FALL_LINE) + bytes.fromhex("E5 01 00 F1 14 00")
+            + bytes([0x94, cameo, 0]) + bytes.fromhex("F1 1E 00") + bytes([0x99, cameo, 0]) + bytes.fromhex("F1 0A 00")
+            + bytes([0xAE, cameo, 0, 1, 0]) + bytes.fromhex("CD 00 00 00 D1 FF"))
+    last_case = bytes.fromhex("0E 7B AE 89 00 01 00 CD 00 00 00 D1 FF")
+    replace(last_case, last_case + fall)
     return code
 
 
-def beta_cameo_entry(units: bytearray, actor: int) -> bytes:
-    """The same cast with Delita's Chapter 2–3 sprite in one tester's slot."""
-    cameo = bytearray(units)
-    at = BETA_TESTER_SLOTS[actor] * UNIT_SIZE
-    if cameo[at + ENTD_BATTLE_ID] != (0x90 if actor == 0x88 else actor):
-        raise ValueError(f"Be A Beta is missing tester 0x{actor:X}'s battle slot")
-    if actor == 0x82:
-        caazan = BETA_TESTER_SLOTS[0x81] * UNIT_SIZE
-        cameo[caazan + 8:caazan + 11] = units[at + 8:at + 11]  # Ninja job and its level for Caazan's opening
-        cameo[caazan + 18:caazan + 23] = units[at + 18:at + 23]  # gear for Caazan without the copy from NinjaWeazel
-    cameo[at] = 0x05  # Delita (keeps the blank name id for the opening's custom name)
-    cameo[at + ENTD_FLAGS] = ENTD_MAN
-    baseline = BETA_TESTER_SLOTS[0x88] * UNIT_SIZE
-    cameo[at + 3:at + 8] = units[baseline + 3:baseline + 8]  # keep the cameo's level scaling, Brave and Faith
-    cameo[at + ENTD_LEVELS_JOB:at + 12] = bytes([LEVELS_JOB_DARK_KNIGHT, 8, 0x05, 0xE0])
-    struct.pack_into("<3H", cameo, at + 12, 0x1C5, 0x1D0, 0x1E8)  # First Strike, Two Spells, Move+3
-    cameo[at + 18:at + 23] = units[baseline + 18:baseline + 23]
-    cameo[at + 21] = 0x1E  # Rune Blade, for both sword commands
-    cameo[at + ENTD_PRIMARY] = 0x21  # Holy Sword
-    return bytes(cameo)
+def beta_cast(units: bytearray) -> tuple[bytes, bytes]:
+    """Be A Beta's entry with Drazureal in the last OronJoker build's slot, and that build's record."""
+    def slot(n: int) -> int:
+        return n * UNIT_SIZE
+
+    for n, actor in ((BETA_BASE_SLOT, 0x80), *((n, 0x90 + n - BETA_BUILDS.start) for n in BETA_BUILDS)):
+        if units[slot(n) + ENTD_BATTLE_ID] != actor:
+            raise ValueError(f"Be A Beta's slot {n} isn't battle id 0x{actor:X}")
+    if any(units[slot(n) + ENTD_BATTLE_ID] == BETA_CAMEO_ID for n in range(UNITS_PER_EVENT)):
+        raise ValueError(f"Be A Beta already has a battle id 0x{BETA_CAMEO_ID:X}")
+    last = slot(BETA_BUILDS[-1])
+    last_build = bytes(units[last:last + UNIT_SIZE])
+
+    cameo = bytearray(units[slot(BETA_BASE_SLOT):slot(BETA_BASE_SLOT) + UNIT_SIZE])
+    level = units[slot(BETA_LEVEL_SLOT):slot(BETA_LEVEL_SLOT) + UNIT_SIZE]
+    cameo[0] = 0x05  # Delita (keeps the blank name id for the opening's custom name)
+    cameo[ENTD_FLAGS] = ENTD_MAN
+    cameo[3:8] = level[3:8]  # level scaling, Brave and Faith
+    cameo[ENTD_LEVELS_JOB:12] = bytes([LEVELS_JOB_DARK_KNIGHT, 8, 0x05, 0xE0])
+    struct.pack_into("<3H", cameo, 12, 0x1C5, 0x1D0, 0x1E8)  # First Strike, Two Spells, Move+3
+    cameo[18:23] = level[18:23]
+    cameo[21] = 0x1E  # Rune Blade, for both sword commands
+    cameo[ENTD_PRIMARY] = 0x21  # Holy Sword
+    # Off the field until the opening adds him (prepare_beta_event): with ArmoredKori's presence (0x80, drawn) the
+    # setup built his unit but never placed it (no unit id, no sprite; seen on the laptop, 2026-12-09).
+    cameo[ENTD_PRESENCE] = level[ENTD_PRESENCE]
+    cameo[ENTD_PRESENCE + 1:ENTD_PRESENCE + 3] = bytes(BETA_CAMEO_TILE)
+    cameo[ENTD_BATTLE_ID] = BETA_CAMEO_ID
+    cast = bytearray(units)
+    cast[last:last + UNIT_SIZE] = cameo
+    return bytes(cast), last_build
+
+
+def beta_alternate(units: bytes, last_build: bytes, job: int) -> bytes:
+    """Be A Beta's alternate cast: its entry (beta_cast's) with the last OronJoker build in the seven build slots
+    left, as 0x90-0x96. Its job (job, the raw entry's) is what the opening tells that build by."""
+    if last_build[ENTD_JOB] != job or any(units[n * UNIT_SIZE + ENTD_JOB] == job for n in BETA_BUILDS[:-1]):
+        raise ValueError("Be A Beta's last OronJoker build isn't the one job of its builds the opening reads")
+    alternate = bytearray(units)
+    for n in BETA_BUILDS[:-1]:
+        at = n * UNIT_SIZE
+        alternate[at:at + UNIT_SIZE] = last_build
+        alternate[at + ENTD_BATTLE_ID] = 0x90 + n - BETA_BUILDS.start
+    return bytes(alternate)
+
+
+def beta_preset(presets: bytes) -> bytes:
+    """ReMixed's presets with Be A Beta's (BETA_PRESET) watching Drazureal: his fall runs the event (set
+    BETA_CAMEO_SET), and the victory (set 2, Akashachi last) waits on his flag too."""
+    base = BETA_PRESET * REMIXED_PRESET_BYTES
+    preset = presets[base:base + REMIXED_PRESET_BYTES]
+    words = [u16(preset, REMIXED_PRESET_OFFSETS + 2 * k)
+             for k in range((REMIXED_PRESET_BYTES - REMIXED_PRESET_OFFSETS) // 2)]
+    offsets = [u16(preset, 2 * k) for k in range(16)]
+    count = next(k for k in range(1, 16) if not offsets[k])
+    used = max(k for k, w in enumerate(words) if w) + 1
+    bounds = [o // 2 for o in offsets[:count]] + [used]
+    sets = [words[bounds[k]:bounds[k + 1]] for k in range(count)]
+    if count != BETA_CAMEO_SET or sets[2][:3] != [6, 0x83, 0] or sets[2][-2:] != [0x19, 0xC6]:
+        raise ValueError("Be A Beta's preset isn't as ReMixed has it")
+    sets[2][-2:-2] = [1, BETA_CAMEO_ID, 1]
+    sets.append([6, BETA_CAMEO_ID, 0, 1, BETA_CAMEO_ID, 0, 0x19, 0xC6])
+    out = bytearray(REMIXED_PRESET_BYTES)
+    at = 0
+    for k, records in enumerate(sets):
+        struct.pack_into("<H", out, 2 * k, 2 * at)
+        for i, w in enumerate(records):
+            struct.pack_into("<H", out, REMIXED_PRESET_OFFSETS + 2 * (at + i), w)
+        at += len(records)
+    if REMIXED_PRESET_OFFSETS + 2 * at > REMIXED_PRESET_BYTES:
+        raise ValueError("Be A Beta's preset has no room for Drazureal's set")
+    return presets[:base] + bytes(out) + presets[base + REMIXED_PRESET_BYTES:]
 
 
 def depths_roster_picker(code: bytes) -> bytes:
@@ -8256,6 +8329,7 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
     rumor_towns = {row: remixed_rumor_towns(wldcore, message) for message, row in REMIXED_RUMOR_ROWS.items()}
     lengths = battle_new[EVENT_LENGTHS - BATTLE_BASE:EVENT_LENGTHS - BATTLE_BASE + 256]
     shipped = REMIXED_SCENARIOS | TAVERN_EVENTS  # what presets may run: the scenarios and the tavern's events
+    presets = beta_preset(presets)  # Drazureal's fall, before the events are renumbered
     idle = idle_presets(presets, shipped)
     presets, unsafe = renumber_presets(presets, shipped)
     empty = next(n for n in range(REMIXED_PRESETS - 1, 0, -1)
@@ -8405,6 +8479,7 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
     wins_used: set[int] = set()  # BATTLE_WINS' battles met
     blank_objectives: list[str] = []  # battles whose System Menu would show no objective (NO_OBJECTIVE)
     beta_cameo = None
+    beta_last_build = b""  # Be A Beta's last OronJoker build, which Drazureal's unit takes the slot of (beta_cast)
     for theirs, ours, scene in jobs:
         record = bytearray(SCENARIO_SIZE if theirs in TAVERN_EVENTS else records[theirs])
         if theirs == 0x104 and ours == CHAPTER_3_BRANCH[0x104]:
@@ -8430,7 +8505,8 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
         elif theirs == 0xA3:
             raw_code = depths_roster_picker(raw_code)
         elif theirs == 0xC6:
-            raw_code = prepare_beta_event(raw_code)
+            beta_job = entd[u16(record, 7) * entry_bytes + BETA_BUILDS[-1] * UNIT_SIZE + ENTD_JOB]
+            raw_code = prepare_beta_event(raw_code, beta_job)
         # A split battle's copy too, though its opening jumps to its end: the code is there, so its units are.
         named_reloads += [(theirs, ours, named) for named in reload_entries(raw_code, lengths)]
         own_preset = None
@@ -8534,6 +8610,11 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
                     units[at + ENTD_FLAGS] &= ~ENTD_LOAD & 0xFF  # made from its data (ALGUS_GUESTS_FROM_DATA)
                     guests_from_data += 1
                     cleared = True
+            if theirs == 0xC6:
+                cast, beta_last_build = beta_cast(units)
+                units[:] = cast
+                battle_ids.add(BETA_CAMEO_ID)
+                sprite_sets[BETA_CAMEO_ID] = cast[BETA_BUILDS[-1] * UNIT_SIZE]
             entry_units.setdefault(entry, bytes(units))  # as ReMixed has the entry, for a map reload (MAP_RELOAD)
             # A split battle copies the source scene's entry. Remove actors used only to stage that scene when the
             # formation supplies the real party member; retaining them produces a second, data-built guest copy.
@@ -8587,8 +8668,8 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
                     carrier_written = True
                 own_entries[ours] = bytes(units)
             if theirs == 0xC6:
-                beta_cameo = struct.pack("<HHH", ours, BETA_CAMEO_ONE_IN, len(BETA_TESTER_SLOTS)) + b"".join(
-                    struct.pack("<H", actor) + beta_cameo_entry(units, actor) for actor in BETA_TESTER_SLOTS)
+                beta_cameo = (struct.pack("<HHHH", ours, BETA_ALTERNATE_ONE_IN, 1, 0x90 + len(BETA_BUILDS) - 1)
+                              + beta_alternate(units, beta_last_build, beta_job))
             record[7:9] = slot.to_bytes(2, "little")
             record[0xF:0x11] = slot.to_bytes(2, "little")  # what the setup takes when started from the world map
             job_slots[ours] = slot
@@ -8667,7 +8748,7 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
             lines = [remixed_line(m, markup=theirs in SLOTTED) for m in messages]
             if theirs == 0xC6:
                 if len(lines) != 14:
-                    raise ValueError("Be A Beta's cameo dialogue must follow its 14 original messages")
+                    raise ValueError("Be A Beta's lines for Drazureal must follow its 14 original messages")
                 lines.extend(BETA_CAMEO_LINES)
             for n in LAID_OUT.get(theirs, ()):  # its line breaks and colours kept, paged as the PS1 pages it
                 lines[n - 1] = remixed_line(messages[n - 1], markup=True)
@@ -9146,7 +9227,7 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
                 + ", ".join(f"0x{s:X}'s of 0x{e:X}" for s, e, _ in reloads) + ")")
     # The postings that are visits, not missions (VISITS): their rumors, for the code mod's own question on them.
     data += len(visits).to_bytes(2, "little") + b"".join(rumor.to_bytes(2, "little") for rumor, _, _, _ in visits)
-    # The Be A Beta cameo: scenario, one-in-N chance, and each tester's id and alternate entry.
+    # Be A Beta's alternate cast (BETA_ALTERNATE_ONE_IN): scenario, one-in-N chance, then a count of (id, entry).
     if beta_cameo is not None:
         data += beta_cameo
     done.append(f"{len(visits)} of the postings visit the Depths of Murond (VISITS), and the funeral hands on there")
@@ -11979,7 +12060,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.98"
+RELEASE_VERSION = "0.9.99"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:
