@@ -364,6 +364,13 @@ RSM_ICONS = ((0x1A6, 0x1C5, 50), (0x1C6, 0x1E5, 42), (0x1E6, 0x1FF, 36))  # reac
 DARK_KNIGHT = {"job": (0x5B, 0xA0), "skillset": (0x16, 0xE0), "requirement": (16, 19)}
 BARD = {"job": (0x38, 0x5B), "skillset": (0x4D, 0x16)}
 DARK_KNIGHT_UNUSED = {"JobData": {0x37, 0x38}, "JobCommandData": {0x4D, 0x4E}}
+# ReMixed's woman's Darkness (0x4E) is its man's (0x16) but for one ability: Move+3 where his has Jump+3. The remaster's
+# skillset list (0x275980, kind 0x10 a man's, 0x20 a woman's) keeps 0x1E8 (Move+3) in skillset 0xE0 for a woman alone
+# and 0x1EB (Jump+3) for a man alone, so the port's Darkness carries both (hers in an empty slot of his, his slots kept
+# for saved learned bits) and each gender sees its own. Without hers, a woman's Dark Knight had no movement ability
+# (seen on the Deck, 2026-12-09).
+DARK_KNIGHT_WOMANS_SKILLSET = 0x4E
+DARK_KNIGHT_GENDERED = {0x1E8: "woman", 0x1EB: "man"}  # the abilities the remaster shows in 0xE0 to one gender
 # Job slots ReMixed repurposes that the remaster's story still uses as vanilla's: ReMixed made job 0x22 (vanilla's
 # Engineer, Mustadio's) a knight's for side chapter 1-A's young Agrias (Basic Skill, swords, shield, armour; with sprite
 # set 0x22) and moved its own Mustadio; the remaster's Mustadio joins as job 0x22, so its row stays the remaster's (seen
@@ -11647,6 +11654,28 @@ def keep_remaster_jobs(spec: TableSpec, result: TableResult) -> None:
         result.conflicts = [c for c in result.conflicts if c[0] != rid]
 
 
+def with_womans_darkness(mans: Fields, womans: Fields) -> Fields:
+    """ReMixed's man's Darkness with the woman's own abilities added in its empty slots (DARK_KNIGHT_WOMANS_SKILLSET).
+    Stops the build if the two differ in anything but abilities the remaster shows to one gender."""
+    out = dict(mans)
+    for prefix, count in (("AbilityId", 16), ("ReactionSupportMovementId", 6)):
+        slots = [f"{prefix}{k}" for k in range(1, count + 1)]
+        for f in slots:
+            if womans[f] == mans[f]:
+                continue
+            if (DARK_KNIGHT_GENDERED.get(womans[f]) != "woman"
+                    or mans[f] and DARK_KNIGHT_GENDERED.get(mans[f]) != "man"):
+                sys.exit(f"ReMixed's woman's Darkness (0x{DARK_KNIGHT_WOMANS_SKILLSET:02X}) differs from the man's in "
+                         f"{f} (0x{womans[f]:03X}, his 0x{mans[f]:03X}) in a way the remaster can't show by gender")
+            if womans[f] in (out[s] for s in slots):
+                continue
+            empty = next((s for s in slots if out[s] == 0), None)
+            if empty is None:
+                sys.exit(f"no empty {prefix} slot in the man's Darkness for the woman's 0x{womans[f]:03X}")
+            out[empty] = womans[f]
+    return out
+
+
 def relocate_dark_knight(spec: TableSpec, result: TableResult, scus_old: bytes, scus_new: bytes,
                          template: dict[int, dict], held: dict[int, str], vanilla_homes: dict[int, set[str]]) -> None:
     """Move ReMixed's Dark Knight and man's Bard rows onto the remaster's Dark Knight and Bard (DARK_KNIGHT)."""
@@ -11696,8 +11725,10 @@ def relocate_dark_knight(spec: TableSpec, result: TableResult, scus_old: bytes, 
             drop(rid)
         drop(DARK_KNIGHT["skillset"][0], rewritten=True)
         for source, target in (DARK_KNIGHT["skillset"], BARD["skillset"]):
-            result.entries[target] = hold_back_abilities(spec, target, row(scus_new, source), held, vanilla_homes,
-                                                         result.skipped)
+            fields = row(scus_new, source)
+            if source == DARK_KNIGHT["skillset"][0]:
+                fields = with_womans_darkness(fields, row(scus_new, DARK_KNIGHT_WOMANS_SKILLSET))
+            result.entries[target] = hold_back_abilities(spec, target, fields, held, vanilla_homes, result.skipped)
     elif spec.xml == "JobNeedLevelData":
         source, target = DARK_KNIGHT["requirement"]
         drop(source, rewritten=True)  # the Bard keeps the remaster's requirements
@@ -12114,7 +12145,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.103"
+RELEASE_VERSION = "0.9.104"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:

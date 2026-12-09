@@ -158,10 +158,11 @@ internal static unsafe class Passives
             // Dancer slot; the port gives him the Bard's own (tools/build_mod.py's DARK_KNIGHT).
             if ((Rsm(man ? 0x5B : 0x5C) & 0x10) != 0) { unit[Battle.UnitMovement + 2] |= 0x04; granted += " Fly"; } // 0x1FB
             if ((Rsm(0x51) & 0x08) != 0) { unit[Battle.UnitMovement + 2] |= 0x08; granted += " Float"; }        // 0x1FA, Time Mage's 5th
-            // The best Jump: +3 from the Dark Knight's 3rd (ReMixed's man's Dark Knight sat in the Bard slot; the port
-            // puts it on the remaster's Dark Knight, 0xA0, for both) or a woman's Dancer's; +2 from Thief's 6th; +1 from
-            // Archer's 5th.
-            if ((Rsm(Growth.DarkKnight) & 0x20) != 0 || (!man && (Rsm(0x5C) & 0x20) != 0)) { unit[Battle.UnitMovement] |= 0x04; granted += " Jump+3"; }
+            // The best Jump: +3 from the Dark Knight's 3rd (ReMixed's Dark Knight sat in the Bard slot; the port puts it
+            // on the remaster's Dark Knight, 0xA0, for both) or a woman's Dancer's; +2 from Thief's 6th; +1 from
+            // Archer's 5th. ReMixed's 3rd is a man's Jump+3 and a woman's Move+3; the port's Darkness holds both, his in
+            // the 3rd and hers in the 2nd (tools/build_mod.py's DARK_KNIGHT_WOMANS_SKILLSET), so a woman's is the 2nd.
+            if ((Rsm(Growth.DarkKnight) & (man ? 0x20 : 0x40)) != 0 || (!man && (Rsm(0x5C) & 0x20) != 0)) { unit[Battle.UnitMovement] |= 0x04; granted += " Jump+3"; }
             else if ((Rsm(0x53) & 0x04) != 0) { unit[Battle.UnitMovement] |= 0x08; granted += " Jump+2"; }
             else if ((Rsm(0x4D) & 0x08) != 0) { unit[Battle.UnitMovement] |= 0x10; granted += " Jump+1"; }
         }

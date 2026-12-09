@@ -1492,6 +1492,15 @@ internal static unsafe class SelfTest
         *Passives.RsmLearned(unit, 0x5B) |= 0x10;
         ((delegate* unmanaged<byte*, void>)Passives.BuildAt)(unit);
         Check("with the Dark Knight's 3rd he gets Jump+3 instead, and Fly from the Bard's 4th", Has(0x1EB) && !Has(0x1EA) && Has(0x1FB));
+        // A woman: her Dark Knight's Move+3 is the port's 2nd (ReMixed's 3rd); the 3rd (his Jump+3) gives her nothing.
+        unit[6] = 0x40;
+        *Passives.RsmLearned(unit, 0x5B) = 0;
+        ((delegate* unmanaged<byte*, void>)Passives.BuildAt)(unit);
+        Check("a woman with the Dark Knight's 3rd (his Jump+3) gets Jump+2, not +3", !Has(0x1EB) && Has(0x1EA));
+        *Passives.RsmLearned(unit, 0xA0) = 0x40;
+        ((delegate* unmanaged<byte*, void>)Passives.BuildAt)(unit);
+        Check("with her Dark Knight's 2nd (Move+3) she gets Jump+3", Has(0x1EB) && !Has(0x1EA));
+        unit[6] = 0x80;
         *(ushort*)(unit + 0x18) = 0;
         ((delegate* unmanaged<byte*, void>)Passives.BuildAt)(unit);
         Check("without 0x1FD, none of them", !Has(0x1F6) && !Has(0x1FA) && !Has(0x1EB));
