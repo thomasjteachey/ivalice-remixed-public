@@ -366,8 +366,11 @@ internal static unsafe class TavernStorage
             PrepareAt, (nint)(delegate* unmanaged<void>)&OnPrepare, "the native errand screen preparation");
         _send = (delegate* unmanaged<void>)game.Hooks.Hook(
             SendAt, (nint)(delegate* unmanaged<void>)&OnSend, "the native errand sender");
-        _tableRow = (delegate* unmanaged<int, int, nint>)game.Hooks.Hook(
-            TableRowAt, (nint)(delegate* unmanaged<int, int, nint>)&OnTableRow, "the localized table row lookup");
+        // The Tavern list's builder (0x36EB9E) keeps xmm1 and xmm2 across two calls to the lookup, then writes them
+        // into the list's entry.
+        _tableRow = (delegate* unmanaged<int, int, nint>)game.Hooks.Hook(TableRowAt,
+            ScratchStub.Keeping((nint)(delegate* unmanaged<int, int, nint>)&OnTableRow, TableRowAt),
+            "the localized table row lookup");
         _barState = (delegate* unmanaged<nint, int, void>)game.Hooks.Hook(
             BarStateAt, (nint)(delegate* unmanaged<nint, int, void>)&OnBarState, "the Tavern screen state");
         _barRequest = (delegate* unmanaged<nint, int*, nint>)game.Hooks.Hook(
@@ -403,8 +406,10 @@ internal static unsafe class TavernStorage
             ResultsAt, (nint)(delegate* unmanaged<int, void>)&OnResults, "a finished errand's results");
         _reportRequest = (delegate* unmanaged<int*, void>)game.Hooks.Hook(
             ReportRequestAt, (nint)(delegate* unmanaged<int*, void>)&OnReportRequest, "the Tavern catalog's requests");
-        _candidate = (delegate* unmanaged<int, byte*>)game.Hooks.Hook(
-            CandidateAt, (nint)(delegate* unmanaged<int, byte*>)&OnCandidate, "the errand picker's units");
+        // Both callers keep their loop in r8 and r9 across it (0x1A32DE counts, 0x2EDE98 looks for any).
+        _candidate = (delegate* unmanaged<int, byte*>)game.Hooks.Hook(CandidateAt,
+            ScratchStub.Keeping((nint)(delegate* unmanaged<int, byte*>)&OnCandidate, CandidateAt),
+            "the errand picker's units");
 
         _log.Info("dispatch missions: in the Tavern's menu in place of Errands, with Propositions, Jobs, Special " +
                   "Training, Contests and recall/reports in the native view");

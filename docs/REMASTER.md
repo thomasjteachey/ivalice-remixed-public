@@ -211,9 +211,13 @@ r11 across the EXP step; the battle loop keeps r11 across the end of turn). A
 C# detour clobbers them all. Before hooking a function, run
 `ExeTool <exe> liveregs <rva>`: it lists, for each direct caller, the scratch
 registers read after the call before being written (rax is usually just the
-result). When one is kept, hook through `Stub.KeepingRegisters` (r10, r11 and
-xmm0–5 saved), or write the hook as a stub that only touches what the original
-does. Patches in the middle of a function save everything, xmm0–5 included.
+result; `or reg,-1` and `sbb reg,reg` show up too but only write). When one is
+kept, hook through `Stub.KeepingRegisters` (r10, r11 and xmm0–5 saved), or
+through the mod's `ScratchStub.Keeping` when a caller keeps r8 or r9 too: a
+leaf function with one or two arguments can have callers that keep loop state
+there (the errand picker's units, 0x2EE37C). Or write the hook as a stub that
+only touches what the original does. Patches in the middle of a function save
+everything, xmm0–5 included.
 
 | What | PS1 (`BATTLE.BIN`) | Remaster RVA | Notes |
 |---|---|---|---|

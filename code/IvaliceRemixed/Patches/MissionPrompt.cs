@@ -110,28 +110,8 @@ internal static unsafe class MissionPrompt
 
     /// <summary>The original UI check only changes rax, rcx and rdx. Its callers keep r8, r9, r10, r11 and
     /// xmm0–5 across it, including the action index in r10 at 0xEFC8B. Keep those across the C# transition.</summary>
-    private static nint UiBackStub()
-    {
-        var code = new List<byte>
-        {
-            0x41, 0x50, 0x41, 0x51, 0x41, 0x52, 0x41, 0x53, // push r8, r9, r10, r11
-            0x48, 0x81, 0xEC, 0x88, 0x00, 0x00, 0x00,       // sub rsp, 0x88: shadow space, xmm0–5, alignment
-        };
-        Stub.SaveXmm(code, 0x20);
-        code.AddRange([0x48, 0xB8]); // mov rax, OnUiBack
-        code.AddRange(BitConverter.GetBytes((ulong)(nint)(delegate* unmanaged<nint, int, byte>)&OnUiBack));
-        code.AddRange([0xFF, 0xD0]); // call rax
-        Stub.RestoreXmm(code, 0x20);
-        code.AddRange(
-        [
-            0x48, 0x81, 0xC4, 0x88, 0x00, 0x00, 0x00,       // add rsp, 0x88
-            0x41, 0x5B, 0x41, 0x5A, 0x41, 0x59, 0x41, 0x58, // pop r11, r10, r9, r8
-            0xC3,                                           // ret, with OnUiBack's result in al
-        ]);
-        var stub = GameImage.AllocateCodeNear(UiBackAt, code.Count);
-        code.ToArray().CopyTo(new Span<byte>(stub, code.Count));
-        return (nint)stub;
-    }
+    private static nint UiBackStub() =>
+        ScratchStub.Keeping((nint)(delegate* unmanaged<nint, int, byte>)&OnUiBack, UiBackAt);
 
     internal static void Find(GameImage image)
     {

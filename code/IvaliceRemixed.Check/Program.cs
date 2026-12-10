@@ -1517,8 +1517,8 @@ internal static unsafe class SelfTest
 
     /// <summary>
     /// The hooks whose callers keep scratch registers across the call (found with ExeTool's
-    /// liveregs): called from a harness that fills r10, r11 and xmm0–5 with marks and checks them
-    /// after. A C# detour without its stub fails this.
+    /// liveregs): called from a harness that fills r10, r11 and xmm0–5 (and for some, r8 and r9) with
+    /// marks and checks them after. A C# detour without its stub fails this.
     /// </summary>
     public static int KeptRegisters(Game game, Log log)
     {
@@ -1528,44 +1528,75 @@ internal static unsafe class SelfTest
             if (!ok) failures++;
             log.Info($"self-test: kept registers, {name}{(ok ? "" : ": WRONG")}");
         }
-        const ulong r11Mark = 0x1111_2222_3333_4444, r10Mark = 0x5555_6666_7777_0888;
-        var code = new List<byte>
+        const ulong r11Mark = 0x1111_2222_3333_4444, r10Mark = 0x5555_6666_7777_0888,
+            r9Mark = 0x0999_AAAA_BBBB_CCCC, r8Mark = 0x0DDD_EEEE_0123_4567;
+        // With alsoR8R9, r8 and r9 get marks too, after the hook is taken from r8: for hooks of one or two
+        // arguments whose callers keep loop state in r8 and r9 (ScratchStub).
+        delegate* unmanaged<long, long, nint, int> Harness(bool alsoR8R9)
         {
-            0x53, 0x56, 0x48, 0x83, 0xEC, 0x38,       // push rbx, rsi; sub rsp, 0x38 (16-aligned at the call)
-            0xC7, 0x44, 0x24, 0x28, 0x03, 0, 0, 0,    // mov dword [rsp+0x28], 3: a battle index, where the AI's lists keep it
-            0x49, 0xBB,                               // mov r11, mark
-        };
-        code.AddRange(BitConverter.GetBytes(r11Mark));
-        code.AddRange([0x49, 0xBA]);                  // mov r10, mark
-        code.AddRange(BitConverter.GetBytes(r10Mark));
-        for (var x = 0; x < 6; x++)
-            code.AddRange([0x66, 0x49, 0x0F, 0x6E, (byte)(0xC3 + 8 * x)]); // movq xmmX, r11
-        code.AddRange([0x49, 0x8B, 0xC0, 0xFF, 0xD0]); // mov rax, r8 (the hook); call rax (rcx, rdx: its arguments)
-        code.AddRange([0x48, 0xBE]);                  // mov rsi, mark
-        code.AddRange(BitConverter.GetBytes(r11Mark));
-        var fails = new List<int>();                  // jne offsets to point at the failure
-        code.AddRange([0x4C, 0x3B, 0xDE, 0x75, 0x00]); // cmp r11, rsi; jne fail
-        fails.Add(code.Count - 1);
-        for (var x = 0; x < 6; x++)
-        {
-            code.AddRange([0x66, 0x48, 0x0F, 0x7E, (byte)(0xC3 + 8 * x)]); // movq rbx, xmmX
-            code.AddRange([0x48, 0x3B, 0xDE, 0x75, 0x00]);                  // cmp rbx, rsi; jne fail
+            var code = new List<byte>
+            {
+                0x53, 0x56, 0x48, 0x83, 0xEC, 0x38,       // push rbx, rsi; sub rsp, 0x38 (16-aligned at the call)
+                0xC7, 0x44, 0x24, 0x28, 0x03, 0, 0, 0,    // mov dword [rsp+0x28], 3: a battle index, where the AI's lists keep it
+                0x49, 0xBB,                               // mov r11, mark
+            };
+            code.AddRange(BitConverter.GetBytes(r11Mark));
+            code.AddRange([0x49, 0xBA]);                  // mov r10, mark
+            code.AddRange(BitConverter.GetBytes(r10Mark));
+            for (var x = 0; x < 6; x++)
+                code.AddRange([0x66, 0x49, 0x0F, 0x6E, (byte)(0xC3 + 8 * x)]); // movq xmmX, r11
+            code.AddRange([0x49, 0x8B, 0xC0]);            // mov rax, r8 (the hook; rcx, rdx: its arguments)
+            if (alsoR8R9)
+            {
+                code.AddRange([0x49, 0xB8]);              // mov r8, mark
+                code.AddRange(BitConverter.GetBytes(r8Mark));
+                code.AddRange([0x49, 0xB9]);              // mov r9, mark
+                code.AddRange(BitConverter.GetBytes(r9Mark));
+            }
+            code.AddRange([0xFF, 0xD0]);                  // call rax
+            code.AddRange([0x48, 0xBE]);                  // mov rsi, mark
+            code.AddRange(BitConverter.GetBytes(r11Mark));
+            var fails = new List<int>();                  // jne offsets to point at the failure
+            code.AddRange([0x4C, 0x3B, 0xDE, 0x75, 0x00]); // cmp r11, rsi; jne fail
             fails.Add(code.Count - 1);
+            for (var x = 0; x < 6; x++)
+            {
+                code.AddRange([0x66, 0x48, 0x0F, 0x7E, (byte)(0xC3 + 8 * x)]); // movq rbx, xmmX
+                code.AddRange([0x48, 0x3B, 0xDE, 0x75, 0x00]);                  // cmp rbx, rsi; jne fail
+                fails.Add(code.Count - 1);
+            }
+            code.AddRange([0x48, 0xBE]);                  // mov rsi, r10's mark
+            code.AddRange(BitConverter.GetBytes(r10Mark));
+            code.AddRange([0x4C, 0x3B, 0xD6, 0x75, 0x00]); // cmp r10, rsi; jne fail
+            fails.Add(code.Count - 1);
+            if (alsoR8R9)
+            {
+                code.AddRange([0x48, 0xBE]);              // mov rsi, r9's mark
+                code.AddRange(BitConverter.GetBytes(r9Mark));
+                code.AddRange([0x4C, 0x3B, 0xCE, 0x75, 0x00]); // cmp r9, rsi; jne fail
+                fails.Add(code.Count - 1);
+                code.AddRange([0x48, 0xBE]);              // mov rsi, r8's mark
+                code.AddRange(BitConverter.GetBytes(r8Mark));
+                code.AddRange([0x4C, 0x3B, 0xC6, 0x75, 0x00]); // cmp r8, rsi; jne fail
+                fails.Add(code.Count - 1);
+            }
+            code.AddRange([0xB8, 0x01, 0x00, 0x00, 0x00, 0xEB, 0x02]); // mov eax, 1; jmp done
+            var fail = code.Count;
+            code.AddRange([0x31, 0xC0]);                  // fail: xor eax, eax
+            code.AddRange([0x48, 0x83, 0xC4, 0x38, 0x5E, 0x5B, 0xC3]); // done: add rsp, 0x38; pop rsi, rbx; ret
+            var bytes = code.ToArray();
+            foreach (var at in fails)
+            {
+                if (fail - (at + 1) > 0x7F)
+                    throw new InvalidOperationException("the kept-registers harness's jne can't reach its failure");
+                bytes[at] = (byte)(fail - (at + 1));
+            }
+            var harness = GameImage.AllocateCode(bytes.Length);
+            bytes.CopyTo(new Span<byte>(harness, bytes.Length));
+            return (delegate* unmanaged<long, long, nint, int>)harness;
         }
-        code.AddRange([0x48, 0xBE]);                  // mov rsi, r10's mark
-        code.AddRange(BitConverter.GetBytes(r10Mark));
-        code.AddRange([0x4C, 0x3B, 0xD6, 0x75, 0x00]); // cmp r10, rsi; jne fail
-        fails.Add(code.Count - 1);
-        code.AddRange([0xB8, 0x01, 0x00, 0x00, 0x00, 0xEB, 0x02]); // mov eax, 1; jmp done
-        var fail = code.Count;
-        code.AddRange([0x31, 0xC0]);                  // fail: xor eax, eax
-        code.AddRange([0x48, 0x83, 0xC4, 0x38, 0x5E, 0x5B, 0xC3]); // done: add rsp, 0x38; pop rsi, rbx; ret
-        var bytes = code.ToArray();
-        foreach (var at in fails)
-            bytes[at] = (byte)(fail - (at + 1));
-        var harness = GameImage.AllocateCode(256);
-        bytes.CopyTo(new Span<byte>(harness, bytes.Length));
-        var run = (delegate* unmanaged<long, long, nint, int>)harness;
+        var run = Harness(alsoR8R9: false);
+        var runAll = Harness(alsoR8R9: true);
 
         if (Gains.ActionExpAt != 0)
             Check("the replaced EXP step", run(0, 0, Gains.ActionExpAt) == 1); // mode 0: nothing to do
@@ -1577,6 +1608,15 @@ internal static unsafe class SelfTest
         saved.CopyTo(new Span<byte>(unit, Battle.UnitSize));
         if (Banditry.AiStub != 0)
             Check("the AI lists' skillset call (Mug)", run(14, 0, Banditry.AiStub) == 1);
+        // The errand picker's callers count in r8 and r9 (0x1A32DE) or index in r8 (0x2EDE98), slots 0 to 0x31 (the
+        // original reads a null unit for a slot past the roster's 0x36).
+        if (TavernStorage.CandidateAt != 0)
+            Check("the errand picker's units, r8 and r9 too", runAll(0, 0, TavernStorage.CandidateAt) == 1);
+        // The Tavern list's builder keeps xmm1 and xmm2 across the lookup (0x36EB9E); with no tables loaded offline, it
+        // finds none.
+        if (TavernStorage.TableRowAt != 0)
+            Check("the localized table row lookup, r8 and r9 too",
+                  runAll(TavernStorage.ProfitTable, 0, TavernStorage.TableRowAt) == 1);
         return failures;
     }
 
