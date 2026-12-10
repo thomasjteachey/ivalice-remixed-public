@@ -1,20 +1,24 @@
 # A random battle at Mount Bervenia (a tester, 2026-12-04: "Random battle at Mount Bervenia, map is missing": the
 # formation screen's map all black, only its deployment squares). ReMixed reshaped map 75 (REMIXED_MAP_EDITS), and the
-# port draws it with a look built from ReMixed's. Run with
-#   python -I tools/laptop.py run --as SESSION --restart --location 27 tests/quick/bervenia-random-battle.txt
+# port draws it with a look built from ReMixed's; a random battle draws a battleground in one of six weather and time
+# lights (RefinedBgTexture's lists of six, which only the remaster's battlegrounds, maps 71-90, have), and the look had
+# none. Run with
+#   python -I tools/laptop.py run --as SESSION --restart --location 24 tests/quick/bervenia-random-battle.txt
+# The shortcut: the chapter 1 test save can't roll a battle at Mount Bervenia (shown by its flag, 0x21B, the place
+# offers "Search for Enemies", but Enter starts nothing). So the random battle is Mandalia Plains' (--location 24,
+# Enter), and `send randombattle` has its setup take Mount Bervenia's map (var 0x33 = 75) and its first random battle
+# entry (var 0x32 = 0x25, vanilla's "Bevernia Volcano North 1"). Enter on the field searches until an encounter comes up
+# (up to two minutes, as tests/quick/two-shots.txt).
 name A random battle at Mount Bervenia shows its map
 send testmode record
 wait world depth=1 state=0 timeout=20
-# Chapter 4's stage (as mullonde-orlandeau-handoff.txt has it), so the world map shows Mount Bervenia; the map sets its
-# places up again from its menu (Escape twice).
-send stage 0 1810
-key ESCAPE wait=2
-key ESCAPE wait=3
-shot world
+send randombattle 75 0x25
 key RETURN
-wait log "reveal treasures: map" press=RETURN every=3 timeout=180
+wait log "a random battle's setup" press=RETURN every=3 timeout=150
+wait log "reveal treasures: map" press=RETURN every=3 timeout=120
 wait seconds 3
 shot formation
 formation units=1
-wait unit player=1 present=1 turn=1 timeout=300
+wait unit player=1 present=1 turn=1 timeout=90
+wait seconds 2
 shot battle

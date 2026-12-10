@@ -17,6 +17,7 @@ namespace IvaliceRemixed;
 /// the exe), and <c>[ADDR]</c> reads the pointer there first;</item>
 /// <item><c>poke ADDR HEX...</c>: writes the bytes;</item>
 /// <item><c>var ID</c>, <c>setvar ID VALUE</c>: an event variable;</item>
+/// <item><c>randombattle MAP ENTRY</c>: the next random battle on that map with that battle entry;</item>
 /// <item><c>event HEX PHASE</c>: in a running ReMixed battle, run that event phase through the ordinary battle
 /// condition walker (for example <c>event 34D 2</c>);</item>
 /// <item><c>dispatch KIND [STORY] [MONTH]</c>: from the stable Tavern menu, open the native Dispatch view directly,
@@ -380,6 +381,14 @@ internal static unsafe class Harness
                     return "error: battlemark off|on";
                 Patches.RemixedScenarios.BattleMarksOff = parts[1] == "off";
                 return $"battle marks: {(Patches.RemixedScenarios.BattleMarksOff ? "not kept (an older build's saves)" : "kept")}";
+            case "randombattle":
+                // randombattle MAP ENTRY: the next random battle is fought on that map with that battle entry (its setup
+                // sets var 0x33 and var 0x32 for it), e.g. "randombattle 75 0x25", Mount Bervenia from Mandalia Plains.
+                if (parts.Length != 3)
+                    return "error: randombattle MAP ENTRY";
+                Patches.RemixedScenarios.RandomBattleMap = Number(parts[1]);
+                Patches.RemixedScenarios.RandomBattleEntry = Number(parts[2]);
+                return $"the next random battle: map {Number(parts[1])}, entry 0x{Number(parts[2]):X}";
             case "stage":
             {
                 // stage [QUEST]: the remaster's own count of the story (quest 0 the main story), which its world map

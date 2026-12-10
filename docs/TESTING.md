@@ -332,7 +332,10 @@ menu's action record is filled and the menu put in its confirm state, so the gam
 action marked, queued, the turn going on or ending). The log says `harness: unit N used ...` with the unit's action
 and charge after each, which a case waits for. Only a fast way into a battle is needed around it: a
 random battle, `--location 24` (Mandalia Plains) and `key RETURN` on the world map, about two minutes to its
-formation. tests/quick/two-shots.txt is the whole pattern: a random battle, a unit given Two Shots by `poke unit`,
+formation. `send randombattle MAP ENTRY` before that Enter fights the random battle on another battleground's map
+with one of its battle entries (the setup's var 0x33 and var 0x32, which the world map's encounter sets): Mount
+Bervenia's, which the chapter 1 saves can't roll, is `randombattle 75 0x25` (`tests/quick/bervenia-random-battle.txt`).
+tests/quick/two-shots.txt is the whole pattern: a random battle, a unit given Two Shots by `poke unit`,
 two `act`s, and the mod's lines for both shots. tests/quick/performance-through-item.txt gives a unit Don't Move
 (`poke unit`), so each act ends its turn without the menus: a song, then a Potion on its next turn.
 Each `wait log` consumes a matching line logged during the current case, so earlier runs in the same game cannot pass it.

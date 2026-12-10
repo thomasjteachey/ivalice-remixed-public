@@ -10904,6 +10904,40 @@ def write_remixed_faces(cfg: dict, sprite_data: list[list[int]]) -> tuple[str, l
             + (f"; no portrait: {', '.join(none)}" if none else "")), data
 
 
+# A random battle draws its battleground in one of six lights (weather and time), the remaster's RefinedBgTexture lists
+# of six (Unknown18, the pictures; Unknown20, six empty names): gt_0_map075_lighting_ra to _rf for Mount Bervenia,
+# where a story battle draws the one picture (Unknown8). Only the battlegrounds, maps 71-90, have them. A built look
+# with none drew a random battle on its map black, only the deployment panels over it (a tester on map 75, ReMixed's
+# reshaped Mount Bervenia, 2026-12-04: its story battle, 0x0F7, drew it). So a look of a battleground gets six too: each
+# light's lighting picture the flat grey tinted by the remaster's own light, its mean colour over the default lighting
+# picture's, channel by channel (map 75's, as r g b: ra 1.19 1.36 1.73, rf 0.60 0.82 1.48, the night's blue).
+RANDOM_LIGHT_NAMES = tuple(f"r{c}" for c in "abcdef")
+
+
+def random_battle_lights(cfg: dict, looks: dict) -> dict:
+    """For each built look of a battleground (the game's own texture rows of it with RANDOM_LIGHT_NAMES' six lights): the
+    six (r, g, b) tints, each light's mean over the default lighting picture's, from the map's first lighting row."""
+    import maps
+    db = sqlite3.connect(nxd_sqlite(cfg, "refinedbgtexture", work_name="refinedbgtexture-game"))
+    out = {}
+    for number in looks:
+        row = db.execute('select Unknown8, Unknown18 from "RefinedBgTexture" where Key = ? and Key3 = 1 '
+                         'order by Key2 limit 1', (number,)).fetchone()
+        names = json.loads(row[1] or "[]") if row else []
+        if not names:
+            continue
+        if len(names) != len(RANDOM_LIGHT_NAMES):
+            sys.exit(f"map {number}'s lighting has {len(names)} random battle lights, not {len(RANDOM_LIGHT_NAMES)}")
+
+        def mean(name: str) -> tuple:
+            return maps.tga_mean(unpack_once(cfg, "0000.pac", f"bg/textures/{number:03d}/{name}.tga").read_bytes())
+
+        base = mean(json.loads(row[0])[0])
+        out[number] = [tuple(round(c / b, 2) for c, b in zip(mean(name), base)) for name in names]
+    db.close()
+    return out
+
+
 def write_map_looks(cfg: dict) -> str:
     """A look for each of NEW_LOOKS (maps.build_look): its mesh and pictures under bg/ in the mod, and its rows in
     RefinedBgTexture (a texture group's colour and lighting pictures), RefinedBgMeshNode (a row per part) and
@@ -10975,6 +11009,7 @@ def write_map_looks(cfg: dict) -> str:
                         sys.exit(f"unexpected alternate terrain section in {alternate.name}")
                     extra[dst:dst + grid_size] = data[src:src + grid_size]
                     (pack_maps / alternate.name).write_bytes(extra)
+    random_lights = random_battle_lights(cfg, looks)
     for number, look in looks.items():
         (bg / "meshes").mkdir(parents=True, exist_ok=True)
         (bg / "meshes" / f"map_{number:03d}_mesh.bin").write_bytes(look.mesh)
@@ -10987,9 +11022,20 @@ def write_map_looks(cfg: dict) -> str:
             for name in light_pictures:
                 shutil.copy(source / f"{name}.tga", folder / f"{name}.tga")
             systems[number] = lights
+        # A battleground's random battles draw each texture in one of its six lights (RANDOM_LIGHTS): the colour picture
+        # as it is, the lighting picture tinted as the remaster's own light tints its look.
+        lit = {}
+        for name, scale in zip(RANDOM_LIGHT_NAMES, random_lights.get(number, ())):
+            for _, lighting in look.groups.values():
+                (folder / f"{lighting}_{name}.tga").write_bytes(maps.lighting_picture(scale))
+            lit[name] = scale
         textures[number] = [{"Key2": group, "Key3": kind, "DLCFlags": 0, "Comment": None,
-                             "Unknown8": json.dumps([picture]), "Unknown10": "[1]", "Unknown18": "[]", "Unknown20": "[]"}
+                             "Unknown8": json.dumps([picture]), "Unknown10": "[1]",
+                             "Unknown18": json.dumps([picture if kind == 0 else f"{picture}_{name}" for name in lit]),
+                             "Unknown20": json.dumps([""] * len(lit))}
                             for group, pair in sorted(look.groups.items()) for kind, picture in enumerate(pair)]
+        if lit:
+            done.append(f"{number:03d}'s random battles in {len(lit)} lights")
         nodes[number] = [{"Key2": 0, "Key3": slot, **(PANEL_NODE_ROW if slot == len(look.names) - 1 else NODE_ROW)}
                          for slot in range(len(look.names))]
         done.append(f"{number:03d} ({len(look.groups)} groups, {len(look.mesh):,} bytes)")
@@ -12166,7 +12212,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.107"
+RELEASE_VERSION = "0.9.108"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:

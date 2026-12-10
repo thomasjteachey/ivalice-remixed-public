@@ -484,6 +484,11 @@ internal static unsafe class RemixedScenarios
     /// requested stock scenario sets up its own map and units, but the game loads another event for it (0x95, the
     /// remaster's Lionel-in-sight scene, loaded event 2, the prologue, and crashed; seen on the PC, 2026-11-18).</summary>
     internal static int RequestedEvent = -1;
+    /// <summary>For the harness (<c>randombattle MAP ENTRY</c>): the next random battle's map and battle entry (-1 none),
+    /// once. A random battle's setup reads them from var 0x33 and var 0x32, which the world map's encounter sets, so a
+    /// random battle from the test saves' Mandalia Plains can be fought on any battleground's map (Mount Bervenia's 75,
+    /// entries 0x25-0x2C, which a chapter 1 save can't roll).</summary>
+    internal static int RandomBattleMap = -1, RandomBattleEntry = -1;
     /// <summary>A note the harness set, held from the stale-note clear until the scenario's setup has read it.</summary>
     private static int NoteHeld;
     /// <summary>An event phase the private harness asks the battle condition walker to run. The walker consumes both
@@ -819,6 +824,15 @@ internal static unsafe class RemixedScenarios
         // from a save, and the conditions loaded keep (the setup puts its NXD row's in their place).
         var reload = EventReload != null && *EventReload == EventReloading;
         var kept = reload ? LoadedPreset(_markedPreset) : -1;
+        if (!reload && RandomBattleMap >= 0)
+        {
+            static string Vars() => string.Join(", ", new[] { 0x27, 0x32, 0x33, 0x2E, 0x2F, 0x23, 0x24 }.Select(
+                v => $"var 0x{v:X} = 0x{Nemesis.GetVariable(v):X}"));
+            _log.Info($"harness: a random battle's setup ({Vars()}) takes map {RandomBattleMap}, entry 0x{RandomBattleEntry:X}");
+            Nemesis.SetVariable(0x33, RandomBattleMap, 0);
+            Nemesis.SetVariable(0x32, RandomBattleEntry, 0);
+            RandomBattleMap = RandomBattleEntry = -1;
+        }
         if (!reload)
         {
             MissionPrompt.FinishMissionFade();

@@ -248,9 +248,35 @@ def colour_picture(pixels: bytes, palette: list) -> bytes:
 LIGHTING_SIZE, NEUTRAL_LIGHT = 16, 128
 
 
-def lighting_picture() -> bytes:
-    grey = (NEUTRAL_LIGHT, NEUTRAL_LIGHT, NEUTRAL_LIGHT, 255)
+def lighting_picture(scale: tuple = (1.0, 1.0, 1.0)) -> bytes:
+    """The flat lighting picture: mid grey, or mid grey times an (r, g, b) scale (a random battle's light)."""
+    grey = (*(min(255, round(NEUTRAL_LIGHT * s)) for s in scale), 255)
     return tga(LIGHTING_SIZE, LIGHTING_SIZE, [[grey] * LIGHTING_SIZE for _ in range(LIGHTING_SIZE)], False)
+
+
+def tga_mean(data: bytes) -> tuple:
+    """A true-colour TGA's mean (r, g, b), uncompressed (type 2) or run-length (type 10), as the game's are."""
+    kind, (width, height), size = data[2], struct.unpack_from("<HH", data, 12), data[16] // 8
+    at, count = 18 + data[0], width * height
+    if kind == 2:
+        pixels = data[at:at + count * size]
+    elif kind == 10:
+        out = bytearray()
+        while len(out) < count * size:
+            head = data[at]
+            at += 1
+            run = (head & 0x7F) + 1
+            if head & 0x80:
+                out += data[at:at + size] * run
+                at += size
+            else:
+                out += data[at:at + size * run]
+                at += size * run
+        pixels = bytes(out)
+    else:
+        raise ValueError(f"a TGA of type {kind}")
+    b, g, r = (sum(pixels[k::size]) / count for k in range(3))
+    return r, g, b
 
 
 # The enhanced mesh's corner order: it reverses the classic winding, a quad stored as a strip (A B / C D) going round
