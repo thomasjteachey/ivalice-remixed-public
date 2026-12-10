@@ -598,9 +598,14 @@ battle, Testing).
 - [ ] Open from the tester's doc (2026-12-09), each tried on the laptop without an answer yet:
   - Wiegraf and Meliadoul stay drawn in a pose through their Teleport 2. Ramza drawn as Wiegraf crashes a random
     battle's load (`tests/quick/teleport-look.txt`), so it needs a story battle with him.
-  - 1-A's last scene at Dorter (Agrias with no sprite, Zalbag's chocobo walking in place): the case reaches it after
-    its battle and a forced defeat (`tests/quick/onea-last-scene-film.txt`, 4-5 minutes), but the defeat landed in
-    one try of three: the Enter presses that wait for the first turn can open the target menu first.
+- [x] 1-A's last scene at Dorter, after the slums battle (a tester): Agrias was a black shape in pieces as she spoke
+  of the guards, and Zalbag's chocobo went on walking in place to the scene's end. Agrias's pose is one the remaster's
+  own chapter 2 scene draws, but from the other of the two places a scene keeps such poses in; the scene now uses
+  that one, and she's drawn in colour, as in ReMixed. A ridden chocobo's walk left it walking in place where ReMixed
+  stands it still; it stands now, here and in three other scenes with riders (the river camp, the scene before this
+  battle, ReMixed's ending). The scene now starts directly in its battle, without playing it
+  (`tests/quick/onea-last-scene-direct.txt`, about 3 minutes), seen on the laptop beside ReMixed on the PS1
+  (2026-12-10). Not seen yet: the other three scenes. *small*
 - [x] Brave Story froze in its seventh round once the enemy's Zalbag fell (a tester, 2026-12-04: he turned to a
   crystal "instead of the next enemy", then no turn list, as if a scene ran). The crystal is ReMixed's: that round
   brings the next enemy in where Elmdor, Celia and Lede fall, but Zalbag's fall plays a short scene that turns his

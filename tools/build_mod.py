@@ -2851,6 +2851,17 @@ EVENT_CODE_RUNS: dict[int, list[tuple[bytes, bytes]]] = {
              bytes.fromhex("af 00 00 87 00 01 03 1f 84 00 84 00 00")),
             (bytes.fromhex("af 00 00 84 00 01 03 1f 85 00 85 00 00"),
              bytes.fromhex("af 00 00 88 00 01 03 1f 85 00 85 00 00"))],
+    # 1-A's last scene at Dorter (0x119's LABEL 01) loads vanilla's graphic 0x21 (Agrias's poses) into event slot 0 and
+    # shows its animations 33 and 34 (0x215, 0x216) as she speaks of the guards (message 11) and after message 13. The
+    # remaster's own scene with them (event 138, vanilla's 0x08A) loads 0x21 into slot 1, and its enhanced texture
+    # drew nothing right in slot 0: Agrias was a black silhouette in pieces (a tester; filmed on the laptop beside
+    # the PS1's, where she holds the pose in colour). So 0x21 goes in slot 1 (LoadEVTCHR, its upload 0x59) and the
+    # poses are slot 1's numbers for the same animations (0x279, 0x27A).
+    0x119: [(bytes.fromhex("6a 05 23 00 00 00 58 00 21 00"), bytes.fromhex("6a 05 23 00 00 00 58 01 21 00")),
+            (bytes.fromhex("e5 34 00 59 00"), bytes.fromhex("e5 34 00 59 01")),
+            (bytes.fromhex("11 90 00 15 02 00 f1 0c 00 11 90 00 16 02 00"),
+             bytes.fromhex("11 90 00 79 02 00 f1 0c 00 11 90 00 7a 02 00")),
+            (bytes.fromhex("11 90 00 15 02 00 f1 08 00"), bytes.fromhex("11 90 00 79 02 00 f1 08 00"))],
 }
 
 
@@ -5004,6 +5015,51 @@ def write_battle_objectives(cfg: dict) -> str:
                    for theirs, (row, _) in BATTLE_WINS.items())
     return (add_nxd_rows(cfg, "battleobjective.en", "BattleObjective-en", rows, "0004.en.pac", edit=check)
             + "; battles won by a fall: " + ", ".join(f"0x{ours:03X} {text}" for ours, text in named))
+
+
+# A ridden mount's walk in ReMixed's events: WalkTo, WalkToAnim 2 and WaitWalk on the mount, then anim 2 for its rider
+# (the remaster's own ending does the same). On the PS1 ReMixed's events have vanilla's own handling of mounted units
+# taken out, so WalkToAnim stands the mount still as its walk ends; the remaster leaves a ridden mount in its walk
+# cycle, stepping in place until something else moves it. 1-A's last scene at Dorter (0x119's LABEL 01, Zalbag (0x98)
+# on his chocobo (0x9C), two walks) kept the chocobo stepping in place to the scene's end (a tester; filmed in
+# tests/quick/onea-last-scene-direct.txt beside the PS1's, where it stands). The port gives the mount its anim 2
+# itself after the rider's. A rider is a unit whose walk ended on the mount's tile (WarpUnit and WalkTo placing them),
+# or one of ReMixed's battle riders 0xC0-0xCE on the unit after it (RIDERS). By event: how many walks so (besides
+# 0x119's: the river camp's two riders (0x0EE), a goblin's before Dorter's battle (0x0FB) and the two chocobos of
+# ReMixed's copy of the ending (0x07C); those three aren't filmed yet).
+STOOD_MOUNTS = {0x7C: 2, 0xEE: 2, 0xFB: 1, 0x119: 2}
+
+
+def stand_walked_mounts(code: bytes, lengths: bytes) -> tuple[bytes, int]:
+    """ReMixed's event code with UnitAnim(mount, 2) after each rider's anim 2 that follows its mount's walk ending in
+    WalkToAnim 2 (STOOD_MOUNTS); and how many were added."""
+    instructions, at = [], 0
+    while at < len(code):
+        size = 1 + lengths[code[at]]
+        instructions.append((at, code[at:at + size]))
+        if code[at] == 0xDB:
+            break
+        at += size
+    tiles: dict[int, tuple[int, int]] = {}
+    riders = {(rider, rider + 1) for rider in RIDERS}
+    cuts = []
+    for k, (at, ins) in enumerate(instructions):
+        if ins[0] in (0x5F, 0x28) and len(ins) >= 5:  # WarpUnit, WalkTo: unit, 0, x, y
+            tile = (ins[3], ins[4])
+            if ins[0] == 0x28:
+                riders |= {(ins[1], unit) for unit, at_tile in tiles.items() if unit != ins[1] and at_tile == tile}
+            tiles[ins[1]] = tile
+        if k + 2 >= len(instructions) or ins[0] != 0x79 or len(ins) < 5 or ins[3] | ins[4] << 8 != 2:
+            continue
+        mount = ins[1]
+        wait, rider = instructions[k + 1][1], instructions[k + 2]
+        if (wait[:2] == bytes([0x29, mount]) and rider[1][0] == 0x11 and (rider[1][1], mount) in riders
+                and rider[1][3:5] == bytes([2, 0])):
+            cuts.append((rider[0] + len(rider[1]), mount))
+    out = bytearray(code)
+    for cut, mount in reversed(cuts):
+        out[cut:cut] = bytes([0x11, mount, 0x00, 0x02, 0x00, 0x00])
+    return bytes(out), len(cuts)
 
 
 def insert_code(code: bytes, lengths: bytes, inserts: list[tuple[bytes, bytes]] | None) -> bytes:
@@ -8462,6 +8518,7 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
     twin_named = 0  # PSP-script lines named from their PSX twins (script_twins)
     unit_named = 0  # lines neither script names, named by the unit beside them (unit_speakers)
     remounted = 0  # battles whose run seats ReMixed's riders on their mounts (seat_riders)
+    mounts_stood = 0  # walked mounts given their anim 2 after their rider's (STOOD_MOUNTS)
     self_patches: dict[int, int] = {}  # event -> PATCH_NEXTs into a SET of their own variable left out
     messages_audited = dynamic_messages = message_closes = midscene_joins = postbattle_erases = hidden_adds = 0
     write_backs: dict[int, int] = {}  # event -> ordinary exit hand-offs using display state 7 (AFTER_BATTLE_HOME)
@@ -9032,6 +9089,11 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
         notices_closed += made
         ps1 = timed_notice(ps1, TIMED_NOTICES.get(theirs))
         ps1 = insert_code(ps1, lengths, EVENT_CODE_INSERTS.get(theirs))
+        ps1, made = stand_walked_mounts(ps1, lengths)
+        if made != STOOD_MOUNTS.get(theirs, 0):
+            sys.exit(f"ReMixed's 0x{theirs:X} has {made} ridden mount walk(s) to stand still after, expected "
+                     f"{STOOD_MOUNTS.get(theirs, 0)} (STOOD_MOUNTS)")
+        mounts_stood += made
         ps1, erased = hidden_adds_erased(ps1, lengths, drawn_units)
         if len(erased) != HIDDEN_ADDS_ERASED.get(theirs, 0):
             sys.exit(f"ReMixed's 0x{theirs:X} adds {len(erased)} unit(s) its setup draws in AddUnit's hidden mode before "
@@ -9146,6 +9208,7 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
     done.append(f"{twin_named} PSP-script line(s) named from their PSX twins")
     done.append(f"{unit_named} line(s) named by the unit whose portrait shows them")
     done.append(f"{remounted} battle(s) seating ReMixed's riders on their mounts as they begin (seat_riders)")
+    done.append(f"{mounts_stood} ridden mount(s) stood still after their walk (STOOD_MOUNTS)")
     done.append(f"{sum(self_patches.values())} PATCH_NEXT(s) into a SET of their own variable left out "
                 f"({', '.join(f'0x{e:X}' for e in sorted(self_patches)) or 'none'}; self_patched_sets)")
     done.append(f"{midscene_joins} mid-scene recruit(s) keep ReMixed's join screen (display state 7)")
@@ -12212,7 +12275,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.108"
+RELEASE_VERSION = "0.9.109"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:

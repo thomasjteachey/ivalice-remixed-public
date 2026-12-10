@@ -1,0 +1,29 @@
+# 1-A's last scene at Dorter (ReMixed's 0x119 block 1, the mod's event 766), started directly and filmed: a tester saw
+# Agrias with no event sprite and Zalbag's chocobo walking in place to the scene's end. Agrias's pose at message 11
+# (graphic 0x21, poses 33 and 34) was a black shape in pieces until it moved to event slot 1 (EVENT_CODE_RUNS); the
+# chocobo stands after its two walks (STOOD_MOUNTS). Seen 2026-12-10 beside ReMixed on the PS1. The scene plays after
+# its battle (0x34B) is won; the case before this one reached it through `defeat`, whose Enter presses raced the
+# battle's end (one run in three got there). Here the battle is only begun and the
+# battle walker runs the scene's block itself (`send event 2FE 1`: var 1 = 1, as the battle's end leaves it), in the
+# battle's own map and units, as the real run is. Agrias is in the party, as she is in a real 1-A. A frame every 1.5 s
+# to the scene's last line (15), at the game's x3 speed (the scene runs about four minutes at its own).
+#   python -I tools/laptop.py run --as SESSION --restart tests/quick/onea-last-scene-direct.txt
+name 1-A's last scene at Dorter, started directly and filmed
+send testmode record
+wait world depth=1 state=0 timeout=20
+setvar 0x2EC 1
+copy roster 0 3 sprites=0x1E job=0x1E name_id=0x1E right_hand=0x13
+send speed 5
+scenario 0x34B noted
+wait log "formation: screen open" press=RETURN every=2 timeout=100
+formation units=1 second=1
+wait unit player=1 present=1 turn=1 press=RETURN every=2 timeout=90
+send speed 3
+send event 2FE 1
+wait log "harness runs event 0x2FE phase 1" timeout=20
+wait log "event 766's message 11 shown" press=RETURN every=2 film=scene film_every=1.5 timeout=100
+wait seconds 4
+shot agrias-message-11
+wait log "event 766's message 15 shown" press=RETURN every=2 film=after film_every=1.5 timeout=60
+wait seconds 4
+shot scene-end
