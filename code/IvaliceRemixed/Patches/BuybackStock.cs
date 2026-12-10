@@ -30,6 +30,10 @@ internal static unsafe class BuybackStock
     internal const int FirstGearKey = 0x100, SaveBytes = 0x9CE4;
     private const int Full = 99, RowBytes = 0x30;
     private const int TopMenu = 0xE, ProcessList = 0xF, SellList = 0x12, Offer = 0x29, Leaving = 0xD;
+    /// <summary>The clerk's prompts for a sale's or processing's confirm and the line after it, Process's list as the
+    /// clerk names it, and Process's line patterns for those (<see cref="DenLine"/>).</summary>
+    private const int DenConfirm = 0xF836, DenDone = 0xF837, ProcessChild = 0x28,
+                      ProcessConfirmLine = 0x12E, ProcessDoneLine = 0x12F;
     /// <summary>Layout nodes: the type (1 a group, 2 an image, 3 a text), the name, the parent, an image's texture
     /// name and size, a text's UI text key and its re-read flag.</summary>
     private const int NodeTypeAt = 0x34, NodeNameAt = 0x8, NodeParentAt = 0x18, ImageTextureAt = 0xE8,
@@ -58,6 +62,7 @@ internal static unsafe class BuybackStock
     private static delegate* unmanaged<nint, int, int, void> _store;
     private static delegate* unmanaged<nint, void> _resolveText;
     private static delegate* unmanaged<nint, nint, nint, nint, nint, void> _setImageTexture;
+    private static delegate* unmanaged<int, int, int> _denLine;
     private static int _failed;
     /// <summary>The Den's agent while its frame routine runs (0 outside the Den), and the text nodes it has shown with
     /// a key Buyback renames (<see cref="Texts"/>).</summary>
@@ -96,6 +101,7 @@ internal static unsafe class BuybackStock
         var poachDetail = Site(image, 0x2A29F4, "48 89 5C 24 18 57 48 83 EC 40");
         var resolveText = Site(image, 0x3F1234, "48 89 5C 24 08 57 48 83 EC 20 8B 91 2C 01 00 00 48 8B D9");
         var setImageTexture = Site(image, 0x29BC00, "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 30 49 8B F8");
+        var denLine = Site(image, 0x2C437C, "48 89 5C 24 08 57 48 83 EC 20 48 8B 05");
         _directory = SaveFiles.Folder("Buyback");
         _append = (delegate* unmanaged<nint, nint, byte*, nint>)append;
         _poachItem = (delegate* unmanaged<int, int, nint>)poachItem;
@@ -121,6 +127,8 @@ internal static unsafe class BuybackStock
         _poachDetail = (delegate* unmanaged<nint, nint, void>)game.Hooks.Hook(
             poachDetail, (nint)(delegate* unmanaged<nint, nint, void>)&PoachDetail,
             "the Den's selected equipment detail");
+        _denLine = (delegate* unmanaged<int, int, int>)game.Hooks.Hook(
+            denLine, (nint)(delegate* unmanaged<int, int, int>)&DenLine, "the tradesman's lines in Buyback");
         _sell = (delegate* unmanaged<nint, int, void>)game.Hooks.Hook(
             sell, (nint)(delegate* unmanaged<nint, int, void>)&Sell, "buying back broken equipment");
         _frame = (delegate* unmanaged<nint, int, int*, void>)game.Hooks.Hook(
@@ -363,6 +371,24 @@ internal static unsafe class BuybackStock
             _game.Log.Info($"buyback: outfitter detail for item 0x{item:X3}");
         }
         catch (Exception e) { Failed("drawing the equipment detail", e); }
+    }
+
+    /// <summary>The Den's line pattern for a clerk prompt (0x2C437C, from the clerk's speech 0x2C4550): for the
+    /// confirm of a sale or processing (prompt 0xF836) and the line after it (0xF837) it gives Process's (the list
+    /// 0x28: 0x12E "This is what I'll need, and my price. Seem fair to you?", 0x12F "This is yours…") or Sell's (0x130
+    /// "This is my offer…", 0x131 "…Here's your gil."), or, for a row whose poach entry is marked (+0x36) or whose
+    /// item is rare, Sell's 0x162 "…Are you certain you'd rather sell it?" and 0x163. Buyback runs in Sell's state,
+    /// so it asked whether you'd rather sell (a tester, 2026-12-05): it takes Process's lines, the remaster's
+    /// stand-in for the PS1 Den's Buy, in the tradesman's own voice.</summary>
+    [UnmanagedCallersOnly]
+    private static int DenLine(int prompt, int list)
+    {
+        var line = _denLine(prompt, list);
+        if (!_buybackView || prompt is not (DenConfirm or DenDone) || list == ProcessChild || line < 0)
+            return line;
+        var bought = prompt == DenDone ? ProcessDoneLine : ProcessConfirmLine;
+        _game.Log.Info($"buyback: the tradesman's line 0x{bought:X} for prompt 0x{prompt:X} (Sell's 0x{line:X})");
+        return bought;
     }
 
     [UnmanagedCallersOnly]

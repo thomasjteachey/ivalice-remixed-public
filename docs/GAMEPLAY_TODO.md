@@ -592,8 +592,6 @@ battle, Testing).
 - [ ] Open from the tester's doc (2026-12-09), each tried on the laptop without an answer yet:
   - Mount Bervenia's random battle draws its map black. The story battle on the same map draws it; a random battle
     there can't be reached from the test saves (chapter 1), so it needs a chapter 4 save or a way to start one.
-  - The Poachers' Den's Buyback asks "Are you certain you'd rather sell it?" (the Sell list's line) at its confirm
-    (`tests/quick/den-buyback-line.txt` shows it in 2 minutes). The rows' "special" mark isn't what picks the line.
   - Wiegraf and Meliadoul stay drawn in a pose through their Teleport 2. Ramza drawn as Wiegraf crashes a random
     battle's load (`tests/quick/teleport-look.txt`), so it needs a story battle with him.
   - 1-A's last scene at Dorter (Agrias with no sprite, Zalbag's chocobo walking in place): the case reaches it after
@@ -2774,6 +2772,10 @@ In order:
   Carcasses", Sell opened after Buyback had Buyback's "Equipment" column head and the gear's icon on its carcass rows,
   and a purchase's amount box showed the gil as after a sale (gil + price). Fixed 2026-12-03 and seen in
   `tests/quick/den-buyback-menus.txt`'s shots.
+- [x] The Den's tradesman asks a buyer's question in Buyback: its confirm asked the Sell list's "Are you certain
+  you'd rather sell it?" (a tester, 2026-12-05). Buyback now has Process's lines, the remaster's stand-in for the PS1
+  Den's Buy, in his own voice: "This is what I'll need, and my price. Seem fair to you?", then "This is yours..." or
+  the like. Sell keeps its own lines. Seen on the laptop 2026-12-10 (`tests/quick/den-buyback-line.txt`). *small*
 - [ ] Buying back gear you can't afford: the Den takes the order and thanks you, but nothing is bought and the gil
   stays (the purchase is refused after the game's sale step, so the screens go on as for a sale). The amount box
   could stop at what the gil buys, or the offer refuse it.

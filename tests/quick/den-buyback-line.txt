@@ -1,6 +1,8 @@
 # The tradesman's line over Buyback's amount box (a tester, 2026-12-05: buying back a Ribbon, he says the Sell list's
-# "You know, I could make this into something very special. Are you certain you'd rather sell it?", line 414). Started
-# as den-buyback-menus.txt starts it, straight to Buyback. Run with
+# "You know, I could make this into something very special. Are you certain you'd rather sell it?"). Buyback now takes
+# Process's lines ("This is what I'll need, and my price. Seem fair to you?", then "This is yours..." or the like),
+# and the Sell list keeps its own: the shots `confirm`, `thanks` and `sell-confirm`. Started as den-buyback-menus.txt
+# starts it, straight to Buyback. Run with
 #   python -I tools/laptop.py run --as SESSION --restart --location 9 tests/quick/den-buyback-line.txt
 name The tradesman's line over Buyback's amount box
 wait world depth=1 state=0 timeout=20
@@ -25,5 +27,25 @@ key RETURN
 wait log "buyback: the Den in state 0x13" timeout=10
 wait seconds 2
 shot amount
-key RETURN wait=2.5
+key RETURN
+wait log "buyback: the tradesman's line 0x12E for prompt 0xF836" timeout=10
+wait seconds 6
 shot confirm
+key RETURN
+wait log "buyback: bought 1 of item 0x09C" timeout=10
+wait log "buyback: the tradesman's line 0x12F for prompt 0xF837" timeout=10
+wait seconds 6
+shot thanks
+wait log "buyback: back to the Den's top menu after the purchase" press=RETURN every=1.5 timeout=15
+wait log "buyback: the Den in state 0xE" timeout=10
+wait seconds 2
+# The cursor stays on Buyback; Sell is above it.
+key UP wait=0.8
+key RETURN
+wait log "the Den's Sell list opened with 2 row.s. .2 carcass, 0 gear." timeout=10
+wait seconds 2
+key RETURN
+wait log "buyback: the Den in state 0x13" timeout=10
+wait seconds 2
+key RETURN wait=6
+shot sell-confirm
