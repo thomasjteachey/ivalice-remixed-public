@@ -814,6 +814,12 @@ battle, Testing).
   row too; and a Jump's row says "Jump" (`Patches/TurnOrderPairs.cs`, `Patches/JumpPreview.cs`). Seen in the game
   (the PC, 2026-12-09, `tests/quick/turn-list-pairs.txt`): the first Two Shots' row, both rows while choosing the
   second, both on the next unit's turn, and "Jump" with the cursor on Jump and while aiming. *small*
+- [x] The second of Two Spells missing from the turn list after the first lands (the user on the Deck, 2026-12-10, a
+  priest's two spells, on Rapha's turn between them). Once the first had landed, the second waited in the mod's slot
+  until the clock's next tick, and its row was only drawn beside the first's, which was gone by then. Now it gets its
+  row at its own CT while the unit is still Charging (`Patches/TurnOrderPairs.cs`; the offline check has the case).
+  Seen in the game (the laptop, 2026-12-10, `tests/quick/turn-list-second-after-first.txt`, Two Shots, which uses the
+  same slot): on the other party unit's turn, after the first shot had landed, the second's row "Two Shots". *small*
 - [ ] Damage numbers over the units an ability hits (a tester, 2026-11-28: Unholy Sacrifice showed a number over one
   enemy only, though all in its area took damage; Cloud's Limit showed none in his first battle). Not reproduced:
   in random battles on the laptop (`tests/quick/damage-numbers.txt`, 2026-11-28/29) Unholy Sacrifice showed a
@@ -1291,13 +1297,12 @@ the Lionel scene's event art and Two Shots have sessions of their own):
     plain ones. Still to learn: whether that fade ever reaches the screen, and whether ReMixed's sprites are drawn from
     those colours at all. Next: read his colours over a few seconds, and the same on the PS1
     (`tests/quick/remixed-unit-tint-dream.txt`, `tests/quick/remixed-unit-tint-volcano.txt`). *medium*
-  - Delita's fight with Whitney under Orbonne, where a tester (2026-11-29) saw the swords "detach in motion" and
-    Delita placed wrong: confirmed beside ReMixed on the PS1. There, Delita steps past Whitney to his right and
-    thrusts back into him. In the port he stays behind Whitney, overlapping him, his sword pointing away and drawn
-    apart from his hands. Likely cause: the scene's fine sprite moves (the ones that slide Delita a few steps
-    during the fight, with a mode the PS1 reads one way), not the swords themselves. Filmed with
-    `tests/quick/orbonne-vault-fight.txt`, which ends on Ovelia's last line, so it doesn't yet reach Delita taking
-    her away. *medium*
+  - Delita taking Ovelia away under Orbonne, not checked again since 0.9.70 (a tester, 2026-11-29: "Delita's
+    positioning might be off... when he grabs Ovelia"; `tests/quick/orbonne-grab-positions.txt`). The rest of that
+    scene is done: the duel's swords stay in the hands through every slide, pose for pose with the PS1, since 0.9.70;
+    Simon, who "floats" where he slumps after the stab, now lies 5 units nearer the table, so its edge covers his
+    legs as on the PS1 (`tests/quick/orbonne-vault-sprites.txt`); the red in Whitney's hair before the thrust is
+    left as it is (the user, 2026-12-10). *small*
   - Agrias "walking in place while Valmafra and Elias talk on": the scene is the chapel at Riovanes, after the
     Yuguewood. She stands at the foot of the aisle seen from behind, in poses of ReMixed's own with her feet apart
     as in mid-stride, and holds each while the others speak. Seen on the PC both ways through the scene (her first

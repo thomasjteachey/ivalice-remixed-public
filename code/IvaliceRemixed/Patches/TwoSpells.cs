@@ -77,7 +77,7 @@ internal static unsafe class TwoSpells
 
     // The turn and the second slot, a battle unit each.
     private const int RecordSize = 20, UnitRecord = 0x1A0, UnitCharge = 0x18D, UnitActed = 0x1BA, Empty = 0xFF;
-    private const int Charging = 0x08, Performing = 0x01; // +0x61
+    internal const int Charging = 0x08, Performing = 0x01; // +0x61
     private const int UiRecord = 0x178;                   // the battle UI's action record
     private const int ChargeType = 0x0A;                  // the Charge skillset's type: Two Shots stays usable between
     private const byte PendingFirst = 1, PendingSecond = 2;

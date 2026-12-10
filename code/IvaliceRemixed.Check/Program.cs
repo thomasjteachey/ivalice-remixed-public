@@ -13328,6 +13328,27 @@ internal static unsafe class SelfTest
             TurnOrderPairs.AddSlots(list, units, gunner);
             var skipped = Charges();
             Check($"a simulated unit's slot is left out: {skipped}", skipped == "2:C3 95 4");
+            // The first has fired (no charge, no row of its own) and the next countdown hasn't come: the slot's row
+            // goes at its own CT while the unit is Charging (a Deck tester, 2026-12-10: no row between the two).
+            Slot(5);
+            List(-1);
+            unit[0x18D] = 0xFF;
+            unit[0x61] |= TwoSpells.Charging;
+            TurnOrderPairs.AddSlots(list, units, -1);
+            var fired = Charges();
+            Check($"the first fired, the second at CT 5: {fired}", fired == "2:C3 95 5");
+            Slot(0);
+            List(-1);
+            unit[0x18D] = 0xFF;
+            TurnOrderPairs.AddSlots(list, units, -1);
+            var firedTied = Charges();
+            Check($"the first fired with the second on its tick: {firedTied}", firedTied == "0:C3 95 1");
+            Slot(5);
+            List(-1);
+            unit[0x18D] = 0xFF;
+            unit[0x61] = (byte)(unit[0x61] & ~TwoSpells.Charging);
+            TurnOrderPairs.AddSlots(list, units, -1);
+            Check($"the first fired and Charging was cancelled, no row: {Charges()}", Charges() == "");
             Slot(-1);
             List(-1);
             TurnOrderPairs.AddSlots(list, units, -1);

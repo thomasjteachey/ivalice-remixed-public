@@ -4324,6 +4324,14 @@ ORBONNE_DOOR_WALK = bytes.fromhex("28 05 00 07 06 00 00 10 01 79 05 00 22 00") +
 ORBONNE_DOOR_OFFSET_INSTANT = ORBONNE_DOOR_OFFSET[:-2] + b"\x00\x00"
 EVENT_CODE_PATCHES[0x11A].extend([(ORBONNE_DOOR_OFFSET, b""),
                                 (ORBONNE_DOOR_WAIT, ORBONNE_DOOR_WAIT + ORBONNE_DOOR_OFFSET_INSTANT)])
+# Simon (unit 0x13) staggers back from Whitney's stab (motion X -42) and slumps at X -36, beside the table with the
+# book. His place and frames match the PS1's, but the remaster draws the map about two PS1 pixels lower against its
+# sprites, so the table no longer covers his legs and he looked to float above the floor (a tester on 0.9.77,
+# 2026-12-02). Both moves go 5 units +X and -Z, straight down the screen at this camera, still behind the table.
+ORBONNE_SIMON_SLUMP = [
+    (bytes.fromhex("3b 13 00 d6 ff 00 00 00 00 03 00 14 00"), bytes.fromhex("3b 13 00 db ff 00 00 fb ff 03 00 14 00")),
+    (bytes.fromhex("3b 13 00 dc ff 00 00 00 00 03 00 0a 00"), bytes.fromhex("3b 13 00 e1 ff 00 00 fb ff 03 00 0a 00"))]
+EVENT_CODE_PATCHES[0x11A].extend(ORBONNE_SIMON_SLUMP)
 
 
 def question_box(code: bytes, lengths: bytes, question: tuple[int, int, int] | None) -> bytes:
@@ -9086,6 +9094,8 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
         if theirs == 0x11A and (ps1.count(ORBONNE_DOOR_WALK + ORBONNE_DOOR_OFFSET_INSTANT) != 1
                                    or ORBONNE_DOOR_OFFSET in ps1):
             sys.exit("ReMixed's 0x11A doesn't stage Delita's doorway step as expected")
+        if theirs == 0x11A and any(ps1.count(new) != 1 or ps1.count(old) for old, new in ORBONNE_SIMON_SLUMP):
+            sys.exit("ReMixed's 0x11A doesn't move Simon's slump as the build expects (ORBONNE_SIMON_SLUMP)")
         made = ps1.count(AFTER_BATTLE_HOME) - raw_code.count(AFTER_BATTLE_HOME)
         live_made = (ps1.count(AFTER_BATTLE_RETURN_HOME) - raw_code.count(AFTER_BATTLE_RETURN_HOME)
                      + ps1.count(AFTER_BATTLE_DEFERRED_HOME) - raw_code.count(AFTER_BATTLE_DEFERRED_HOME))
@@ -12323,7 +12333,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.112"
+RELEASE_VERSION = "0.9.113"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:

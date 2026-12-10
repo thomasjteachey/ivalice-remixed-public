@@ -108,7 +108,12 @@ internal static unsafe class TurnOrderPairs
         return _row(unit, ct, list, flag);
     }
 
-    /// <summary>A row for each unit's slot, after its own charge's; <paramref name="skip"/>'s is left out (a simulated action empties it).</summary>
+    /// <summary>
+    /// A row for each unit's slot, after its own charge's; <paramref name="skip"/>'s is left out (a simulated action
+    /// empties it). Once the first has fired (+0x18D is 0xFF, no row of its own) the slot waits for the next countdown
+    /// to take the charge over (<see cref="TwoSpells.Tick"/>), which lands it as a charge of the slot's CT would: its
+    /// row goes there, unless the unit isn't Charging any more (the countdown empties the slot then).
+    /// </summary>
     internal static void AddSlots(byte* list, byte* units, int skip)
     {
         for (var index = 0; index < Battle.UnitCount; index++)
@@ -117,11 +122,22 @@ internal static unsafe class TurnOrderPairs
             if (index == skip || slotCt == Empty)
                 continue;
             var unit = units + index * Battle.UnitSize;
-            int ct = unit[UnitCharge];
-            var at = Find(list, index);
-            if (unit[1] == Empty || ct == Empty || at < 0)
+            if (unit[1] == Empty)
                 continue;
-            var key = KeyAt(list, at) + Math.Max(slotCt - ct, 1) * Tick;
+            int ct = unit[UnitCharge], key;
+            if (ct == Empty)
+            {
+                if ((unit[Battle.UnitStatuses] & TwoSpells.Charging) == 0)
+                    continue;
+                key = Math.Max(slotCt, 1) * Tick;
+            }
+            else
+            {
+                var at = Find(list, index);
+                if (at < 0)
+                    continue;
+                key = KeyAt(list, at) + Math.Max(slotCt - ct, 1) * Tick;
+            }
             fixed (byte* slot = TwoSpells.SlotRecordOf(index))
                 Insert(list, index, slot, key);
         }

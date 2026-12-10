@@ -1,0 +1,28 @@
+# Side chapter 1-A's end under Orbonne (ReMixed's event 0x11A, the port's scenario 0x7F): where the scene's sprites
+# are drawn. `send sprites` lists each sprite object's base, step and motion (an event's SpriteMove) and the sprite
+# linked to it. Simon (unit 0x13, sprite 0x00) slumps beside the table after Whitney's stab, moved 5 units +X and -Z
+# of ReMixed's place (ORBONNE_SIMON_SLUMP) so the table covers his legs as on the PS1. In the duel Delita (unit 0x05)
+# and his sword (unit 0x02, an event graphic of its own) slide side by side; Whitney's sword (unit 0x17) is knocked away.
+# The vault's lines are the event's messages 9 on. Trace steps run 0xF6 past `tools/events.py 0x11A` addresses here
+# (0x234532 is step 0x628).
+#   python -I tools/laptop.py run --as NAME --restart tests/quick/orbonne-vault-sprites.txt
+name Orbonne vault sprites: Simon and the duel's swords
+wait world depth=1 state=0 timeout=20
+scenario 0x7F
+wait log "loaded event 127" timeout=90
+wait log "event 127's message 9 shown" timeout=60
+shot simon-kneels
+wait log "event 127's message 12 shown" press=RETURN every=1 timeout=60
+shot simon-slumped
+send sprites
+# Simon is sprite 0x00 at exe+0xD30038; his motion is at +0x6C.
+expect peek +0xD300A4 E1 FF 00 00 FB FF
+send trace on
+# Film the duel densely from Whitney's sword knocked away (0x3B 17 at 0x2344DB, step 0x5D1 in a group: wait on the
+# group's start, 0x5C6) through Delita's sword slides (0x628, 0x68C) and his thrust into Whitney (0x6C8) and on.
+wait log "step 0x5C6 op 0x2A" press=RETURN every=2 timeout=150
+wait log "step 0x6C8 op 0x11" timeout=40 film=duel film_every=0.1
+send sprites
+film thrust 2 every=0.1
+send sprites
+send trace off

@@ -1,0 +1,36 @@
+# The second of a pair shows in the turn list after the first has landed (the user on the Deck, 2026-12-10: "this turn
+# list is between my priest's first and second spell with two spells. its not showing his second entry anywhere"). The
+# first fired, the second waited in the mod's slot for the clock's next tick, and another unit's turn came in between
+# with no row for it. Run with
+#   python -I tools/quick_test.py --restart --location 24 --stop tests/quick/turn-list-second-after-first.txt
+# A random battle on Mandalia Plains with two party units, both given Two Shots (the same slot as Two Spells). The
+# first to get a turn uses both shots. On its facing screen its first shot is set to land on the next tick (charge 1)
+# and the other party unit's CT to 99, so that unit's turn comes right after the first shot lands, before the slot
+# takes the charge over. Its turn's shot should show the second shot's row in the turn list.
+name The turn list keeps the second of a pair after the first lands
+send testmode record
+wait world depth=1 state=0 timeout=20
+key RETURN
+wait log "reveal treasures: map" press=RETURN every=3 timeout=180
+formation units=2
+poke unit player=1 present=1 offset=0x13 hex=08
+poke unit player=1 present=1 offset=0xAB or=04
+poke unit player=1 present=1 offset=0x20 hex=5100
+wait unit player=1 present=1 turn=1 timeout=240
+wait seconds 6
+send act 08 195 foe 2
+wait log "harness: unit \d+ used 0x195" timeout=240
+wait log "first spell 0x195 keeps the action" timeout=10
+wait log "harness: unit \d+ used 0x195" timeout=30
+wait log "second slot holds the second, 0x195 at CT" timeout=10
+wait seconds 2
+# On the facing screen (no clock ticks): the first lands on the next tick; the other party unit's turn comes then.
+poke unit player=1 present=1 ability=0x195 offset=0x18D hex=01
+poke unit player=1 present=1 charge=0xFF offset=0x41 hex=63
+shot facing
+wait log "keeps charging its second spell" press=F every=2 timeout=60
+wait unit player=1 present=1 turn=1 timeout=60
+wait seconds 3
+expect unit player=1 present=1 ability=0x195 charge=0xFF
+expect log-count "second spell 0x195 takes the charge" 0 0
+shot between

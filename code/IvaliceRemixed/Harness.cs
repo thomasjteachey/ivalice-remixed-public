@@ -246,6 +246,24 @@ internal static unsafe class Harness
                 var sized = parts.Length > (reads ? 3 : 2);
                 return Watch.Add(Address(parts[1]), sized ? Number(parts[2]) : 8, reads);
             }
+            case "sprites":
+            {
+                // The field's sprite objects (the list the draw walks, 0x260A98): each one's id (+8), its mode (+0x12C & 3;
+                // 2 draws the sprite linked by +0x140, a weapon, at this one's place), flags (+0x8F, +0x160), and its place
+                // as the sum the draw reads (0x261F60): base +0x4C, step +0x5C, motion +0x6C (an event's SpriteMove).
+                var find = _game.Image.FindUnique("48 8B 15 ?? ?? ?? ?? EB 0C 0F B6 42 08 66 3B C1 74 0B 48 8B 12 48 85 D2");
+                var head = GameImage.Rip(find, 3, 7);
+                var lines = new List<string>();
+                for (var s = *(nint*)head; s != 0 && lines.Count < 48 && Readable(s, 0x170); s = *(nint*)s)
+                {
+                    var p = (short*)s;
+                    lines.Add($"sprite 0x{*(byte*)(s + 8):X2} at 0x{s:X}{Where(s)}: mode {*(byte*)(s + 0x12C) & 3} link 0x{*(byte*)(s + 0x140):X2} "
+                              + $"8F 0x{*(byte*)(s + 0x8F):X2} 160 0x{*(uint*)(s + 0x160):X} 12 0x{*(ushort*)(s + 0x12):X} "
+                              + $"base ({p[0x26]}, {p[0x27]}, {p[0x28]}) step ({p[0x2E]}, {p[0x2F]}, {p[0x30]}) "
+                              + $"motion ({p[0x36]}, {p[0x37]}, {p[0x38]}) 82 {p[0x41]} 138 {*(int*)(s + 0x138)}");
+                }
+                return lines.Count == 0 ? "no sprites" : string.Join("\n", lines);
+            }
             case "spritescale":
             {
                 // spritescale on|off|HEX: ReMixed's sized units (Patches.SpriteScale) for the running scenario, or none, to
@@ -463,7 +481,7 @@ internal static unsafe class Harness
             case "help":
                 return "state | peek ADDR [N] | poke ADDR HEX | var ID | setvar ID VALUE | event HEX PHASE | "
                        + "entries | dispatch KIND [STORY] [MONTH] | dispatch home | dispatch roll N | dispatchinfo | find text T | find hex H | call ADDR ARGS | "
-                       + "snap ADDR N | diff [OLD NEW] | worldpad BITS [FRAMES] | code | line ID [TEXT] | testmode record|auto | "
+                       + "snap ADDR N | diff [OLD NEW] | sprites | worldpad BITS [FRAMES] | code | line ID [TEXT] | testmode record|auto | "
                        + "speed 5|3|off | option NAME VALUE | buyback ITEM AMOUNT | battlemark off|on | movefind [near | tiles | kinds ITEM TRAP] | stage [QUEST [VALUE]] | roads off|on | markers [...] | "
                        + "act SKILLSET ABILITY foe|ally|INDEX|X,Y[,LEVEL] [TIMES] | act clear | "
                        + "an autopilot step (key K, press B, scenario S, units, action A, ui0-2 A, pad BITS, log T, quit)";
