@@ -5,7 +5,7 @@ is, and what it waits on. The technical details (what ReMixed's code does, where
 [MECHANICS.md](MECHANICS.md) and [REMASTER.md](REMASTER.md); data held back is in
 [the build report](generated/mod-build.md).
 
-**Progress: 92% of gameplay** (110 done, 14 open: 11 small, 3 medium, 0 large). Worked out from this list by
+**Progress: 91% of gameplay** (111 done, 15 open: 11 small, 4 medium, 0 large). Worked out from this list by
 `python -I tools/todo_progress.py`, open items weighted by size (small 1, medium 3, large 15) and done ones at 2 each,
 and updated with every change to the list. Everything outside the story and display ports is ported or settled
 (the formulas ReMixed rewrote in place were the last, 2026-11-12; ReMixed's own battles writing their units back,
@@ -612,13 +612,22 @@ battle, Testing).
   - Wiegraf and Meliadoul stay drawn in a pose through their Teleport 2. Ramza drawn as Wiegraf crashes a random
     battle's load (`tests/quick/teleport-look.txt`), so it needs a story battle with him.
 - [x] 1-A's last scene at Dorter, after the slums battle (a tester): Agrias was a black shape in pieces as she spoke
-  of the guards, and Zalbag's chocobo went on walking in place to the scene's end. Agrias's pose is one the remaster's
-  own chapter 2 scene draws, but from the other of the two places a scene keeps such poses in; the scene now uses
-  that one, and she's drawn in colour, as in ReMixed. A ridden chocobo's walk left it walking in place where ReMixed
+  of the guards, and Zalbag's chocobo went on walking in place to the scene's end. She's drawn in colour now, as in
+  ReMixed (what broke her: the item below). A ridden chocobo's walk left it walking in place where ReMixed
   stands it still; it stands now, here and in three other scenes with riders (the river camp, the scene before this
   battle, ReMixed's ending). The scene now starts directly in its battle, without playing it
   (`tests/quick/onea-last-scene-direct.txt`, about 3 minutes), seen on the laptop beside ReMixed on the PS1
   (2026-12-10). Not seen yet: the other three scenes. *small*
+- [x] Agrias's black pose at Dorter: what really broke it. A scene reads a pose's picture and shows it to the screen
+  in two steps, and Agrias's scene leaves a dozen lines between them. Meanwhile Agrias's own battle sprite borrows the
+  free place for the rest of its sprite sheet, as the game does for some of a unit's moves, and on giving it back the
+  remaster left the place naming her sprite's picture instead of the pose's. The PS1 puts the pose's pixels there at
+  the second step, so it's fine there; the remaster's new art was drawn from her sprite's picture instead, a black
+  shape in pieces. The mod now names the pose's picture again at the second step, in every scene, the remaster's own
+  too, so Agrias's scene keeps her pose where ReMixed has it. Of the other 13 scenes that worried us, none leaves more
+  than a few instructions between the two steps (Agrias's: 153, with 27 moves), so none could break so, and the fix
+  covers them anyway. Seen on the laptop beside ReMixed on the PS1 (2026-12-10, `tests/quick/evtchr-lend-0x119.txt`:
+  the same black shape before, her pose in colour after). *small*
 - [x] Brave Story froze in its seventh round once the enemy's Zalbag fell (a tester, 2026-12-04: he turned to a
   crystal "instead of the next enemy", then no turn list, as if a scene ran). The crystal is ReMixed's: that round
   brings the next enemy in where Elmdor, Celia and Lede fall, but Zalbag's fall plays a short scene that turns his

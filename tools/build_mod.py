@@ -2891,17 +2891,6 @@ EVENT_CODE_RUNS: dict[int, list[tuple[bytes, bytes]]] = {
              bytes.fromhex("af 00 00 87 00 01 03 1f 84 00 84 00 00")),
             (bytes.fromhex("af 00 00 84 00 01 03 1f 85 00 85 00 00"),
              bytes.fromhex("af 00 00 88 00 01 03 1f 85 00 85 00 00"))],
-    # 1-A's last scene at Dorter (0x119's LABEL 01) loads vanilla's graphic 0x21 (Agrias's poses) into event slot 0 and
-    # shows its animations 33 and 34 (0x215, 0x216) as she speaks of the guards (message 11) and after message 13. The
-    # remaster's own scene with them (event 138, vanilla's 0x08A) loads 0x21 into slot 1, and its enhanced texture
-    # drew nothing right in slot 0: Agrias was a black silhouette in pieces (a tester; filmed on the laptop beside
-    # the PS1's, where she holds the pose in colour). So 0x21 goes in slot 1 (LoadEVTCHR, its upload 0x59) and the
-    # poses are slot 1's numbers for the same animations (0x279, 0x27A).
-    0x119: [(bytes.fromhex("6a 05 23 00 00 00 58 00 21 00"), bytes.fromhex("6a 05 23 00 00 00 58 01 21 00")),
-            (bytes.fromhex("e5 34 00 59 00"), bytes.fromhex("e5 34 00 59 01")),
-            (bytes.fromhex("11 90 00 15 02 00 f1 0c 00 11 90 00 16 02 00"),
-             bytes.fromhex("11 90 00 79 02 00 f1 0c 00 11 90 00 7a 02 00")),
-            (bytes.fromhex("11 90 00 15 02 00 f1 08 00"), bytes.fromhex("11 90 00 79 02 00 f1 08 00"))],
 }
 
 
@@ -12334,7 +12323,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.110"
+RELEASE_VERSION = "0.9.111"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:

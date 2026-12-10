@@ -1,0 +1,17 @@
+# Event graphic slots: whether a graphic draws in the slot the remaster never loads it into. ReMixed's 0x116 (the
+# mod's scenario 0x2F6, event 758) loads vanilla's graphic 0x87 into event slot 0 (the remaster's own scenes load it
+# into slot 1 only) and shows its animation 10 (510) on the Temple Knight (unit 0x96) as he glances back at the Troupe
+# Leader's line 9 (31 in the PSP script). It draws in colour, the same as with 0x87 moved to slot 1 and as ReMixed's on
+# the PS1 (2026-12-10): the slot alone doesn't break a graphic. What broke Agrias's 0x21 at Dorter
+# (0x119) was a unit borrowing the slot between op 0x58 and op 0x59 (EventSlotTextures, evtchr-lend-0x119.txt).
+# Framed from line 30 to 32 (`pose-NNNN`, every 0.5 s); the glance is about 4-5 s into `pose`.
+#   python -I tools/laptop.py run --as SESSION --restart tests/quick/evtchr-slot-758.txt
+name Event graphic slot: 0x116's pose of graphic 0x87 in slot 0 (event 758)
+wait world depth=1 state=0 timeout=20
+scenario 0x2F6
+wait log "loaded event 758" timeout=90
+wait log "event 758's message (8|30) shown" press=RETURN every=1.5 timeout=200
+wait log "event 758's message (9|31) shown" press=RETURN every=3 film=line-30 film_every=1 timeout=60
+wait log "event 758's message (10|32) shown" press=RETURN every=8 film=pose film_every=0.5 timeout=60
+wait seconds 2
+shot line-32

@@ -765,6 +765,7 @@ internal static unsafe class Rules
                 RemixedEvents.Install(game);
                 enabled.Add("ReMixed's event scripts (the ones the mod ships) run with ReMixed's own instructions");
                 enabled.Add(RemixedEventGraphics.Install(game));
+                enabled.Add(EventSlotTextures.Install(game));
             }
             catch (Exception e)
             {

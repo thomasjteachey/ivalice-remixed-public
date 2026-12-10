@@ -185,7 +185,9 @@ internal static unsafe class TreasureArrows
         _kinds = (int*)GameImage.Rip(texture + 0x63, 2, 10);
         _graphics = (int*)GameImage.Rip(texture + 0x6D, 2, 6);
         var upload = image.FindUnique(UploadPattern);
-        _upload = (delegate* unmanaged<nint, nint, void>)GameImage.Rip(upload + 0x3B, 1, 5);
+        // EventSlotTextures may have sent that call to its own stub; take the game's upload it calls.
+        _upload = EventSlotTextures.Upload != null
+            ? EventSlotTextures.Upload : (delegate* unmanaged<nint, nint, void>)GameImage.Rip(upload + 0x3B, 1, 5);
         _pixels = image.ImageStart + *(int*)(upload + 0x29) - _slots;
         _rect = image.ImageStart + *(int*)(upload + 0x31) - _slots;
         if (image.ImageStart + *(int*)(upload + 0x1F) != _slots || _rect <= 0 || _pixels <= _rect || _pixels >= SlotBytes)

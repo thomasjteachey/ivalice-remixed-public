@@ -1,6 +1,7 @@
 # 1-A's last scene at Dorter (ReMixed's 0x119 block 1, the mod's event 766), started directly and filmed: a tester saw
 # Agrias with no event sprite and Zalbag's chocobo walking in place to the scene's end. Agrias's pose at message 11
-# (graphic 0x21, poses 33 and 34) was a black shape in pieces until it moved to event slot 1 (EVENT_CODE_RUNS); the
+# (graphic 0x21, poses 33 and 34) was a black shape in pieces: Agrias's sprite borrowed the slot and left its texture
+# named there (EventSlotTextures; evtchr-lend-0x119.txt checks it). The
 # chocobo stands after its two walks (STOOD_MOUNTS). Seen 2026-12-10 beside ReMixed on the PS1. The scene plays after
 # its battle (0x34B) is won; the case before this one reached it through `defeat`, whose Enter presses raced the
 # battle's end (one run in three got there). Here the battle is only begun and the

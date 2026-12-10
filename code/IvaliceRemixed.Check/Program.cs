@@ -7386,7 +7386,17 @@ internal static unsafe class SelfTest
                  + $"appended 0x{RemixedEventGraphics.AppendedAlias:X}->0x{(table == null ? -1 : table[RemixedEventGraphics.AppendedAlias]):X}, "
                  + $"neutral palette 0x{RemixedEventGraphics.NeutralPaletteTexture:X} patched {palettePatches}"
                  + (ok ? "" : ": WRONG"));
-        return ok ? 0 : 1;
+        var call = EventSlotTextures.CallSite;
+        var callAt = call == 0 ? -1 : call - game.Image.ImageStart;
+        var upload = (nint)EventSlotTextures.Upload;
+        var renames = call != 0 && *(byte*)call == 0xE8 && call + 5 + *(int*)(call + 1) == EventSlotTextures.Stub
+                      && upload - game.Image.ImageStart == 0x25FA60;
+        var names = EventSlotTextures.NamesFor(0x21, 0x499) == (1, 0x499, 0x499 + 0x8C)
+                    && EventSlotTextures.NamesFor(RemixedEventGraphics.InPlaceGraphic, RemixedEventGraphics.InPlaceTexture)
+                       == (1, RemixedEventGraphics.InPlaceTexture, RemixedEventGraphics.NeutralPaletteTexture);
+        log.Info($"self-test: op 0x59's upload at 0x{callAt:X} calls the slot-texture renaming ({renames}), which "
+                 + $"names a slot as op 0x58 does ({names})" + (renames && callAt == 0x23A5DF && names ? "" : ": WRONG"));
+        return (ok ? 0 : 1) + (renames && callAt == 0x23A5DF && names ? 0 : 1);
     }
 
     /// <summary>Guests saved on the old sprite sets (OldGuests): the battle units' making found, and the guest slots of

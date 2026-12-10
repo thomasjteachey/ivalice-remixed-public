@@ -1,0 +1,34 @@
+# Event slot texture after a unit borrowed the slot (EventSlotTextures): 1-A's last scene at Dorter (ReMixed's 0x119,
+# the mod's event 766) loads Agrias's poses (graphic 0x21) into event slot 0 a dozen messages before its op 0x59 puts
+# them in VRAM, and meanwhile Agrias's battle sprite (sprite set 0x1E) borrows the free slot for the second part of its
+# sheet, naming the slot's enhanced texture its own (kind 0, texture 0x393). Before the fix she was a black shape in
+# pieces at message 11 with slot 0 at fe / graphic 0x21 / kind 0 / texture 0x393 (2026-12-10). Now the slot's names
+# are op 0x58's again as op 0x59 uploads: kind 1, texture 0x499 (0x21's), palette map 0x525. Started as
+# onea-last-scene-direct.txt starts it: the battle begun, the scene's block run by the battle walker (`send event 2FE
+# 1`), a frame every 1.5 s to message 11 and a frame every 1.5 s to the scene's end.
+#   python -I tools/laptop.py run --as SESSION --restart --case-limit 300 tests/quick/evtchr-lend-0x119.txt
+name Event slot texture named again after a unit borrowed the slot (0x119's Agrias pose)
+send testmode record
+wait world depth=1 state=0 timeout=20
+setvar 0x2EC 1
+copy roster 0 3 sprites=0x1E job=0x1E name_id=0x1E right_hand=0x13
+send speed 5
+scenario 0x34B noted
+wait log "formation: screen open" press=RETURN every=2 timeout=100
+formation units=1 second=1
+wait unit player=1 present=1 turn=1 press=RETURN every=2 timeout=90
+send speed 3
+send event 2FE 1
+wait log "harness runs event 0x2FE phase 1" timeout=20
+wait log "event 766's message 11 shown" press=RETURN every=2 film=scene film_every=1.5 timeout=100
+wait seconds 4
+shot agrias-message-11
+expect peek +0xCE3260 fe 00 00 00
+expect peek +0x2E801E8 21 00 00 00
+expect peek +0x2E7FE98 01 00 00 00
+expect peek +0x2E7FEAC 99 04 00 00
+expect peek +0x2E7FEF4 25 05 00 00
+expect log-count "event slot 0: graphic 0x21's texture named again" 1 1
+wait log "event 766's message 15 shown" press=RETURN every=2 film=after film_every=1.5 timeout=60
+wait seconds 4
+shot scene-end
