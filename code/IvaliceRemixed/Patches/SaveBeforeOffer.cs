@@ -29,6 +29,22 @@ internal static unsafe class SaveBeforeOffer
     internal const int SaveFirst = 0x40;
     /// <summary>The world map's queued scenario (var 0x55): run as the world map comes back.</summary>
     internal const int WorldQueue = 0x55;
+    /// <summary>The Depths of Murond's Save (the build's DEPTHS_SAVE: NATIVE_CALL 0xD2 in place of ReMixed's 0x43 06,
+    /// the PS1 world map's save, which the remaster doesn't have; the screen went black for good). The routine asks for
+    /// the save screen, and the Depths' end, which hands on to the Depths again straight, opens it (<see cref="EndDispatch"/>).
+    /// A save made there is the "Between Sequential Battles" kind with var 0x27 the Depths, as the one before 1-A's offer.</summary>
+    internal const uint DepthsSaveRoutine = 0x000000D2;
+    private static bool _savePending;
+
+    /// <summary>The Depths' Save routine: the next scenario end that goes on straight opens the save screen.</summary>
+    internal static void RequestSave()
+    {
+        _savePending = true;
+        if (EndDispatchAt == 0)
+            _log?.Error("remixed scenarios: the Depths' Save asks for the save screen, but the scenario end's hook isn't installed");
+        else
+            _log.Info("remixed scenarios: the Depths' Save: the save screen opens as the Depths end");
+    }
     /// <summary>The scenario end's result for a word's 0x81 (straight on: game mode 0x3B, [0xD3A848] 0).</summary>
     private const int StraightOn = 10;
     /// <summary>The save kind the world map's menu passes (0x14E2A3).</summary>
@@ -117,9 +133,24 @@ internal static unsafe class SaveBeforeOffer
         GameEndDispatch(result, flag);
         try
         {
-            if (result != StraightOn)
+            // The dispatch acts on 0, 9, 10, 0xB, 0xC and 0x13 only; any other result (1 while the event still runs) is
+            // no end yet, and the Depths' request waits for the one that is.
+            if (result is not (0 or 9 or StraightOn or 0xB or 0xC or 0x13))
                 return 0;
+            var asked = _savePending;
+            _savePending = false;
+            if (result != StraightOn)
+            {
+                if (asked)
+                    _log.Error($"remixed scenarios: the Depths' Save: the end didn't go on straight (result {result}); no save screen");
+                return 0;
+            }
             var next = Nemesis.GetVariable(0x27);
+            if (asked)
+            {
+                _log.Info($"remixed scenarios: the Depths' Save opens the save screen before 0x{next:X}");
+                return 1;
+            }
             foreach (var (from, to, mode) in RemixedScenarios.Offers)
             {
                 if ((mode & SaveFirst) == 0 || to != next)

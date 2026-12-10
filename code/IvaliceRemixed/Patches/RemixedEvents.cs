@@ -187,6 +187,8 @@ internal static unsafe class RemixedEvents
                 RemixedScenarios.FlowManagerAt == 0 ? 0 : *(nint*)RemixedScenarios.FlowManagerAt, roster, found));
             _log.Info("new game+ carry: the Depths' New Game+: " + NewGamePlusCarry.PutDepths());
         });
+        // The Depths' Save: the remaster's save screen as the Depths end, in place of the PS1 world map's save.
+        api.AddRoutine(SaveBeforeOffer.DepthsSaveRoutine, SaveBeforeOffer.RequestSave);
         // What a New Game+ carries over, from the title's and the Depths' (the Depths' taken by a routine before the
         // event's clears, put back by the one above).
         try

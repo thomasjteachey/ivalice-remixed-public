@@ -74,6 +74,9 @@ class CaseFailure(RuntimeError):
 # on a black screen, a prompt nobody answers, a world map idle after the scene) then fails in under a minute instead of
 # running out its timeout (batch B, 2026-11-29: three 300 s waits on a black screen, a 120 s one on a Fight/Flee box).
 STALL = 45.0
+# A case's hard limit in seconds (--case-limit; 0: none). A case that needs longer should start nearer what it checks
+# (a scenario straight from the world map, a fixture) rather than play its way there.
+CASE_LIMIT = 300.0
 # Fast-forward wherever it can be (the harness's `speed 5`: the game's ×5 in battles and their events) while a case
 # waits, its shots, films, keys and `wait seconds` at the game's own speed. A case that sets the speed itself (`send
 # speed`) or says `fast-forward off` (one that times the game: a film, say) is left alone; --no-fast-forward for all.
@@ -497,6 +500,7 @@ def run_case(path: Path) -> None:
     log_matches: dict[str, int] = {}
     source_lines = path.read_text(encoding="utf-8").splitlines()
     fast = FAST_FORWARD and not sets_own_speed(source_lines)
+    harness.case_deadline = started + CASE_LIMIT if CASE_LIMIT > 0 else None
     for line_number, source in enumerate(source_lines, 1):
         source = source.strip()
         if not source or source.startswith("#"):
@@ -870,10 +874,13 @@ def run_case(path: Path) -> None:
                 raise CaseFailure(f"unknown command {command!r}")
         except (IndexError, ValueError) as error:
             raise CaseFailure(f"{path}:{line_number}: {error}") from error
+        except harness.CaseTimeLimit as error:
+            raise CaseFailure(f"{case}:{line_number}: {error}, {CASE_LIMIT:g}s") from error
         except CaseFailure as error:
             if str(error).startswith(f"{case}:") or str(error).startswith(str(path)):
                 raise
             raise CaseFailure(f"{case}:{line_number}: {error}") from error
+    harness.case_deadline = None
     print(f"PASS {case}: complete in {time.monotonic() - started:.1f}s")
 
 
@@ -940,6 +947,8 @@ def main() -> int:
                         help="seconds to wait for the started game's world map (more on a busy PC)")
     parser.add_argument("--stall", type=float, default=STALL,
                         help=f"fail a wait once nothing has changed for this many seconds (0: never; {STALL:g} by default)")
+    parser.add_argument("--case-limit", type=float, default=CASE_LIMIT,
+                        help=f"fail a case that runs longer than this many seconds (0: never; {CASE_LIMIT:g} by default)")
     parser.add_argument("--no-fast-forward", action="store_true",
                         help="every wait at the game's own speed (by default a wait runs at x5 where the game can)")
     args = parser.parse_args()
@@ -957,8 +966,9 @@ def main() -> int:
 
 def configure(args: argparse.Namespace) -> None:
     """--stall and --no-fast-forward, for every case of this run."""
-    global STALL, FAST_FORWARD
+    global STALL, FAST_FORWARD, CASE_LIMIT
     STALL = args.stall
+    CASE_LIMIT = args.case_limit
     FAST_FORWARD = not args.no_fast_forward
 
 
@@ -988,6 +998,7 @@ def run_each(args: argparse.Namespace) -> int:
             final_frame(case, "pass")
             verdict = "PASS"
         except (CaseFailure, OSError) as error:
+            harness.case_deadline = None  # the fail frame and the rest still talk to the game
             try:
                 final_frame(case, "fail")
             except Exception as shot_error:  # the game may be gone: the verdict still counts
@@ -1031,6 +1042,7 @@ def run_cases(args: argparse.Namespace) -> int:
             try:
                 run_case(case)
             except CaseFailure:
+                harness.case_deadline = None
                 final_frame(case, "fail")
                 raise
             final_frame(case, "pass")

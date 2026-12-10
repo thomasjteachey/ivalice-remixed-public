@@ -580,6 +580,25 @@ Everything else ReMixed's gameplay changes is ported or settled (Done), or waits
 or the story port (below). The formulas ReMixed rewrote in place were ported on 2026-11-12 (Done; to see in a
 battle, Testing).
 
+- [x] The Depths of Murond's Save went to a black screen for good (a tester, 2026-12-04). ReMixed leaves the Depths for
+  the PS1 world map's save screen, which the remaster doesn't have. The mod now opens the remaster's save screen
+  there, as before 1-A's offer, and the Depths' menu comes back after it. Seen on the laptop (2026-12-09,
+  `tests/quick/depths-save.txt`): Save, the save screen, Back, the Depths' menu again. *small*
+- [x] The Guarded Temple's Automatons spoke in empty bubbles (a tester on 0.9.93). Each of their lines was given its
+  number from a variable that held something else, so every box asked for a line that doesn't exist. Each line now
+  shows the one ReMixed's event names ("INTRUSION DETECTED!", the countdown, the damage reports); no other event
+  has the same slip. Seen on the laptop (2026-12-09, `tests/quick/guarded-temple-lines.txt`). Still different from
+  ReMixed: the bubble has no "Protoworker" name. *small*
+- [ ] Open from the tester's doc (2026-12-09), each tried on the laptop without an answer yet:
+  - Mount Bervenia's random battle draws its map black. The story battle on the same map draws it; a random battle
+    there can't be reached from the test saves (chapter 1), so it needs a chapter 4 save or a way to start one.
+  - The Poachers' Den's Buyback asks "Are you certain you'd rather sell it?" (the Sell list's line) at its confirm
+    (`tests/quick/den-buyback-line.txt` shows it in 2 minutes). The rows' "special" mark isn't what picks the line.
+  - Wiegraf and Meliadoul stay drawn in a pose through their Teleport 2. Ramza drawn as Wiegraf crashes a random
+    battle's load (`tests/quick/teleport-look.txt`), so it needs a story battle with him.
+  - 1-A's last scene at Dorter (Agrias with no sprite, Zalbag's chocobo walking in place): the case reaches it after
+    its battle and a forced defeat (`tests/quick/onea-last-scene-film.txt`, 4-5 minutes), but the defeat landed in
+    one try of three: the Enter presses that wait for the first turn can open the target menu first.
 - [x] Brave Story froze in its seventh round once the enemy's Zalbag fell (a tester, 2026-12-04: he turned to a
   crystal "instead of the next enemy", then no turn list, as if a scene ran). The crystal is ReMixed's: that round
   brings the next enemy in where Elmdor, Celia and Lede fall, but Zalbag's fall plays a short scene that turns his

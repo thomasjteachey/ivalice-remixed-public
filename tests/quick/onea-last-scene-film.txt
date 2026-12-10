@@ -1,0 +1,24 @@
+# 1-A's last scene at Dorter after its battle (ReMixed's 0x119, the mod's scenario 0x2FE, event 766), filmed: a tester
+# on 0.9.92 (New Game+) saw Agrias speak with no sprite, units half drawn and Zalbag's chocobo walking in place. The
+# scene runs only after its battle (0x34B) ends: started alone, 0x2FE sets up as that battle and waits for its win. So
+# the battle is begun and lost at the first turn (its "defeat" choice runs the scene again, as onea-postbattle-0fb-
+# last.txt does), then a frame every 1.5 s until the scene's last line (15). About 4 minutes with the boot.
+#   python -I tools/laptop.py run --as SESSION --restart tests/quick/onea-last-scene-film.txt
+name 1-A's last scene at Dorter, filmed (Agrias and Zalbag's chocobo)
+send testmode record
+wait world depth=1 state=0 timeout=20
+setvar 0x2EC 1
+scenario 0x34B noted
+wait log "formation: screen open" press=RETURN every=2 timeout=100
+formation units=1
+wait unit player=1 present=1 turn=1 press=RETURN every=3 timeout=90
+defeat
+key DOWN wait=1.5
+key DOWN wait=1.5
+key RETURN wait=1.5
+wait seconds 3
+key RETURN wait=1.5
+wait log "event 766 runs again, loaded afresh for its text" press=RETURN every=3 timeout=60
+wait log "event 766.s message 15 shown" press=RETURN every=3 film=scene film_every=1.5 timeout=100
+wait seconds 4
+shot scene-end

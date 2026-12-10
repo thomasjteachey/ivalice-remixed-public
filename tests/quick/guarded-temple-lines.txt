@@ -1,0 +1,26 @@
+# The Guarded Temple's Protoworker lines (a tester on 0.9.93: an empty bubble where ReMixed has "INTRUSION DETECTED!",
+# the self-destruct countdown and the damage reports). ReMixed's 0x0B6 (the mod's 0x1F7) shows them as the Automatons'
+# (units 0x80 and 0x87): its opening's messages 3 and 4, then 5-0xE as the battle goes. Each name is a list word
+# (<E3>8<EB>: Protoworker or Protoconstruct by flag 0xB2), and each MESSAGE's number is patched in from var 0x71 just
+# before it runs (PATCH_NEXT 42 71). Run with
+#   python -I tools/laptop.py run --as SESSION --restart tests/quick/guarded-temple-lines.txt
+name The Guarded Temple's opening lines
+wait world depth=1 state=0 timeout=20
+send trace on
+scenario 0x1F7
+wait log "formation: screen open" timeout=150
+wait seconds 4
+formation units=5
+wait log "condition set 0 fires" timeout=90
+wait seconds 6
+shot opening-1
+key RETURN wait=3
+shot opening-2
+key RETURN wait=3
+shot opening-3
+key RETURN wait=3
+shot opening-4
+key RETURN wait=3
+shot opening-5
+wait seconds 4
+shot opening-6

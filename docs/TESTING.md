@@ -379,7 +379,7 @@ is a 32×18 grid of brightness grabbed every 5 s; idle sprites, water and a bobb
 counts (24 of 255 in a cell), while a camera, a box, text or a fade go over it. On the idle world map the screen doesn't
 count. The failure says what it saw (`stalled: nothing changed for 45 s (..., a black screen): <state>`). Batch B
 (2026-11-29) spent 22 of its 46 minutes running out waits that could no longer match, 15 of them in three 300 s waits on
-the black screen of a stuck event. A battle that goes on without what the case waits for (its enemies gone, the AI
+the black screen of a stuck event. A case also has a hard limit of 300 s from its first line (`--case-limit S`, 0 none): past it the case fails wherever it is, even mid-wait (`harness.case_deadline`, checked by every send, nap and log read). No check should need more than 5 minutes; one that would needs a shortcut (a direct start, a fixture, `send stage`/`poke`) first (2026-12-09: a Dorter replay that played its story battle ran for an hour). A battle that goes on without what the case waits for (its enemies gone, the AI
 playing on) keeps the screen moving, so its wait still runs to its timeout.
 With `--restart-each`, each case's line says how long the restart and the case took (`CASE PASS name (restart 25 s,
 case 80 s)`), and the last line the whole run's minutes and how many of them went to restarts.

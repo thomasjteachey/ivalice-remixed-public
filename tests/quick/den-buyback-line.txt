@@ -1,0 +1,29 @@
+# The tradesman's line over Buyback's amount box (a tester, 2026-12-05: buying back a Ribbon, he says the Sell list's
+# "You know, I could make this into something very special. Are you certain you'd rather sell it?", line 414). Started
+# as den-buyback-menus.txt starts it, straight to Buyback. Run with
+#   python -I tools/laptop.py run --as SESSION --restart --location 9 tests/quick/den-buyback-line.txt
+name The tradesman's line over Buyback's amount box
+wait world depth=1 state=0 timeout=20
+setvar 0x90 1
+send poke +0x11A7A1B 03 02
+expect reply "buyback item 0x09C: 1 in stock" buyback 0x9C 1
+key C wait=0.5
+key RETURN
+wait world depth=2 state=4 timeout=10
+key S times=3 wait=0.6
+key RETURN
+wait log "buyback: the Den in state 0x2A" press=RETURN every=2 timeout=30
+wait log "buyback: the Den in state 0xE" press=RETURN every=2 timeout=60
+wait seconds 2
+key DOWN wait=0.8
+key DOWN wait=0.8
+key RETURN
+wait log "the Den's Buyback list opened with 1 row.s. .0 carcass, 1 gear." timeout=10
+wait seconds 2
+shot buyback
+key RETURN
+wait log "buyback: the Den in state 0x13" timeout=10
+wait seconds 2
+shot amount
+key RETURN wait=2.5
+shot confirm

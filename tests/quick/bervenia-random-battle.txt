@@ -1,0 +1,20 @@
+# A random battle at Mount Bervenia (a tester, 2026-12-04: "Random battle at Mount Bervenia, map is missing": the
+# formation screen's map all black, only its deployment squares). ReMixed reshaped map 75 (REMIXED_MAP_EDITS), and the
+# port draws it with a look built from ReMixed's. Run with
+#   python -I tools/laptop.py run --as SESSION --restart --location 27 tests/quick/bervenia-random-battle.txt
+name A random battle at Mount Bervenia shows its map
+send testmode record
+wait world depth=1 state=0 timeout=20
+# Chapter 4's stage (as mullonde-orlandeau-handoff.txt has it), so the world map shows Mount Bervenia; the map sets its
+# places up again from its menu (Escape twice).
+send stage 0 1810
+key ESCAPE wait=2
+key ESCAPE wait=3
+shot world
+key RETURN
+wait log "reveal treasures: map" press=RETURN every=3 timeout=180
+wait seconds 3
+shot formation
+formation units=1
+wait unit player=1 present=1 turn=1 timeout=300
+shot battle

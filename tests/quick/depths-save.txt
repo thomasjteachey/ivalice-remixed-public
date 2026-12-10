@@ -1,0 +1,37 @@
+# The Depths of Murond's Save (a tester, 2026-12-04: "'Save' from Depths of Murond brings up a black screen and I
+# cannot proceed"). ReMixed's 0x0A3 (the port's 0x1B4) hands on to itself straight (0xCD 81 A3) and leaves for the
+# world map's save (0x43 06); on the PS1 the save screen comes up and the Depths' menu comes back after it. Started
+# as depths-full-roster.txt starts it, from the Tavern's posting (flag 0x2D0): its menu reads Sell Discoveries, Spend
+# CP, Formation, Save, Forbidden Tome, Leave. Run with --restart --location 2:
+#   python -I tools/quick_test.py --restart --location 2 --stop tests/quick/depths-save.txt
+name The Depths of Murond's Save
+wait world depth=1 state=0 timeout=20
+setvar 0x1BB 1
+setvar 0x2D0 1
+scenario 0x1B4
+wait log "scenario 0x1B4 sets up" timeout=60
+wait log "event 436's message 9 shown" press=RETURN every=2 timeout=160
+# The menu types its choices out at the game's own speed, and a key while it types is lost.
+wait seconds 10
+shot depths-menu
+key DOWN wait=0.8
+key DOWN wait=0.8
+key DOWN wait=0.8
+shot on-save
+key RETURN
+wait seconds 5
+shot after-save-1
+wait seconds 6
+shot after-save-2
+wait log "opens the save screen" timeout=20
+wait seconds 3
+shot save-screen
+key ESCAPE wait=2
+wait log "the save screen closed" timeout=20
+wait seconds 4
+shot after-close
+wait log "scenario 0x1B4 sets up" timeout=60
+# The Depths again (its event loaded afresh, so no "message 9 shown"): its menu with no key pressed.
+wait log "event 436 runs again" timeout=60
+wait seconds 10
+shot depths-menu-again

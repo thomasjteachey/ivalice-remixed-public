@@ -1,0 +1,74 @@
+# A teleport's look (a tester on New Game+: Wiegraf, chapter 3, and Meliadoul, chapter 4, "stuck in position when
+# teleporting away", the sprite staying through the disappearance and overlapping the reappearance). ReMixed gives
+# them Teleport 2 (0x1F3; vanilla gives it only to Wiegraf at Riovanes). Ramza drawn as Wiegraf (sprite set 0x1B; his job 0x1B with it crashed the battle's load)
+# before a random battle on Mandalia Plains, alone, with Teleport 2's bit (the battle unit's +0x9D, the PS1's +0x94:
+# 0x04) at his first turn; then he moves two panels by the menus, a frame every 0.15 s. Run with
+#   python -I tools/laptop.py run --as SESSION --restart --location 24 tests/quick/teleport-look.txt
+name A teleport's look
+send testmode record
+wait world depth=1 state=0 timeout=20
+send poke +0x11A7D10 1B
+key RETURN
+wait log "reveal treasures: map" press=RETURN every=3 timeout=180
+formation units=1
+wait unit player=1 present=1 turn=1 timeout=300
+send peek +0x1853CE0 0x200
+send poke +0x1853D7D 04
+wait seconds 3
+shot turn
+key RETURN wait=2
+shot range
+key UP wait=0.6
+key UP wait=0.6
+shot cursor
+key RETURN
+shot move-01
+wait seconds 0.15
+shot move-02
+wait seconds 0.15
+shot move-03
+wait seconds 0.15
+shot move-04
+wait seconds 0.15
+shot move-05
+wait seconds 0.15
+shot move-06
+wait seconds 0.15
+shot move-07
+wait seconds 0.15
+shot move-08
+wait seconds 0.15
+shot move-09
+wait seconds 0.15
+shot move-10
+wait seconds 0.15
+shot move-11
+wait seconds 0.15
+shot move-12
+wait seconds 0.15
+shot move-13
+wait seconds 0.15
+shot move-14
+wait seconds 0.15
+shot move-15
+wait seconds 0.15
+shot move-16
+wait seconds 0.15
+shot move-17
+wait seconds 0.15
+shot move-18
+wait seconds 0.15
+shot move-19
+wait seconds 0.15
+shot move-20
+wait seconds 0.15
+shot move-21
+wait seconds 0.15
+shot move-22
+wait seconds 0.15
+shot move-23
+wait seconds 0.15
+shot move-24
+wait seconds 0.15
+wait seconds 3
+shot after

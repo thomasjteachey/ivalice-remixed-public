@@ -3253,6 +3253,15 @@ REMIXED_SCENARIOS |= DEPTHS_OF_MUROND
 # word is set to the world map's so the scenario end gets as far as the test. The code mod has both numbers too.
 REMASTER_FUNERAL = 0x147
 REGULAR_ENDING = 0x1B8
+# The Depths' Save (its main menu's fourth choice): ReMixed hands on to the Depths again straight (0xCD 81 A3) and
+# leaves for the PS1 world map's save with 0x43 06, its only one; the Depths' menu comes back after the save. The
+# remaster has no such save there: the screen went black for good (a tester, 2026-12-04: "'Save' from Depths of Murond
+# brings up a black screen and I cannot proceed"; seen on the laptop on 0.9.104). The 0x43 06 is a routine of the
+# mod's instead (NATIVE_CALL 0xD2, the code mod's SaveBeforeOffer.RequestSave), and the event ends as its New Game+
+# does; the scenario end, gone on straight, opens the remaster's save screen (the world map's Save, as the save before
+# 1-A's offer, SAVE_FIRST) and the Depths set up again after it.
+DEPTHS_SAVE_ROUTINE = 0x000000D2
+DEPTHS_SAVE = (bytes([0x43, 0x06]), bytes([0xCF]) + DEPTHS_SAVE_ROUTINE.to_bytes(4, "little"))
 # Flag 0x2D0: ReMixed's Bonus Content sets it for whichever entry it starts (WORLD 0x8013E5E8), and the Depths read it as
 # "came from the menu": 0x0A2 shows its credits without asking and goes back to the world map, 0x0A3 lists Leave in
 # place of New Game+, Continue+ and Regular Ending. ReMixed's funeral clears it; the remaster's doesn't, so the code mod
@@ -3635,6 +3644,13 @@ SIDE_CHAPTER_A_MAGES = (bytes.fromhex("ae c1 03 08 00"), SIDE_CHAPTER_A_CARRY_RO
 # its number from var 0x78; the one at its other door has the tail f6 ff).
 KNIGHT_SORRY = bytes.fromhex("10 10 11 08 00 88 00 00 f8 ff f4 ff 00 00 01")
 EVENT_CODE_PATCHES: dict[int, list[tuple[bytes, bytes]]] = {
+    # The Guarded Temple (0x0B6): each of the Automatons' MESSAGEs (3-0xE) has an AlterParameter (0xE6 42 71) before
+    # it that writes var 0x71 over its message number, but nothing in the event sets var 0x71 to one: it still holds
+    # the end of the event's unit loop, 0x80192BCC, so every box asked for message 0x2BCC and showed an empty bubble
+    # with the Automaton's portrait (a tester on 0.9.93; var 0x71 read on the laptop as the first box opened). Each
+    # MESSAGE already names its own line ("INTRUSION DETECTED!", the countdown, the damage reports), so the
+    # AlterParameters go.
+    0x0B6: [(bytes.fromhex("e6 42 71"), b"")],
     # The Shrine Knights' last round: its reinforcement scene brings 0x85-0x87 in, the camera on each in turn (0x1F, the
     # unit and the one to face), and the third names 0x8B, a unit the round hasn't (its first two: 0x85 on 0x85, 0x86 on
     # 0x86). On the remaster that crashed the game (TESTING: shrine-knights-rounds.txt).
@@ -3739,7 +3755,8 @@ EVENT_CODE_PATCHES: dict[int, list[tuple[bytes, bytes]]] = {
             (bytes.fromhex("10 10 03 07 00 01 00 09 00 00 00 00 00 00 00"),
              bytes.fromhex("10 10 03 07 00 01 00 09 00 00 00 00 00 00 00 E5 01 00")),
             # Its Regular Ending: ReMixed's SET var 0x27, 0xFFFF (its staff roll's number), the port's REGULAR_ENDING.
-            (bytes([0xAE, 0x27, 0x00, 0xFF, 0xFF]), bytes([0xAE, 0x27, 0x00]) + REGULAR_ENDING.to_bytes(2, "little"))],
+            (bytes([0xAE, 0x27, 0x00, 0xFF, 0xFF]), bytes([0xAE, 0x27, 0x00]) + REGULAR_ENDING.to_bytes(2, "little")),
+            DEPTHS_SAVE],
     # 0x0EA's opening marks Algus (Ramza in the Algus campaign) and Delita away (roster +0xD0 = 3) and Luso (0xF), so
     # ReMixed's formation leaves out the scene's guests; its Preparation Menu (0x192) and random battles' event (0x191)
     # clear those bits again, and the port ships neither, so the units would stay away for good. The remaster's
@@ -7948,6 +7965,10 @@ def check_algus_campaign(lengths: bytes, presets: bytes) -> str:
             if len(takes) != 1 or len(clears) != 1 or takes[0] != clears[0] + 2:
                 wrong.append(f"{name(theirs)}'s New Game+ doesn't call the mod's routine 0x{DEPTHS_CARRY_ROUTINE:X} "
                              "once, before its first clear (DEPTHS_CARRY): the options and paid maps wouldn't carry over")
+            saves = [k for k, (op, p) in enumerate(listed) if (op, p) == (0xCF, DEPTHS_SAVE_ROUTINE.to_bytes(4, "little"))]
+            if len(saves) != 1 or any(op == 0x43 and p == bytes([0x06]) for op, p in listed):
+                wrong.append(f"{name(theirs)}'s Save doesn't call the mod's routine 0x{DEPTHS_SAVE_ROUTINE:X} once in place "
+                             "of the PS1 world map's save (DEPTHS_SAVE): the screen would go black")
         if theirs in ALGUS_BATTLES:
             loads = [u16(p, 0) for op, p in instructions(c) if op == 0xCE]
             preset = presets[loads[0] * REMIXED_PRESET_BYTES:(loads[0] + 1) * REMIXED_PRESET_BYTES] if loads else None
@@ -12145,7 +12166,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.105"
+RELEASE_VERSION = "0.9.106"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:

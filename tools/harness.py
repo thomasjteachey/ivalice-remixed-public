@@ -253,8 +253,23 @@ def restore_saves(location: int | None = None, new_game_plus: bool = False, clea
     return result
 
 
+class CaseTimeLimit(RuntimeError):
+    """A case ran past its limit (quick_test.py --case-limit, 5 minutes by default)."""
+
+
+# When set (time.monotonic()), the running case's limit: every command, log read and pause checks it, so a wait that
+# can't match (a long timeout, or keys that keep the game "changing" past the stall check) ends the case there.
+case_deadline: float | None = None
+
+
+def check_case_deadline() -> None:
+    if case_deadline is not None and time.monotonic() > case_deadline:
+        raise CaseTimeLimit("the case ran past its time limit (quick_test.py --case-limit)")
+
+
 def send(command: str, timeout: float = 120) -> str:
     """The game's answer to one command."""
+    check_case_deadline()
     deadline = time.time() + timeout
     while True:
         try:
@@ -390,6 +405,7 @@ def stop(_: argparse.Namespace) -> None:
 # ---- steps for battles -------------------------------------------------------------------------------------------
 
 def nap(seconds: float) -> None:
+    check_case_deadline()
     time.sleep(seconds)
 
 
@@ -397,6 +413,7 @@ def log_lines() -> list[str]:
     """The mod's log lines since `start` (the logs that weren't there before it), with the upgrade's trace of a ReMixed
     event's instructions (`send trace on`: "[Event Instruction Upgrade] step 0x1FD op 0x10", its offset 4 past the
     built .e file's)."""
+    check_case_deadline()
     seen = set(json.loads(STATE.read_text())["logs"]) if STATE.exists() else set()
     out = []
     for path in sorted((p for p in LOGS.glob("*.txt") if p.name not in seen), key=lambda p: p.stat().st_mtime):

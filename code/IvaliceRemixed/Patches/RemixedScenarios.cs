@@ -690,8 +690,8 @@ internal static unsafe class RemixedScenarios
                 : $"remixed scenarios: scenario 0x{from:X} isn't in the table; it isn't handed on to 0x{to:X}");
         }
         InstallEnding(image);
-        if (Offers.Exists(o => (o.Mode & SaveBeforeOffer.SaveFirst) != 0))
-            SaveBeforeOffer.Install(game);
+        // The save screen at a scenario's end: before an offer marked so, and for the Depths of Murond's Save.
+        SaveBeforeOffer.Install(game);
         GameSetup = (delegate* unmanaged<long>)game.Hooks.Hook(
             SetupAt, (nint)(delegate* unmanaged<long>)&Setup, "the scenario setup");
         if (OwnEntries.Count > 0 || ReloadEntries.Count > 0)
