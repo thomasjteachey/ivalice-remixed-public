@@ -587,14 +587,27 @@ battle, Testing).
 - [x] The Guarded Temple's Automatons spoke in empty bubbles (a tester on 0.9.93). Each of their lines was given its
   number from a variable that held something else, so every box asked for a line that doesn't exist. Each line now
   shows the one ReMixed's event names ("INTRUSION DETECTED!", the countdown, the damage reports); no other event
-  has the same slip. Seen on the laptop (2026-12-09, `tests/quick/guarded-temple-lines.txt`). Still different from
-  ReMixed: the bubble has no "Protoworker" name. *small*
+  has the same slip. Seen on the laptop (2026-12-09, `tests/quick/guarded-temple-lines.txt`). *small*
 - [x] Mount Bervenia's random battles drew the map black, only the deployment squares on it (a tester, 2026-12-04).
   A random battle lights a battleground for its weather and time, and the port's own look of ReMixed's reshaped
   Mount Bervenia had no lights for that, only the story battle's. It now has the six random-battle lights, tinted as
   the remaster's own Mount Bervenia is. No other random-battle map has a look of the port's. A test can now start a
   random battle on any battleground's map (`send randombattle`). Seen on the laptop (2026-12-10,
   `tests/quick/bervenia-random-battle.txt`, 2.5 minutes). *small*
+- [x] The Guarded Temple's Automaton bubbles had no speaker's name, where ReMixed names them (a tester on 0.9.93).
+  ReMixed fills the name in as the line shows, from a value its event sets just before: "Protoworker" in its PSX
+  script (the name in the tester's paste), "Protoconstruct" in its PSP script, which the port shows everywhere else
+  too (as the remaster's "Construct 8"), so the bubbles say "Protoconstruct"; your call if it should be the PSX
+  name. The build now works that value out and names the line, all 12 of the Automatons' lines. Seen on the laptop
+  (2026-12-10, `tests/quick/guarded-temple-lines.txt`). *small*
+- [x] Lines whose speaker is a party member the scene picks as it runs had no speaker's name: Lionel's gate ("The
+  gate's wide open..." / "Nor have I."), the scene after Bremondt's castle (Reis's "What of Aliste and Bremondt?" and
+  four more), and Dangerous Criminals (Hirame's "Damn the luck!", Wright's "So much for slipping past unnoticed...",
+  the battle's "Those who gave chase...", the party's answers at the doors): 16 lines in 4 events. ReMixed fills
+  these names in as the line shows, as it does the Nemesis's, and the mod now does the same for them. Seen on the
+  laptop (2026-12-10, `tests/quick/slot-speakers-gate.txt`, `slot-speakers-bremondt.txt`,
+  `slot-speakers-criminals.txt`): Ramza and Beowulf at the gate, Reis, Hirame, Wright, and Ramza at the third door.
+  *small*
 - [ ] Open from the tester's doc (2026-12-09), each tried on the laptop without an answer yet:
   - Wiegraf and Meliadoul stay drawn in a pose through their Teleport 2. Ramza drawn as Wiegraf crashes a random
     battle's load (`tests/quick/teleport-look.txt`), so it needs a story battle with him.

@@ -1,0 +1,36 @@
+# Dangerous Criminals (ReMixed's 0x104 and 0x11B, the port's events 885 and 886): lines whose speaker is named by a
+# text value (tools/build_mod.py UNIT_SLOT_SPEAKERS). In the scene, Hirame's "Damn the luck!" (message 7, word
+# 0x4000) and Wright's "So much for slipping past unnoticed..." (8, 0x4001); the battle's first line, "Those who gave
+# chase behind us remain within..." (24, the guest's battle slot | 0x4000), and at the third door (phase 5, Ramza put
+# in it as in dangerous-criminals-door-answer.txt) the party unit's "Uh... greetings?" (29, its slot | 0x4000). 7 gives
+# way to 8 within a second, and a key press runs a battle line on fast, so each box is shot as its text types. The
+# log's "remixed text" lines give the filled names (the first five a run fills, so not 29's); the shots show them over
+# the boxes.
+#   python -I tools/laptop.py run --as SESSION --restart tests/quick/slot-speakers-criminals.txt
+name Dangerous Criminals: the guests' and the party's lines name their speakers
+wait world depth=1 state=0 timeout=30
+copy roster 0 3 sprites=0x1E job=0x1E name_id=0x1E right_hand=0x13
+copy roster 0 7 sprites=0x35 job=0x49 name_id=0x36
+setvar 0x2ED 1
+scenario 0x375
+wait log "text progress: \"Damn the luck!\" typed in full" press=RETURN every=2 timeout=150
+shot scene-7
+wait log "text progress: \"So much for slipping.* starts typing" timeout=10
+shot scene-8
+wait log "formation: screen open" press=RETURN every=2 timeout=120
+formation units=1
+wait log "text progress: \"Those who gave chase.* starts typing" press=RETURN every=3 timeout=180
+shot battle-24
+wait log "event 886.s message (14|37) shown" press=RETURN every=2 timeout=120
+advance opening every=2 shots=0 timeout=60
+expect unit battle_id=0x01 present=1
+poke unit battle_id=0x01 present=1 offset=0x4F hex=0605
+poke unit battle_id=0x01 present=1 offset=0x51 and=7F
+send event 376 5
+wait log "harness runs event 0x376 phase 5" press=RETURN every=3 timeout=60
+wait log "event 886.s message 28 shown" press=RETURN every=3 timeout=90
+wait log "text progress: \"Uh... greetings\?.* starts typing" timeout=20
+shot door-29
+wait log "remixed text: line [0-9]+ \(event 0x375\) shows \"<speaker=\"[^\"]+\">Damn" timeout=5
+wait log "remixed text: line [0-9]+ \(event 0x375\) shows \"<speaker=\"[^\"]+\">So much" timeout=5
+wait log "remixed text: line [0-9]+ \(event 0x376\) shows \"<speaker=\"[^\"]+\">Those who" timeout=5

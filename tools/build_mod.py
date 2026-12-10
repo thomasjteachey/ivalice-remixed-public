@@ -2112,7 +2112,8 @@ CONSTANT_ARITHMETIC = {0xB0: lambda v, c: v + c, 0xB2: lambda v, c: v - c, 0xB4:
 
 
 def message_numbers(code: bytes, lengths: bytes, shown: list[tuple[int, int | None]] | None = None,
-                    choices: dict[int, tuple[int, frozenset[int]]] | None = None) -> dict[int, int | None]:
+                    choices: dict[int, tuple[int, frozenset[int]]] | None = None,
+                    words: dict[int, frozenset[int]] | None = None) -> dict[int, int | None]:
     """The message shown by each MESSAGE (0x10) and 0x51 whose number ReMixed's code writes in as it runs (0xE6), by its
     offset in code (the PS1 layout, SCRIPT_VERSION applied): the constants SET (0xAE), ADD (0xB0) and ZERO (0xBE) put in
     the variable the 0xE6 names, followed through IF/ELSE on a var 0 just set to a constant (both ways after any other
@@ -2126,7 +2127,9 @@ def message_numbers(code: bytes, lengths: bytes, shown: list[tuple[int, int | No
     variable, every message the ways that meet before it can put there; the ways each from where they part, met at the
     ENDIF, the ENDSWITCH or a GOTO's LABEL). 0x09D's SWITCH on who was taken picks Aliste's last words, 19 for Beowulf
     (answer 1) or 33 for Reis (answers 2 and 3), both long lines, and the last CASE's 19 put its later page ("Farewell,
-    Beowulf... my lord...") after 33's first (a tester, 2026-12-03); fitted_boxes pages them by choices."""
+    Beowulf... my lord...") after 33's first (a tester, 2026-12-03); fitted_boxes pages them by choices. words, when
+    given, gets each MESSAGE the run reaches: (its offset: every constant the ways that meet before it put in the first
+    list word, SLOT_WORD_VAR; empty where none is known), which a header slot shows (SLOT_SPEAKERS)."""
     starts, at = [], 0
     while at < len(code):
         starts.append(at)
@@ -2222,6 +2225,8 @@ def message_numbers(code: bytes, lengths: bytes, shown: list[tuple[int, int | No
                         can |= held.get(var, frozenset())
                         if choices is not None and len(can) > 1:
                             choices[at] = (var, frozenset(can))
+                if words is not None and active and op == 0x10:
+                    words[at] = words.get(at, frozenset()) | held.get(SLOT_WORD_VAR, frozenset())
                 if shown is not None and active:
                     shown.append((at, numbers[at] if patched else u16(code, at + (3 if op == 0x10 else 2))))
             elif 0xAC <= op <= 0xBE and active:  # the variable operations
@@ -2424,6 +2429,41 @@ def named_line(speaker: str, text: str) -> tuple[str, str]:
     if "<cursor>" in text and not text.startswith(("<speaker=", "<hidespeaker>")):
         text = f'<speaker="{speaker}">{text}'
     return speaker, text
+
+
+# A speaker's name that ReMixed's line takes from a slot: E3 08 EB F8 E3 00 at its start shows the first list word
+# (SLOT_WORD_VAR, set just before the MESSAGE) + 1 as one of the event's own messages. The Guarded Temple (0x0B6)
+# names its Automatons so, message 1 "Protoworker" for the PSX script and 2 "Protoconstruct" for the PSP one (the
+# event adds flag 0xB2 to the word), and its bubbles showed no name (a tester on 0.9.93, in the doc's ".9.93 UPDATE").
+# Where the event puts one constant there for every MESSAGE that shows the line, the line takes that message's text as
+# its speaker. A word the code can't know, or a unit's (0x40xx, 0x58xx: UNIT_SLOT_SPEAKERS), is left as it was.
+SLOT_WORD_VAR = 0xB00
+
+
+def slot_speakers(code: bytes, lengths: bytes, messages: list[bytes],
+                  lines: list[tuple[str, str]], pages: dict[int, list[int]]) -> tuple[list[tuple[str, str]], int]:
+    """lines with each nameless one whose message's name is a slot (SLOT_WORD_VAR) named by the message the event's
+    constant there picks, its later pages too; and how many took one. code: ReMixed's event code as shipped (the PS1 layout)."""
+    words: dict[int, frozenset[int]] = {}
+    shown: list[tuple[int, int | None]] = []
+    message_numbers(code, lengths, shown, words=words)
+    picks: dict[int, set[int | None]] = {}
+    for at, n in shown:
+        if code[at] == 0x10 and n:
+            picks.setdefault(n, set()).update(words.get(at) or {None})
+    out, named = list(lines), 0
+    for n, message in enumerate(messages, 1):
+        if n > len(out) or out[n - 1][0] or remixed_line(message, slots=True)[0] != SLOT_MESSAGE:
+            continue
+        word = picks.get(n, {None})
+        if len(word) != 1 or None in word or not 0 <= next(iter(word)) < len(messages):
+            continue
+        name = remixed_line(messages[next(iter(word))])[1]
+        if name and SLOT_MESSAGE not in name:
+            for k in [n, *pages.get(n, [])]:
+                out[k - 1] = named_line(name, out[k - 1][1])
+            named += 1
+    return out, named
 
 
 def twin_speakers(lines: list[tuple[str, str]], twins: dict[int, int],
@@ -3462,6 +3502,15 @@ BATTLE_OPENING = (1, 0x1FD, 1)  # a battle's first set: "var 0x1FD = 1 -> its ev
 # the remaster's own lines name their speaker (`<speaker="Marach">` on a line whose Speaker row is "Outland Mage"), and
 # this Speaker row's name where the tag isn't filled in.
 NEMESIS_SPEAKER = "Nemesis"
+# Other events whose speaker is a unit the event picks as it runs, named the same way: 0x09D (the gate's "obvious
+# trap") and 0x0A0 (after the rescue) put a roster slot + 0x5800 in word 0 (a party member with the event's flags),
+# 0x104 (the Order of the Northern Sky) the battle's first two units (0x4000, 0x4001), 0x11B (the two at the door) a
+# battle unit's slot | 0x4000. Their lines showed no speaker's name. The Speaker row's name where the tag isn't filled
+# in: the Nemesis's, else a party member's stand-in. A slot-named speaker in any other event stops the build, unless
+# the event's own constant names it (slot_speakers).
+PARTY_SLOT_SPEAKER = "Ally"
+UNIT_SLOT_SPEAKERS = {0x11D: NEMESIS_SPEAKER, 0x09D: PARTY_SLOT_SPEAKER, 0x0A0: PARTY_SLOT_SPEAKER,
+                      0x104: PARTY_SLOT_SPEAKER, 0x11B: PARTY_SLOT_SPEAKER}
 # ReMixed's dispatch tavern, "Dispatch Missions" (docs/analysis/dispatch-missions-plan.md): its scene 0x0C7 (map 96,
 # battle entry 0x1BA, music 0x21, preset 0xC6) and the events that preset runs by var 0x34 (the six kinds' lists
 # 0x0DF-0x0E4, the menu 0x0E5, sending a group 0x0E6, training and contests 0x0E7, reports 0x0E8, rewards 0x0E9),
@@ -8517,6 +8566,7 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
     graphics_rerouted = 0  # LoadEVTCHR instructions moved to ReMixed-only copies of redrawn graphics
     twin_named = 0  # PSP-script lines named from their PSX twins (script_twins)
     unit_named = 0  # lines neither script names, named by the unit beside them (unit_speakers)
+    slot_named = 0  # lines named by the message their name's slot shows (slot_speakers)
     remounted = 0  # battles whose run seats ReMixed's riders on their mounts (seat_riders)
     mounts_stood = 0  # walked mounts given their anim 2 after their rider's (STOOD_MOUNTS)
     self_patches: dict[int, int] = {}  # event -> PATCH_NEXTs into a SET of their own variable left out
@@ -8881,6 +8931,9 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
             # the twins as the shipped code runs: a patch can change which line a MESSAGE shows (0x11B's KNIGHT_SORRY)
             twins = script_twins(patched_instructions(raw_code, lengths, [*story_reads(theirs)[1:], *patches]), lengths)
             if theirs not in SLOTTED:
+                lines, made = slot_speakers(patched_instructions(raw_code, lengths, [*story_reads(theirs), *patches]),
+                                            lengths, messages, lines, pages)
+                slot_named += made
                 lines, made = twin_speakers(lines, twins, pages)
                 twin_named += made
                 lines, made = unit_speakers(patched_instructions(raw_code, lengths, patches), lengths, lines, pages,
@@ -8930,15 +8983,20 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
             for n in templated:
                 lines.append(lines[n - 1])
                 twins[n] = len(lines)
-        if theirs in NEMESIS_SCENE and lines:  # its speaker named as a line shows (NEMESIS_SPEAKER)
+        if theirs not in SLOTTED and lines and scene is None:  # speakers named as a line shows (UNIT_SLOT_SPEAKERS)
             for n, m in enumerate(messages, 1):
                 if n > len(lines) or remixed_line(m, slots=True)[0] != SLOT_MESSAGE:
                     continue
+                if theirs not in UNIT_SLOT_SPEAKERS:
+                    if lines[n - 1][0]:  # named by the message its slot picks (slot_speakers)
+                        continue
+                    sys.exit(f"ReMixed's event 0x{theirs:X}: line {n}'s speaker is a slot the build can't name "
+                             "(UNIT_SLOT_SPEAKERS)")
                 for k in [n, *pages.get(n, [])]:
-                    lines[k - 1] = (NEMESIS_SPEAKER, lines[k - 1][1])
+                    lines[k - 1] = (UNIT_SLOT_SPEAKERS[theirs], lines[k - 1][1])
                     templated[k] = f'<speaker="{SLOT_MESSAGE}">{lines[k - 1][1]}'
-            if not templated:
-                sys.exit(f"ReMixed's event 0x{theirs:X} has no line its slot names the speaker of (NEMESIS_SPEAKER)")
+            if theirs in UNIT_SLOT_SPEAKERS and not templated:
+                sys.exit(f"ReMixed's event 0x{theirs:X} has no line its slot names the speaker of (UNIT_SLOT_SPEAKERS)")
         if lines:
             first = next_line_id
             next_line_id += len(lines)
@@ -8969,7 +9027,7 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
                                                    | (DEPTHS_INFO if theirs == DEPTHS else set())),
                                     "parts": {str(n): changed_line(theirs, slot_part(m))
                                               for n, m in enumerate(messages, 1)}})
-            elif templated:  # only its speakers' names (NEMESIS_SPEAKER)
+            elif templated:  # only its speakers' names (UNIT_SLOT_SPEAKERS)
                 slot_events.append({"event": ours, "first": first, "lines": {str(n): t for n, t in templated.items()},
                                     "twins": {}, "layout": [], "plain": [], "parts": {}})
         patches = [*story_reads(theirs), *EVENT_CODE_PATCHES.get(theirs, [])]
@@ -9207,6 +9265,7 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
     done.append(f"{graphics_rerouted} LoadEVTCHR instruction(s) routed to ReMixed-only redraws")
     done.append(f"{twin_named} PSP-script line(s) named from their PSX twins")
     done.append(f"{unit_named} line(s) named by the unit whose portrait shows them")
+    done.append(f"{slot_named} line(s) named by the message their name's slot shows")
     done.append(f"{remounted} battle(s) seating ReMixed's riders on their mounts as they begin (seat_riders)")
     done.append(f"{mounts_stood} ridden mount(s) stood still after their walk (STOOD_MOUNTS)")
     done.append(f"{sum(self_patches.values())} PATCH_NEXT(s) into a SET of their own variable left out "
@@ -12275,7 +12334,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.109"
+RELEASE_VERSION = "0.9.110"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:

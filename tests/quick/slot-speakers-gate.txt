@@ -1,0 +1,27 @@
+# Lionel's gate (ReMixed's 0x09D, the port's scenario 0x1D6): its first two lines ("The gate's wide open. I've never
+# seen such an obvious trap." / "Nor have I.") name their speaker by a text value, a roster slot + 0x5800 that the
+# event picks by who was taken at Beowulf's camp (tools/build_mod.py UNIT_SLOT_SPEAKERS). With Reis taken (as in
+# lionel-gate-last-words-1.txt) var 0x15 is 0 and the two are Ramza (unit 3) and Beowulf (0x1F). The log's "remixed
+# text" lines give each filled name; the shots show it over the box.
+#   python -I tools/laptop.py run --as SESSION --restart tests/quick/slot-speakers-gate.txt
+name Lionel's gate: the party's first two lines name their speakers
+wait world depth=1 state=0 timeout=20
+copy roster 0 5 sprites=0x1F job=0x1F name_id=31 right_hand=0x13
+copy roster 0 6 sprites=0x0F job=0x0F name_id=15 right_hand=0x13
+send poke +0x11A7D10 03
+send poke +0x11A8C3E 02
+scenario 0x1D6
+wait log "formation: screen open" timeout=150
+wait seconds 5
+key SPACE wait=1
+wait log "formation: Commence battle\? asked" timeout=15
+wait seconds 4
+key F wait=2
+# The two boxes open about a second apart with no key needed after the formation, and each gives way about a second
+# later (the log names neither as a message shown), so each is shot as its text is typed.
+wait log "text progress: \"The gate's wide open.* starts typing" timeout=150
+shot line-1
+wait log "text progress: \"Nor have I.\" typed in full" timeout=10
+shot line-2
+wait log "remixed text: line [0-9]+ \(event 0x1D6\) shows \"<speaker=\"[^\"]+\">The gate" timeout=5
+wait log "remixed text: line [0-9]+ \(event 0x1D6\) shows \"<speaker=\"[^\"]+\">Nor have I" timeout=5

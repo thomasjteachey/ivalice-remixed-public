@@ -1,0 +1,15 @@
+# The scene after Bremondt's castle (ReMixed's 0x0A0, the port's 435 = 0x1B3): Reis's "What of Aliste and Bremondt?
+# Are they...?" (message 13) names its speaker by a text value, her roster slot + 0x5800, which the event reads as it
+# runs (tools/build_mod.py UNIT_SLOT_SPEAKERS). Var 0x15 is 0 here (Reis was the one taken), the path that shows 13,
+# as in reis-after-bremondt.txt. The log's "remixed text" line gives the filled name; the shot shows it over the box.
+#   python -I tools/laptop.py run --as SESSION --restart tests/quick/slot-speakers-bremondt.txt
+name After Bremondt's castle: Reis's line names her
+wait world depth=1 state=0 timeout=20
+copy roster 0 5 sprites=0x1F job=0x1F name_id=31 right_hand=0x13
+copy roster 0 6 sprites=0x0F job=0x0F name_id=15 right_hand=0x13
+setvar 0x15 0
+scenario 0x1B3
+wait log "text progress: \"What of Aliste and Bremondt\? Are.* starts typing" press=RETURN every=3 timeout=200
+wait seconds 1
+shot line-13
+wait log "remixed text: line [0-9]+ \(event 0x1B3\) shows \"<speaker=\"[^\"]+\">What of Aliste" timeout=5
