@@ -1,0 +1,39 @@
+# The turn list shows both of Two Shots' actions, and names a Jump (asked 2026-12-09: "two shot and two spell should
+# show the first and second action in the turn list"; "jump should show 'jump' in the turn list instead of just the
+# player's portrait"). Run with
+#   python -I tools/quick_test.py --restart --location 24 --stop tests/quick/turn-list-pairs.txt
+# A random battle on Mandalia Plains, one party unit given Two Shots (Charge, 0x08, as its secondary; Two Shots learned;
+# a Hunting Bow). At its turn the first Two Shots is used through `act`; with its menu back, the cursor goes to Charge
+# and Two Shots by keys, where the preview shows the first's row and the second's. The second is then used by keys, and
+# the next unit's turn shows both rows. tests/quick/turn-list-pairs-2.txt goes on in the same battle with Jump.
+name The turn list shows a pair's two actions and names Jump
+send testmode record
+wait world depth=1 state=0 timeout=20
+key RETURN
+wait log "reveal treasures: map" press=RETURN every=3 timeout=180
+formation units=1
+poke unit player=1 present=1 offset=0x13 hex=08
+poke unit player=1 present=1 offset=0xAB or=04
+poke unit player=1 present=1 offset=0x20 hex=5100
+wait unit player=1 present=1 turn=1 timeout=240
+wait seconds 3
+send act 08 195 foe
+wait log "first spell 0x195 keeps the action" timeout=60
+wait seconds 4
+shot after-first
+# The first use shows a one-time tip; then Abilities, Aim (Charge's name here), Two Shots: the preview's rows.
+key RETURN wait=2
+key RETURN wait=1.5
+key DOWN wait=1
+key RETURN wait=1.5
+shot second-preview
+# Two Shots chosen, the cursor three tiles down onto a tile in range, Enter to target and Enter to commit. The facing
+# screen leaves charges off its list, so the facing is confirmed and the next unit's turn shows the committed pair.
+key RETURN wait=1.5
+key DOWN wait=0.6
+key DOWN wait=0.6
+key DOWN wait=1
+key RETURN wait=2
+key RETURN wait=2
+key F wait=1.5
+shot pair-queued

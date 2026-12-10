@@ -1,0 +1,13 @@
+# The second half of turn-list-pairs.txt, run on the same battle (no restart), once a committed pair's rows have been
+# seen (the facing screen leaves charges off its list; the next unit's turn shows them): Jump (0x12) as the secondary,
+# the cursor on Jump previews a row that says "Jump", and its target picked keeps it.
+name The turn list names Jump
+poke unit player=1 present=1 offset=0x13 hex=12
+wait unit player=1 present=1 turn=1 charge=0xFF timeout=300
+wait seconds 4
+key DOWN wait=1
+key RETURN wait=1.5
+key DOWN times=2 wait=1.5
+shot jump-preview
+key RETURN wait=1.5
+shot jump-target

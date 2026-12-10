@@ -760,6 +760,12 @@ battle, Testing).
   the list back with no frame left behind (`Patches/JumpPreview.cs`). Seen in the game (the laptop, 2026-11-30,
   `tests/quick/jump-preview.txt`): no preview on Attack, Ramza's landing on Jump and while aiming, kept back on the
   panel, gone on Attack and in the top menu. *small*
+- [x] The turn list shows both of a pair's actions and names Jump (asked 2026-12-09). Two Spells' and Two Shots'
+  second action waited in the mod's slot, out of the turn list's sight, and a Jump's row showed only the portrait.
+  Now the second gets its own row at the tick it lands; while the second is chosen, the preview shows the first's
+  row too; and a Jump's row says "Jump" (`Patches/TurnOrderPairs.cs`, `Patches/JumpPreview.cs`). Seen in the game
+  (the PC, 2026-12-09, `tests/quick/turn-list-pairs.txt`): the first Two Shots' row, both rows while choosing the
+  second, both on the next unit's turn, and "Jump" with the cursor on Jump and while aiming. *small*
 - [ ] Damage numbers over the units an ability hits (a tester, 2026-11-28: Unholy Sacrifice showed a number over one
   enemy only, though all in its area took damage; Cloud's Limit showed none in his first battle). Not reproduced:
   in random battles on the laptop (`tests/quick/damage-numbers.txt`, 2026-11-28/29) Unholy Sacrifice showed a
@@ -1859,8 +1865,8 @@ or new art, none of which the offline check can exercise; the rules behind them 
   tag as a UI sprite from 0x8015C540, reached from the info window's draw (0x8013527C, every redraw); the remaster's
   window is its own UI, so the label needs a text or icon of the remaster's there (a UI hook, as Reveal Treasures'
   dialog has). Not started.
-- [ ] Two Spells' remaining menu extras: Cancel Casting between the two spells (a new battle-menu command; the remaster
-  has no Cancel Casting) and the second charge in the turn order. The spells themselves work without them. The generic
+- [ ] Two Spells' remaining menu extra: Cancel Casting between the two spells (a new battle-menu command; the remaster
+  has no Cancel Casting). The spells themselves work without it; the second charge's turn-list row is done. The generic
   "readying" notice is hidden between the two spells while normal charging notices remain (2026-11-30, offline
   checked; needs an in-game look).
 - [ ] Previews and markers (turn and charge previews settled: the remaster's turn order shows charges; Move-Find's

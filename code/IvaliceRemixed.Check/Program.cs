@@ -183,6 +183,7 @@ try
         problems += SelfTest.GunSkillRules(game, log);
         problems += SelfTest.DragonTechRules(game, log);
         problems += SelfTest.JumpPreviews(game, log);
+        problems += SelfTest.TurnOrderRows(game, log);
         // Last: its unlock changes the remaster's unlocked-jobs routine, which JobLevelRules checks as it was.
         problems += SelfTest.JobMenuPagesRules(game, log);
     }
@@ -13166,6 +13167,152 @@ internal static unsafe class SelfTest
         savedCommands.CopyTo(new Span<byte>(JumpPreview.Commands, 6));
         System.Runtime.InteropServices.NativeMemory.Free(root);
         System.Runtime.InteropServices.NativeMemory.Free(panel);
+        return failures;
+    }
+
+    /// <summary>The turn order's rows: a Jump named (the row's stub), a pair's second after its first, a preview's first back in.</summary>
+    public static int TurnOrderRows(Game game, Log log)
+    {
+        var failures = 0;
+        void Check(string name, bool ok)
+        {
+            if (!ok) failures++;
+            log.Info($"self-test: turn order rows, {name}{(ok ? "" : ": WRONG")}");
+        }
+        if (JumpPreview.NameAt == 0 || TurnOrderPairs.RowCallAt == 0)
+        {
+            Check("the Jump name or the preview's row isn't installed", false);
+            return failures;
+        }
+        var image = game.Image.ImageStart;
+        var name = (byte*)JumpPreview.NameAt;
+        var nameStub = name + 5 + *(int*)(name + 1);
+        Check($"a row's Jump test (0x{JumpPreview.NameAt - image:X}) jumps to a stub that names skillset 0x12",
+              name[0] == 0xE9 && name[5] == 0x90 && nameStub[0] == 0x40 && nameStub[3] == 0x20 && nameStub[11] == 0xB9 && nameStub[12] == 0x12);
+        var row = (byte*)TurnOrderPairs.RowCallAt;
+        Check($"the preview's row (0x{TurnOrderPairs.RowCallAt - image:X}) calls a stub", row[0] == 0xE8);
+        if (!TwoSpells.Turns)
+        {
+            try
+            {
+                TwoSpells.Install(game);
+            }
+            catch (Exception e)
+            {
+                Check($"Two Spells can't be installed: {e.Message}", false);
+                return failures;
+            }
+        }
+
+        var units = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(Battle.UnitCount * Battle.UnitSize);
+        var list = (byte*)System.Runtime.InteropServices.NativeMemory.Alloc(TurnOrderPairs.Entries * TurnOrderPairs.EntrySize);
+        const int gunner = 3, other = 5;
+        var unit = units + gunner * Battle.UnitSize;
+        for (var k = 0; k < Battle.UnitCount; k++)
+            units[k * Battle.UnitSize + 1] = 0xFF;
+        unit[1] = gunner;
+        units[other * Battle.UnitSize + 1] = other;
+        void Shots(byte* record) { record[0] = gunner; record[1] = 0x09; *(ushort*)(record + 2) = GunSkills.TwoShots; }
+        // The game's list: turns of units 3 and 5 every 3 ticks, unit 3's charge (Two Shots) at a CT, the rest empty.
+        void List(int ct)
+        {
+            new Span<byte>(list, TurnOrderPairs.Entries * TurnOrderPairs.EntrySize).Fill(0xFF);
+            for (var k = 0; k < TurnOrderPairs.Entries; k++)
+                *(ushort*)(list + k * 4 + 2) = 0xFFFF;
+            for (var t = 1; t <= 10; t++)
+            {
+                TurnOrderPairs.InsertRaw(list, (uint)(gunner | (t * 0x300 - 0x80) << 16));
+                TurnOrderPairs.InsertRaw(list, (uint)(other | (t * 0x300 - 0x40) << 16));
+            }
+            if (ct >= 0)
+            {
+                unit[0x18D] = (byte)ct;
+                Shots(unit + 0x1A0);
+                TurnOrderPairs.Insert(list, gunner, unit + 0x1A0, ct * 0x100);
+            }
+        }
+        string Charges()
+        {
+            var rows = new List<string>();
+            for (var k = 0; k < TurnOrderPairs.Entries; k++)
+            {
+                var flags = list[k * 4];
+                if (flags != 0xFF && (flags & TurnOrderPairs.Charge) != 0)
+                    rows.Add($"{k}:{flags:X2} {list[k * 4 + 1]:X2} {*(ushort*)(list + k * 4 + 2) >> 8}");
+            }
+            return string.Join(", ", rows);
+        }
+        void Slot(int ct)
+        {
+            var data = new byte[2 * Battle.UnitCount + Battle.UnitCount * 20];
+            Array.Fill(data, (byte)0xFF, Battle.UnitCount, Battle.UnitCount);
+            if (ct >= 0)
+            {
+                data[Battle.UnitCount + gunner] = (byte)ct;
+                fixed (byte* record = data.AsSpan(2 * Battle.UnitCount + gunner * 20))
+                    Shots(record);
+            }
+            TwoSpells.LoadSlots(data);
+        }
+        try
+        {
+            // The entry the game makes: Two Shots (0x195) is 0x80 | 0x40 | the unit, 0x95; a Jump 0x60 | the unit.
+            var jump = stackalloc byte[4] { gunner, JumpPreview.Skillset, 0x8A, 0x01 };
+            var jumpEntry = TurnOrderPairs.EntryFor(gunner, jump, 0x400);
+            Shots(unit + 0x1A0);
+            var shotEntry = TurnOrderPairs.EntryFor(gunner, unit + 0x1A0, 0x400);
+            Check($"the entries: Two Shots {shotEntry:X8}, a Jump {jumpEntry:X8}", shotEntry == 0x040095C3 && jumpEntry == 0x04000063);
+
+            Slot(7);
+            List(4);
+            TurnOrderPairs.AddSlots(list, units, -1);
+            var later = Charges();
+            Check($"a second Two Shots at CT 7, the first at 4: {later}", later == "2:C3 95 4, 5:C3 95 7");
+            Slot(4);
+            List(4);
+            TurnOrderPairs.AddSlots(list, units, -1);
+            var same = Charges();
+            Check($"both at CT 4, the second a tick later: {same}", same == "2:C3 95 4, 3:C3 95 5");
+            Slot(7);
+            List(4);
+            TurnOrderPairs.AddSlots(list, units, gunner);
+            var skipped = Charges();
+            Check($"a simulated unit's slot is left out: {skipped}", skipped == "2:C3 95 4");
+            Slot(-1);
+            List(-1);
+            TurnOrderPairs.AddSlots(list, units, -1);
+            Check($"no slot, no row: {Charges()}", Charges() == "");
+
+            // Choosing the second (the first, Two Shots at CT 4, is queued): the preview shows both.
+            TwoSpells.SetPair(gunner, 1);
+            string Preview(int b, out int found)
+            {
+                List(-1);
+                unit[0x18D] = 4;
+                Shots(unit + 0x1A0);
+                TurnOrderPairs.BeginBuild(gunner, units);
+                List(b);
+                found = TurnOrderPairs.AddFirst(list, units, gunner, b);
+                TurnOrderPairs.EndBuild(list, units);
+                return Charges();
+            }
+            var earlier = Preview(2, out var foundEarlier);
+            Check($"the second at CT 2, the first at 4: {earlier} (found by CT {foundEarlier})", earlier == "0:C3 95 2, 3:C3 95 4" && foundEarlier == 2);
+            var after = Preview(7, out var foundAfter);
+            Check($"the second at CT 7: {after} (found by CT {foundAfter})", after == "2:C3 95 4, 5:C3 95 7" && foundAfter == 7);
+            var tied = Preview(4, out var foundTied);
+            Check($"the second at CT 4 too: {tied} (found by CT {foundTied}, a tick later)", tied == "2:C3 95 4, 3:C3 95 5" && foundTied == 5);
+            TwoSpells.SetPair(gunner, 0);
+            var single = Preview(7, out _);
+            Check($"no pair, the preview alone: {single}", single == "4:C3 95 7");
+        }
+        finally
+        {
+            TwoSpells.SetPair(gunner, 0);
+            TwoSpells.ResetAll();
+            System.Runtime.InteropServices.NativeMemory.Free(units);
+            System.Runtime.InteropServices.NativeMemory.Free(list);
+        }
         return failures;
     }
 

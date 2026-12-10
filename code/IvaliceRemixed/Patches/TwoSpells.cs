@@ -7,7 +7,8 @@ namespace IvaliceRemixed.Patches;
 /// ReMixed's Two Spells (docs/MECHANICS.md: "Two Spells"; support 0x1D0, the Calculator's innate): the action menu's
 /// extra White and Black Magic commands, the spell limit in those lists, the AI's extra lists, a first spell that
 /// keeps the action, and the second charging slot. The generic charging notice is hidden while choosing the second
-/// spell. Still to come, in the battle menus: Cancel Casting and the turn order's second entry. Installed by <see cref="Supports"/> when the build lists 0x1D0, which it
+/// spell. The turn order's second row is <see cref="TurnOrderPairs"/>'s. Still to come, in the battle menus: Cancel
+/// Casting. Installed by <see cref="Supports"/> when the build lists 0x1D0, which it
 /// holds back until then: 0x1D0 stays vanilla's Gained EXP Up.
 /// </summary>
 /// <remarks>

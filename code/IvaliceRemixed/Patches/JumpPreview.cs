@@ -6,7 +6,8 @@ namespace IvaliceRemixed.Patches;
 /// <summary>
 /// The turn order previews a Jump while it's being chosen, as it does a spell: with the battle menu's cursor on Jump, and
 /// while Jump's target is picked, the list shows where the Jumping unit lands. Installed by <see cref="Rules"/> with
-/// "jump-preview".
+/// "jump-preview". Its rows also name a Jump (<see cref="NameJumps"/>), and with its hook on the list
+/// <see cref="TurnOrderPairs"/> shows both actions of Two Spells and Two Shots.
 /// </summary>
 /// <remarks>
 /// <para>The turn order (0x215E54) asks 0x2333E8 for its list each time it's rebuilt. The remaster previews an action
@@ -114,7 +115,62 @@ internal static unsafe class JumpPreview
         _turnOrder = (delegate* unmanaged<void>)game.Hooks.Hook(
             turnOrder, (nint)(delegate* unmanaged<void>)&TurnOrder, "the turn order");
         BuildAt = build;
+        NameJumps(image);
+        try
+        {
+            TurnOrderPairs.Install(game, (nint)_simulate);
+        }
+        catch (Exception e)
+        {
+            game.Log.Error($"rules: the turn order's rows for Two Spells and Two Shots not applied: {e.Message}");
+        }
     }
+
+    /// <summary>
+    /// A Jump's row in the turn order says "Jump" (the skillset's name, 0xF84F4(0x12), as the unit info names it): the
+    /// row (0x215540) names a charge's ability but leaves a Jump (its entry's 0x20) blank. Its test at 0x2157AE jumps
+    /// here, and a Jump takes the name to the ability's copy (0x2157D8).
+    /// </summary>
+    private static void NameJumps(GameImage image)
+    {
+        // test r12b, dil (0x40, a charge); je; test dil, 0x20; jne skip; …; lea eax, [rcx-0x18A]; cmp eax, (gun skills)
+        var at = image.FindUnique(
+            "41 84 FC 74 43 40 F6 C7 20 75 3D 8B 84 24 ?? ?? ?? ?? 40 F6 C7 80 8D 88 00 01 00 00 0F 44 C8 8D 81 76 FE FF FF 83 F8") + 5;
+        var name = image.FindUnique(
+            "40 53 48 83 EC 20 48 8B 05 ?? ?? ?? ?? 8B D9 48 85 C0 75 20 48 8B 0D ?? ?? ?? ?? 48 85 C9 74 ?? 8D 50 29 E8");
+        var back = at + 6;
+        var skip = at + 6 + 0x3D;
+        var copy = at + 0x2A;
+        if (!new ReadOnlySpan<byte>((void*)copy, 4).SequenceEqual(new byte[] { 0x48, 0x83, 0xC0, 0x08 }))
+            throw new InvalidDataException("the turn order's row: the name's copy isn't the code this DLL expects");
+        var stub = GameImage.AllocateCodeNear(at, 48);
+        byte[] code =
+        [
+            0x40, 0xF6, 0xC7, 0x20,             // test dil, 0x20
+            0x75, 0x05,                         // jne jump
+            0xE9, 0, 0, 0, 0,                   // jmp back
+            0xB9, Skillset, 0, 0, 0,            // jump: mov ecx, 0x12
+            0xE8, 0, 0, 0, 0,                   // call the skillset's name
+            0x48, 0x85, 0xC0,                   // test rax, rax
+            0x0F, 0x84, 0, 0, 0, 0,             // jz skip
+            0xE9, 0, 0, 0, 0,                   // jmp copy
+        ];
+        void Put(int offset, nint target) =>
+            BitConverter.TryWriteBytes(code.AsSpan(offset), checked((int)(target - ((nint)stub + offset + 4))));
+        Put(7, back);
+        Put(17, name);
+        Put(26, skip);
+        Put(31, copy);
+        code.CopyTo(new Span<byte>(stub, code.Length));
+        var jump = new byte[6];
+        jump[0] = 0xE9;
+        BitConverter.TryWriteBytes(jump.AsSpan(1), checked((int)((nint)stub - (at + 5))));
+        jump[5] = 0x90;
+        GameImage.WriteCode(at, jump);
+        NameAt = at;
+    }
+
+    internal static nint NameAt { get; private set; }
 
     /// <summary>The acting unit's battle index when the turn order should preview its Jump, or -1.</summary>
     internal static int Previewed()
@@ -171,6 +227,26 @@ internal static unsafe class JumpPreview
 
     [UnmanagedCallersOnly]
     private static byte Build(int* count, byte* list)
+    {
+        try
+        {
+            TurnOrderPairs.BeginBuild(*_acting, _units);
+        }
+        catch (Exception e)
+        {
+            Failed("the pairs' rows", e);
+        }
+        try
+        {
+            return BuildList(count, list);
+        }
+        finally
+        {
+            TurnOrderPairs.EndBuild(list, _units);
+        }
+    }
+
+    private static byte BuildList(int* count, byte* list)
     {
         try
         {

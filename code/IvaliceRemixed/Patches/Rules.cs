@@ -250,7 +250,7 @@ internal static unsafe class Rules
             try
             {
                 JumpPreview.Install(game);
-                enabled.Add("the turn order previews a Jump while it's chosen");
+                enabled.Add("the turn order previews a Jump while it's chosen, names Jumps, and shows both of a pair's actions");
             }
             catch (Exception e)
             {
