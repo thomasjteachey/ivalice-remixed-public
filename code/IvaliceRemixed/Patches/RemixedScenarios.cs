@@ -109,18 +109,20 @@ internal static unsafe class RemixedScenarios
     // Tavern's scene put away, its state off the stack and the town's entry back. mov [rsp+8], rbx; push rdi;
     // sub rsp, 0x30; call; mov rcx, [the Tavern's scene]; mov edi, 1; mov dl, dil; call.
     internal const string TavernExitPattern = "48 89 5C 24 08 57 48 83 EC 30 E8 ?? ?? ?? ?? 48 8B 0D ?? ?? ?? ?? BF 01 00 00 00 40 8A D7 E8";
-    // 0x1D1EAC: a widget hidden (its node at +0x18 turned off). push rbx; sub rsp, 0x20; mov rbx, [rcx+0x18];
-    // test rbx, rbx; je; cmp byte [rbx+0x4a], 0; je; mov word [rcx+0x2a], 0x100.
-    internal const string HideWidgetPattern = "40 53 48 83 EC 20 48 8B 59 18 48 85 DB 74 28 80 7B 4A 00 74 06 66 C7 41 2A 00 01";
+    // The Tavern screen isn't hidden first. 0x1D1EAC hides an addon (its root node at +0x18); the Tavern screen
+    // ([[0x3CD9DA8] + 0x10] + 0x148) is an agent, UIAgentFFTOBar, whose +0x10/+0x18/+0x20 is its vector of addons
+    // (0x1D16C4 pushes them), so +0x18 is that vector's end and the call read the heap past it as a node. Mostly that
+    // memory's +0x4A was 0 and nothing happened; otherwise it walked garbage and the game closed, an access
+    // violation at exe+0x3F9DA9 under 0x3F93F8 (a tester's report on 0.9.113, 2026-12-13: "sometimes when I try to
+    // accept Rendezvous missions"). The exit below closes the Tavern without it, as the tests filmed.
     private static delegate* unmanaged<int, long, void> _tavernPanel;
     private static delegate* unmanaged<void> _tavernExit;
-    private static delegate* unmanaged<nint, void> _hideWidget;
     /// <summary>The town's entry (0x344B68, the location; the Tavern's exit calls it at +0xE9): the town menu set up
     /// and its state pushed. Passed over while a mission leaves the Tavern (<see cref="_skipTownEntry"/>).</summary>
     private static delegate* unmanaged<uint, void> _townEntry;
     private static bool _skipTownEntry;
     internal const int TownEntryCall = 0xE9;
-    internal static bool CanLeaveTavern => _tavernPanel != null && _tavernExit != null && _hideWidget != null && _townEntry != null;
+    internal static bool CanLeaveTavern => _tavernPanel != null && _tavernExit != null && _townEntry != null;
 
     private static void FindTavernExit(Game game)
     {
@@ -130,7 +132,6 @@ internal static unsafe class RemixedScenarios
             _tavernPanel = (delegate* unmanaged<int, long, void>)image.FindUnique(TavernPanelPattern);
             var exit = image.FindUnique(TavernExitPattern);
             _tavernExit = (delegate* unmanaged<void>)exit;
-            _hideWidget = (delegate* unmanaged<nint, void>)image.FindUnique(HideWidgetPattern);
             var call = exit + TownEntryCall;
             var entry = *(byte*)call == 0xE8 ? GameImage.Rip(call, 1, 5) : 0;
             if (entry == 0 || (*(uint*)entry & 0xFFFFFF) != 0xC48B48) // mov rax, rsp
@@ -164,7 +165,7 @@ internal static unsafe class RemixedScenarios
     }
 
     /// <summary>A mission accepted in the Tavern starts its battle from there in one world frame, not backing out
-    /// through the Tavern's screens: the Tavern screen fades out (hidden), its text panel closes, the rumor list's state
+    /// through the Tavern's screens: its text panel closes, the rumor list's state
     /// comes off the world map's stack and the Tavern state's own exit runs (0x2D50E4) with the town's menu not set up
     /// again and the Missions list's texts and filter put back (as the Tavern's farewell does), then the battle starts as a story event does, with the cut (<see cref="WorldStartMode"/>; the map's spin
     /// needs the map drawn, which it isn't behind a town). Without the exit the Tavern's screen came back over the
@@ -173,11 +174,8 @@ internal static unsafe class RemixedScenarios
     {
         Leaving = -1;
         var screen = TavernStorage.BarScreenObject();
-        var node = screen == 0 ? 0 : *(nint*)(screen + 0x18);
         _log.Info($"missions: leaving the Tavern for the battle ({WorldStack()}, the Tavern screen 0x{screen:X} in state "
                   + $"{(screen == 0 ? -1 : *(int*)(screen + 0x98))})");
-        if (screen != 0 && node != 0)
-            _hideWidget(screen);
         _tavernPanel(-1, -1);
         TavernStorage.ListLeft(); // as the Tavern's farewell, which this leave doesn't pass through, does
         if (*WorldDepth > 0 && WorldStates[*WorldDepth - 1] == RumorListState)
