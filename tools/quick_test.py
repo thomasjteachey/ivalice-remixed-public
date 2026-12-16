@@ -51,6 +51,8 @@ Start or restart the hidden game and print strict PASS/FAIL lines:
 from __future__ import annotations
 
 import argparse
+import json
+import os
 import re
 import shlex
 import sys
@@ -491,7 +493,55 @@ def path_name(path: Path) -> str:
 SNAPSHOT_KEEPERS = {"expect", "shot", "show"}  # commands after which a wait's listing still holds (run_case)
 
 
+# The mod's Config.json as it was before a case's `config` step changed it, put back as the case ends.
+_config_kept: tuple[Path, bytes | None] | None = None
+
+
+def mod_config_path() -> Path:
+    """The mod's own settings file, where Reloaded-II's Configure Mod saves them."""
+    settings = json.loads((Path(os.environ["APPDATA"]) / "Reloaded-Mod-Loader-II" / "ReloadedII.json")
+                          .read_text(encoding="utf-8-sig"))
+    return Path(settings["ModUserConfigDirectory"]) / harness.MOD_ID / "Config.json"
+
+
+def set_mod_config(name: str, text: str) -> None:
+    """`config NAME VALUE`: one setting in the mod's real Config.json, as Configure Mod saves it with the game open (the
+    mod reads the file again: Options.RefreshSettings), not the harness's `option` for the run only. Kept as it was
+    and put back as the case ends."""
+    global _config_kept
+    path = mod_config_path()
+    if _config_kept is None:
+        _config_kept = (path, path.read_bytes() if path.exists() else None)
+    value: object = {"true": True, "false": False}.get(text.lower(), text)
+    if isinstance(value, str) and re.fullmatch(r"-?(0x[0-9a-fA-F]+|\d+)", value):
+        value = int(value, 0)
+    data = json.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else {}
+    data[name] = value
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+
+def restore_mod_config() -> None:
+    global _config_kept
+    if _config_kept is None:
+        return
+    path, kept = _config_kept
+    _config_kept = None
+    if kept is None:
+        path.unlink(missing_ok=True)
+    else:
+        path.write_bytes(kept)
+    print(f"  {path.name} put back as it was")
+
+
 def run_case(path: Path) -> None:
+    try:
+        run_case_steps(path)
+    finally:
+        restore_mod_config()
+
+
+def run_case_steps(path: Path) -> None:
     case_file = path
     case = path.stem
     started = time.monotonic()
@@ -720,6 +770,16 @@ def run_case(path: Path) -> None:
                     print(f"PASS {case}: peek {args[1]} = {wanted.hex(' ')}")
                 elif kind == "seconds":
                     time.sleep(float(args[1]))
+                elif kind == "lit":
+                    # wait lit [timeout=S]: until the window shows more than a black screen (a slow boot's version
+                    # select or title: a fixed wait sent its keys at black frames, 2026-12-16), no keys sent.
+                    timeout = float(next((a.split("=", 1)[1] for a in args[1:] if a.startswith("timeout=")), "240"))
+                    until = time.monotonic() + timeout
+                    while not ((frame := harness.frame_luma()) and sum(v > 24 for v in frame) >= 3):
+                        if time.monotonic() > until:
+                            raise CaseFailure(f"the screen stayed black for {timeout:g}s")
+                        time.sleep(1)
+                    print(f"PASS {case}: the screen is lit")
                 elif kind == "event":
                     # wait event none timeout=S: until no event runs (one that holds on a line fails it), no keys sent.
                     timeout = float(next((a.split("=", 1)[1] for a in args[2:] if a.startswith("timeout=")), "60"))
@@ -754,7 +814,10 @@ def run_case(path: Path) -> None:
                             time.sleep(0.5)
                     print(f"PASS {case}: var 0x{variable:X} came to 0x{expected:X}")
                 else:
-                    raise CaseFailure("wait supports unit, entry, log, peek, var, world, event, or seconds")
+                    raise CaseFailure("wait supports unit, entry, log, peek, var, world, event, lit, or seconds")
+            elif command == "config":
+                set_mod_config(args[0], args[1])
+                print(f"  {args[0]} = {args[1]} in the mod's Config.json")
             elif command == "fast-forward":
                 pass  # `fast-forward off`: this case's waits at the game's own speed (read before the case runs)
             elif command == "key":
@@ -885,7 +948,8 @@ def run_case(path: Path) -> None:
 
 
 def start_game(location: int | None = None, boot_timeout: float = 160, new_game_plus: bool = False,
-               title: bool = False, keep_saves: bool = False, cleared: str | None = None) -> None:
+               title: bool = False, keep_saves: bool = False, cleared: str | None = None,
+               no_saves: bool = False) -> None:
     """Start the hidden game from the clean save and wait for its world map; with title, leave it at the title (no
     autopilot to the world map: the title's own cases, such as tests/quick/title-plaque.txt); with keep_saves, from the
     saves as the last run left them."""
@@ -895,7 +959,7 @@ def start_game(location: int | None = None, boot_timeout: float = 160, new_game_
         return
     args = argparse.Namespace(world=not title, script=None, timeout=120.0, keep_saves=keep_saves, location=location,
                               new_game_plus=new_game_plus, until_loaded=keep_saves, cleared=cleared,
-                              boot=boot_timeout)
+                              boot=boot_timeout, no_saves=no_saves)
     harness.start(args)
     if title:
         return
@@ -941,6 +1005,8 @@ def main() -> int:
     parser.add_argument("--cleared", nargs="?", const="", metavar="ID=VALUE,...",
                         help="start the save as a cleared game (the title's New Game+ lists it), with these event "
                              "variables and flags in it (harness.py start --cleared)")
+    parser.add_argument("--no-saves", action="store_true",
+                        help="with --title: no saves for the run, so the title has no Continue and Enter is New Game")
     parser.add_argument("--keep-saves", action="store_true",
                         help="start from the saves as the last run left them (one it made itself loads with Continue)")
     parser.add_argument("--boot-timeout", type=float, default=160,
@@ -1035,7 +1101,8 @@ def run_cases(args: argparse.Namespace) -> int:
             if problem:
                 raise CaseFailure(f"the old game could not be stopped: {problem}")
         if args.start or args.restart:
-            start_game(args.location, args.boot_timeout, args.new_game_plus, args.title, args.keep_saves, args.cleared)
+            start_game(args.location, args.boot_timeout, args.new_game_plus, args.title, args.keep_saves, args.cleared,
+                       args.no_saves)
         elif not harness.answering():
             raise CaseFailure("no warm harness game; pass --start")
         for case in args.cases:

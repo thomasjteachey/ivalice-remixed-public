@@ -1,0 +1,13 @@
+# Goes on from argath-new-game-title.txt in the same game: the opening at Orbonne, its chapel (the remaster's scenario
+# 2, ReMixed's 0x001) hands on to the Argath campaign's tunnel (ReMixed's 0x0FD, the mod's 0x300) in place of the first
+# battle. The setting is written to Config.json again (the case before put it back), before the chapel sets up.
+name The new game's chapel goes on to the Argath campaign's tunnel
+config ArgathCampaign true
+send speed 5
+wait log "scenario 0x2 with Ramza named .* and the Argath campaign setting on hands on to 0x300" press=RETURN every=2 timeout=200
+send speed 1
+film chapel 20 every=4
+send speed 5
+wait log "scenario 0x300 sets" press=RETURN every=2 timeout=150
+send speed 1
+film tunnel 25 every=5

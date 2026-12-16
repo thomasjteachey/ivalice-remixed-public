@@ -1,0 +1,14 @@
+# A new game with the Argath campaign setting on starts without the remaster's prologue movie (the narration over
+# Ramza's figure: none of ReMixed's; the user, 2026-12-16: "skip the intro for argath, start it at the chapel") and
+# opens on the chapel at Orbonne. The setting goes into the mod's real Config.json with the game open, as Configure Mod
+# saves it. Started with no saves, so the title has no Continue and Enter alone goes from the version select through
+# New Game and its questions (about 2.5 minutes). Config.json is put back as the case ends; the next case,
+# argath-new-game-chapel.txt, goes on in the same game from the chapel to the tunnel. Run with
+#   python -I tools/quick_test.py --restart --title --no-saves --stop tests/quick/argath-new-game-title.txt tests/quick/argath-new-game-chapel.txt
+name A new game with the Argath campaign skips the prologue movie
+fast-forward off
+config ArgathCampaign true
+wait log "argath opening: a new game asks for its prologue \(movie 1\); the Argath campaign leaves it out" press=RETURN every=3 timeout=240 stall=0
+expect log-count "options: Config.json changed; .*argath campaign True" 1 1
+expect log-count "argath opening: a new game asks for its prologue" 1 1
+film opening 30 every=5

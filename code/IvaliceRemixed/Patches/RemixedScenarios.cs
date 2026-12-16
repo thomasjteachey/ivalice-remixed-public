@@ -695,6 +695,7 @@ internal static unsafe class RemixedScenarios
         InstallEnding(image);
         // The save screen at a scenario's end: before an offer marked so, and for the Depths of Murond's Save.
         SaveBeforeOffer.Install(game);
+        ArgathOpening.Install(game);
         GameSetup = (delegate* unmanaged<long>)game.Hooks.Hook(
             SetupAt, (nint)(delegate* unmanaged<long>)&Setup, "the scenario setup");
         if (OwnEntries.Count > 0 || ReloadEntries.Count > 0)

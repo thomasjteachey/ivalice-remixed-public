@@ -214,9 +214,10 @@ def patch_packed_save(path: Path, patch) -> int:
     return changed
 
 
-def restore_saves(location: int | None = None, new_game_plus: bool = False, cleared: str | None = None) -> str:
+def restore_saves(location: int | None = None, new_game_plus: bool = False, cleared: str | None = None,
+                  no_saves: bool = False) -> str:
     """The save folder as START_SAVES has it, optionally relocated or made a New Game+ only in its disposable restored
-    copy."""
+    copy; with no_saves, its saves set aside for the run (a title with no Continue: Enter is New Game)."""
     folders = [p for p in SAVES.iterdir() if p.is_dir()] if SAVES.exists() else []
     if len(folders) != 1:
         if location is not None or new_game_plus:
@@ -229,6 +230,7 @@ def restore_saves(location: int | None = None, new_game_plus: bool = False, clea
     else:
         for path in START_SAVES.iterdir():
             shutil.copy2(path, folder / path.name)
+            (folder / f"{path.name}.harness-disabled").unlink(missing_ok=True)
         result = f"saves put back from {START_SAVES}"
     if location is not None:
         if not 0 <= location <= 255:
@@ -243,6 +245,11 @@ def restore_saves(location: int | None = None, new_game_plus: bool = False, clea
         changed = patch_packed_save(folder / "enhanced.png", lambda data: patch_save_data_cleared(data, variables))
         result += f"; {changed} manual slot(s) made a cleared game with {len(variables)} variable(s) set"
         new_game_plus = True  # the autosave goes aside too: the title's lists show the manual slots
+    if no_saves:
+        for name in ("enhanced.png", "autoenhanced.png"):
+            if (folder / name).exists():
+                (folder / name).replace(folder / f"{name}.harness-disabled")
+        return result + " (no saves for this run: the title's Enter is New Game)"
     if location is not None or new_game_plus:
         auto = folder / "autoenhanced.png"
         if auto.exists():
@@ -308,10 +315,12 @@ def start(args: argparse.Namespace) -> None:
     (mod / "crash.txt").unlink(missing_ok=True)
     new_game_plus = getattr(args, "new_game_plus", False)
     cleared = getattr(args, "cleared", None)
-    if args.keep_saves and (args.location is not None or new_game_plus or cleared is not None):
-        sys.exit("--location, --new-game-plus and --cleared need the disposable restored save; remove --keep-saves")
+    no_saves = getattr(args, "no_saves", False)
+    if args.keep_saves and (args.location is not None or new_game_plus or cleared is not None or no_saves):
+        sys.exit("--location, --new-game-plus, --cleared and --no-saves need the disposable restored save; "
+                 "remove --keep-saves")
     if not args.keep_saves:
-        print(restore_saves(args.location, new_game_plus, cleared))
+        print(restore_saves(args.location, new_game_plus, cleared, no_saves))
     if args.script:
         shutil.copy(args.script, mod / "autopilot.txt")
     else:
@@ -1426,6 +1435,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--cleared", nargs="?", const="", metavar="ID=VALUE,...",
                    help="make the disposable restored manual save a cleared game (the title's New Game+ lists it), "
                         "with these event variables and flags in it")
+    p.add_argument("--no-saves", action="store_true",
+                   help="set the restored saves aside for the run: a title with no Continue, so Enter is New Game")
     p = sub.add_parser("send")
     p.add_argument("command", nargs="+")
     p = sub.add_parser("shot")

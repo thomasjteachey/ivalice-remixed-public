@@ -1,0 +1,23 @@
+# The Argath campaign's start, the way a player turns it on (a Nexus player, 2026-12-14: "Argath campaign" ticked
+# under Configure Mod -> Story, a new game, and the normal opening: Orbonne, Ramza's flashback, Gariland). In ReMixed
+# the opening's chapel (its 0x001) hands on to the tunnel (0x0FD) for a Ramza named Algus or Argath, in place of the
+# Orbonne battle; the port decides it as the remaster's chapel, scenario 2, sets up (RemixedScenarios, NamedHandOffs).
+# The remaster's new-game prologue before it (the narration) has no part in it, so the chapel is started straight from
+# the test save's world map. The setting goes into the mod's real Config.json with the game open (`config`, as
+# Configure Mod saves it; the mod reads the file again, Options.RefreshSettings), not the harness's `option`. The
+# chapel must then hand on to the campaign's tunnel (the mod's 0x300) instead of the first battle (3). Config.json is
+# put back as the case ends. Run with
+#   python -I tools/quick_test.py --restart --stop tests/quick/argath-new-game.txt
+name The chapel with the Argath campaign setting goes on to the tunnel
+wait world depth=1 state=0 timeout=20
+config ArgathCampaign true
+wait seconds 2
+scenario 2 event=2
+wait log "scenario 0x2 with Ramza named" timeout=60
+expect log-count "options: Config.json changed; .*argath campaign True" 1 1
+expect log-count "scenario 0x2 with Ramza named .* and the Argath campaign setting on hands on to 0x300" 1 1
+wait seconds 6
+shot chapel
+wait log "scenario 0x300 sets" press=RETURN every=2 timeout=200
+wait seconds 6
+shot tunnel
