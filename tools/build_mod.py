@@ -1773,10 +1773,21 @@ OPTIONS_PAGE = [
          "speed's button switches to it).\nFor every save: kept in the mod's settings.",
          [("Hold", "While held"), ("Toggle", "Press on, press off")]),
     ]),
+    # For testers only (OPTIONS_PAGE_TESTERS): the Argath campaign (Options.ArgathCampaign), on the tab too (asked
+    # 2026-12-17: "it should only be in the remixed options for testers", shown with Test mode on). Read as a new game
+    # starts, so set it before New Game.
+    ("Testing", [
+        ("ArgathCampaign", "Argath Campaign",
+         "ReMixed's secret campaign, played as Argath. A new game skips the opening narration, and the chapel at "
+         "Orbonne goes on to it.\nNew games only. For every save: kept in the mod's settings.",
+         [(False, "Off"), (True, "On")]),
+    ]),
 ]
 # Options the mod keeps in its settings (Config.json) for every save rather than in the save, which the page changes
 # there.
-OPTIONS_PAGE_MOD = {"FastForward"}
+OPTIONS_PAGE_MOD = {"FastForward", "ArgathCampaign"}
+# Groups listed only while the mod's Test mode is on (the code mod's OptionsPage), for testers; they come last.
+OPTIONS_PAGE_TESTERS = {"Testing"}
 
 
 def options_page(first_text: int) -> tuple[dict[int, str], dict, dict]:
@@ -1801,7 +1812,7 @@ def options_page(first_text: int) -> tuple[dict[int, str], dict, dict]:
             listed.append({"setting": setting, "name": text(name), "description": text(description),
                            "choices": [{"value": value, "text": text(label)} for value, label in choices]}
                           | ({"mod": True} if setting in OPTIONS_PAGE_MOD else {}))
-        groups.append({"name": text(group), "options": listed})
+        groups.append({"name": text(group), "options": listed} | ({"testers": True} if group in OPTIONS_PAGE_TESTERS else {}))
     category = {"DLCFlags": 0, "ConfigItemIds": "[" + ",".join(map(str, OPTIONS_PAGE_SLOTS)) + "]", "NameUIId": tab}
     listing = {"category": OPTIONS_PAGE_CATEGORY, "slots": OPTIONS_PAGE_SLOTS, "menu": menu, "other": other,
                "groups": groups}
@@ -12333,7 +12344,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.115"
+RELEASE_VERSION = "0.9.116"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:

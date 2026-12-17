@@ -85,7 +85,8 @@ internal static unsafe class OptionsPage
     /// <summary>An option of the page; <see cref="Mod"/>: kept in the mod's settings (Config.json) for every save, not
     /// in the save (Controls → Fast-forward).</summary>
     internal sealed record Option(PropertyInfo Setting, int Name, int Description, Choice[] Choices, bool Mod = false);
-    internal sealed record Group(int Name, Option[] Options);
+    /// <summary>A group of the menu row; one for testers (<see cref="Listed"/>) is listed only with Test mode on.</summary>
+    internal sealed record Group(int Name, Option[] Options, bool Testers = false);
     internal sealed record Page(int Category, int[] Slots, int MenuName, int MenuDescription, int Other, Group[] Groups);
 
     public static void Install(Game game, string path)
@@ -142,7 +143,10 @@ internal static unsafe class OptionsPage
                 options.Add(new Option(setting, o.GetProperty("name").GetInt32(), o.GetProperty("description").GetInt32(),
                                        choices, mod));
             }
-            groups.Add(new Group(g.GetProperty("name").GetInt32(), options.ToArray()));
+            var testers = g.TryGetProperty("testers", out var t) && t.GetBoolean();
+            if (!testers && groups.Any(x => x.Testers))
+                throw new InvalidDataException("the options page's groups for testers must come last");
+            groups.Add(new Group(g.GetProperty("name").GetInt32(), options.ToArray(), testers));
         }
         var slots = root.GetProperty("slots").EnumerateArray().Select(s => s.GetInt32()).ToArray();
         if (groups.Count is 0 or > MaxChoices || groups.Any(g => g.Options.Length is 0 || g.Options.Length >= slots.Length))
@@ -239,6 +243,20 @@ internal static unsafe class OptionsPage
         }
     }
 
+    /// <summary>How many of the page's groups the menu row lists: the testers' groups (last) only while the mod's Test
+    /// mode is on (asked 2026-12-17: the Argath campaign "should only be in the remixed options for testers").</summary>
+    private static int Listed =>
+        Options.Settings.TestMode != Options.TestModeRule.Off ? _page.Groups.Length : _page.Groups.Count(g => !g.Testers);
+
+    /// <summary>The group shown, back to the first if it isn't listed (Test mode turned off since).</summary>
+    private static void KeepListed()
+    {
+        if (_group < Listed)
+            return;
+        _group = 0;
+        Layout();
+    }
+
     /// <summary>The screen's row builder hands its list the count of the rows it added: none for the mod's tab, whose
     /// item ids it doesn't know, so they go in here.</summary>
     [UnmanagedCallersOnly]
@@ -249,6 +267,7 @@ internal static unsafe class OptionsPage
             var screen = _screen;
             if (_ready && screen != 0 && list == screen + List && Shown(screen))
             {
+                KeepListed();
                 count = 1 + _page.Groups[_group].Options.Length;
                 for (var k = 0; k < count; k++)
                     *(int*)(screen + RowItems + k * 4) = _page.Slots[k];
@@ -324,9 +343,10 @@ internal static unsafe class OptionsPage
         Option? option = null;
         int current;
         var shown = new List<int>();
+        KeepListed();
         if (at == 0)
         {
-            shown.AddRange(_page.Groups.Select(g => g.Name));
+            shown.AddRange(_page.Groups.Take(Listed).Select(g => g.Name));
             current = _group;
         }
         else
@@ -373,7 +393,7 @@ internal static unsafe class OptionsPage
             _group = picked;
             Layout();
             _buildTab(screen, *(int*)(screen + Tab)); // the group's rows, as a tab switch builds them
-            _log.Info($"options page: showing group {_group + 1} of {_page.Groups.Length}");
+            _log.Info($"options page: showing group {_group + 1} of {Listed}");
         }
         else if (picked < option.Choices.Length && option.Mod)
         {

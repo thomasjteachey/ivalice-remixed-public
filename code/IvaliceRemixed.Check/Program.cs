@@ -11687,11 +11687,16 @@ internal static unsafe class SelfTest
         var custom = new Options { JpGain = 37 };
         Check("a setting none of the choices has (set in the mod's settings) has no index",
               OptionsPage.Current(options.First(o => o.Setting.Name == nameof(Options.JpGain)), custom) == -1);
-        // Only Controls → Fast-forward is kept in the mod's settings, rather than a save.
-        string[] modKept = [nameof(Options.FastForward)];
-        Check("only Controls → Fast-forward is kept for every save (in the mod's settings), not in the save",
+        // Only Controls → Fast-forward and Testing → Argath Campaign are kept in the mod's settings, rather than a save.
+        string[] modKept = [nameof(Options.FastForward), nameof(Options.ArgathCampaign)];
+        Check("only Controls → Fast-forward and Testing → Argath Campaign are kept for every save (in the mod's settings), not in the save",
               options.Where(o => o.Mod).Select(o => o.Setting.Name).SequenceEqual(
                   modKept.Where(name => options.Any(o => o.Setting.Name == name))));
+        // The testers' groups (Testing → Argath Campaign) come last, listed only with Test mode on.
+        Check("the testers' groups are Testing alone, after the others",
+              page.Groups.Where(g => g.Testers).SelectMany(g => g.Options).Select(o => o.Setting.Name)
+                  .SequenceEqual([nameof(Options.ArgathCampaign)]) &&
+              page.Groups.SkipWhile(g => !g.Testers).All(g => g.Testers) || !page.Groups.Any(g => g.Testers));
         var fastForward = options.FirstOrDefault(o => o.Setting.Name == nameof(Options.FastForward));
         if (fastForward == null)
             log.Info("self-test: options page, this list has no Controls group (one from before it; a full build adds it)");
