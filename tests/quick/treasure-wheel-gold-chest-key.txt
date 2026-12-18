@@ -1,0 +1,27 @@
+# The Treasure Wheel's gold chest from the keyboard: its "Press <keyicon=menu> to pay gil" (Triangle, the remaster's
+# "menu" action) drew a blank and no key took it, as the remaster gave "menu" no keyboard key (a tester on 0.9.116).
+# The build gives it M (build_mod.py MENU_KEY). The Wheel is started straight from the world map with chapter 4's
+# progress (var 0x6E), Chocobo Defense's loot set (var 0x15) and 60,000 gil (var 0x2C): its feature box, typed at the
+# game's own speed (fast-forward rushes it by), is shot for M's icon; M on the first chest opens the odds box, and Yes
+# charges exactly 25,000.
+#   python -I tools/quick_test.py --start --location 2 --stop tests/quick/treasure-wheel-gold-chest-key.txt
+name The Treasure Wheel takes a Gold Chest attempt from M
+fast-forward off
+wait world depth=1 state=0 timeout=20
+setvar 0x6E 41
+setvar 0x15 0x19B
+setvar 0x2C 60000
+scenario 0x368
+wait log "event 0x368\) shows .Chapter 4 Feature:" timeout=60
+wait seconds 6
+shot feature-key-icon
+wait log "event 0x368\) shows .Weapon" press=RETURN every=6 timeout=30
+wait seconds 2
+key M
+wait log "tall menus: a box of 6 lines in window 1" timeout=12
+wait seconds 20
+shot gold-chest-odds
+expect var 0x2C 60000
+key DOWN wait=0.5
+key RETURN wait=4
+expect var 0x2C 35000

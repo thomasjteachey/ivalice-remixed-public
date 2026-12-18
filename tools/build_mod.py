@@ -1294,6 +1294,38 @@ def build_job_menu_guide(cfg: dict, reveal_text: int) -> str:
             f"Treasures\" on {filled + added} bars ({filled} in an empty slot, {added} in a slot added)")
 
 
+# The remaster's "menu" action (UIKeyAssign 30: Triangle on the pad) has no keyboard key, so ReMixed's Triangle (the
+# Treasure Wheel's gold chest, "Press <keyicon=menu> to pay gil", from chapter 4 and in a New Game+) drew as a blank and
+# no key pressed it (a tester on 0.9.116). The mod gives it M, which no other action of the remaster's has, first or
+# second key, and whose icon the remaster draws in text: UIKeyDefine 77's Unknown1C is 257, as B's, T's and the other
+# keys its own lines show. U (Unknown1C 1) took the press but drew a blank (seen on the laptop, 2026-12-18). The
+# remaster's key settings (UIKeyConfig) list no group with action 30, so no player's saved keys replace it. The code mod
+# reads Triangle by this action (Ps1Pad.Actions, 0x1E), so M is Triangle wherever a ReMixed event asks for it.
+MENU_ACTION, MENU_KEY = 30, ord("M")
+
+
+def write_menu_key(cfg: dict) -> str:
+    """The game's UIKeyAssign table with MENU_KEY as the "menu" action's keyboard key. Returns a line for the report."""
+    def bind(db: sqlite3.Connection) -> str:
+        row = db.execute("select Unknown18, MainKeyCode, AlternateKeyCode from UIKeyAssign where Key = ?",
+                         (MENU_ACTION,)).fetchone()
+        if row != ("menu", 0, 0):
+            raise SystemExit(f"UIKeyAssign {MENU_ACTION} isn't the keyless \"menu\" action any more: {row}")
+        taken = db.execute("select Key from UIKeyAssign where MainKeyCode = ? or AlternateKeyCode = ?",
+                           (MENU_KEY, MENU_KEY)).fetchall()
+        if taken:
+            raise SystemExit(f"{chr(MENU_KEY)} is already a key of UIKeyAssign {[k for (k,) in taken]}")
+        db.execute("update UIKeyAssign set MainKeyCode = ? where Key = ?", (MENU_KEY, MENU_ACTION))
+        return ""
+    keys = sqlite3.connect(nxd_sqlite(cfg, "uikeydefine"))
+    drawn = keys.execute("select Unknown1C from UIKeyDefine where Key = ?", (MENU_KEY,)).fetchone()
+    keys.close()
+    if drawn != (257,):
+        raise SystemExit(f"{chr(MENU_KEY)}'s icon isn't drawn in text (UIKeyDefine {MENU_KEY}: {drawn})")
+    add_nxd_rows(cfg, "uikeyassign", "UIKeyAssign", {}, edit=bind)
+    return f"uikeyassign.nxd: \"menu\" (Triangle, the Treasure Wheel's gold chest) on {chr(MENU_KEY)}"
+
+
 # ---------------------------------------------------------------- code-dependent abilities
 
 # Ability slots whose ReMixed behaviour lives in its code (docs/MECHANICS.md).
@@ -3890,9 +3922,10 @@ EVENT_CODE_PATCHES: dict[int, list[tuple[bytes, bytes]]] = {
             bytes.fromhex("10 10 9a 01 00 9a 00 00 00 00 00 00 00 00 03"))],
     # The Wheel's cash-in (its input SWITCH's CASE 0x0800, Start) is on Select (0x0100) in the port: Start is the
     # remaster's Pause and skips scenes on the Deck. Triangle (0x0010) can't take it: it's the same SWITCH's gold-chest
-    # upgrade (a CASE further on, which a second CASE 0x0010 would never reach), and the remaster gives its action
-    # ("menu") no keyboard key. Select is "select" in the remaster's key settings (B on the keyboard, the pad's Select),
-    # with no scene-level action, and no CASE of the Wheel's. A patch is one whole instruction (the CASE alone).
+    # upgrade (a CASE further on, which a second CASE 0x0010 would never reach; its action, "menu", has M on the
+    # keyboard by the mod's key table: MENU_KEY). Select is "select" in the remaster's key settings (B on the
+    # keyboard, the pad's Select), with no scene-level action, and no CASE of the Wheel's. A patch is one whole
+    # instruction (the CASE alone).
     WHEEL: [(bytes.fromhex("06 00 08"), bytes.fromhex("06 00 01"))],
     # The Nemesis's return (NEMESIS_SCENE) gives the Nemesis a secondary skillset by its weapon's type; ReMixed's 0x16
     # (for a katana or an axe) is the remaster's 0xE0, as the battle data's units have it (REMIXED_UNIT_SKILLSETS).
@@ -7115,7 +7148,8 @@ REMIXED_TEXT_PAIRS = {b"\xda\x74": ",", b"\xd1\x1d": "-", b"\xd1\x29": "*", b"\x
                       b"\xda\x73": " ",  # DA 73: a space (the tavern's unit card: "Brave" DA 73 65, as the PS1 shows it)
                       # D9 C7: the Triangle button (the Treasure Wheel's "Press <D9><C7> to pay gil...", read on
                       # Triangle, 0x0010), as the remaster's own text shows a button: its key icon by its input action
-                      # (UIKeyAssign 30, "menu", which the code mod reads as Triangle: Ps1Pad.Actions).
+                      # (UIKeyAssign 30, "menu", which the code mod reads as Triangle: Ps1Pad.Actions; M on the
+                      # keyboard, MENU_KEY).
                       b"\xd9\xc7": "<keyicon=menu>",
                       # The Depths of Murond's (0x0A2, 0x0A3), as ReMixed's FONT.BIN draws them (vanilla's D9 C6 is a
                       # "?"): D9 C6 a slash (the review link, "https://tlw.ffhacktics.com/review", which lost its
@@ -12344,7 +12378,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.116"
+RELEASE_VERSION = "0.9.117"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:
@@ -12770,6 +12804,7 @@ def main() -> None:
         print(f"  {'Den buyback items':24} " + buyback_poach_items(cfg))
         # After the options page, which numbers Reveal Treasures' hint among the UI texts it adds.
         print(f"  {'Button bar':24} " + build_job_menu_guide(cfg, reveal_hint_text))
+        print(f"  {'Keyboard keys':24} " + write_menu_key(cfg))
         print(f"  {'Dispatch Missions':24} " + write_dispatch_text(cfg, test_evt))
         print(f"  {'World-map starts':24} " + write_world_starts(cfg))
         print(f"  {'Mullonde battle phase':24} " + write_mullonde_orlandeau_phase(cfg))

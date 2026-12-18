@@ -226,9 +226,10 @@ What the events need:
   on the harness's early chapter 1 save): in a New Game+ the Wheel opens with its box of features ("Postgame Feature:
   Cash in for JP! Chapter 4 Feature: ... Gold Chest"), a gold chest on its ring and "For JP" under its cash-in, and
   the tavern's Missions lists every mission; in a normal game none of that, as on the PS1. *medium*
-- [ ] The Treasure Wheel's gold-chest upgrade ("Press △ to pay gil", from chapter 4 and in a New Game+) can't be used
-  with the keyboard, and its △ draws as a blank there (seen 2026-11-29): Triangle is the remaster's "menu" action,
-  which its key settings give no keyboard key, so its icon is empty. It wants a button the keyboard has too. *small*
+- [x] The Treasure Wheel's gold-chest upgrade ("Press △ to pay gil", from chapter 4 and in a New Game+) works from the
+  keyboard on M, and its prompt shows M there (it drew a blank and no key took it; a tester on 0.9.116). Triangle is
+  the remaster's "menu" action, which its key settings gave no keyboard key; the mod gives it M. Triangle on a pad is
+  as before (`tests/quick/treasure-wheel-gold-chest-key.txt`, seen on the laptop 2026-12-18). *small*
 - [x] The Treasure Wheel's rare armor is all Genji gear (a tester, about 20 missions from chapter 4 on, 2026-12-03):
   that's ReMixed's own loot table, and the port's Wheel gives what ReMixed's does. From chapter 4 the Wheel's best
   chests (rare and gold ones, and now and then an ordinary one) give from its top stage, whose armor is the Genji
