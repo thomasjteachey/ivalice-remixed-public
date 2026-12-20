@@ -2336,6 +2336,13 @@ In order:
   Depths' Formation went on to the remaster's own Tchigolith Fenlands scene afterwards instead of back to the
   Depths, as ReMixed's way of queuing the next scene kept ReMixed's numbers (the Treasure Wheel's way back to the
   tavern had the same fault); now it comes back to the Depths. *small*
+- [x] The Depths of Murond's Learn Abilities buys the ability (2026-12-20; a player on 0.9.117: "purchase abilities is
+  not working", only Recruit Special Units did anything). Choosing an ability did nothing at all: no CP taken, no
+  message, nothing learned, because the shop looks the ability up in the unit's jobs' skillsets and the port never
+  gave it the skillsets to look in. Now it finds the ability, takes its CP, says "Success!", and the ability is
+  learned; bought again it says "You already have this!". It was the only one of ReMixed's events that reads the
+  skillsets so. Seen on the laptop 2026-12-20 (`tests/quick/depths-learn-abilities.txt`): Shadowbind bought for
+  Ramza for 50 of 200 CP, "Success!", learned in his Thief abilities, and "You already have this!" the second time. *small*
 - [x] New Game+ and Continue+ from the Depths of Murond, as often as the story is finished (2026-12-02; a tester
   asked whether New Game+ could be looped, and its author answered that both loop without end on the PS1). They do
   here too: both are in the Depths' menu every time the ending brings the party there (the tavern's posting has

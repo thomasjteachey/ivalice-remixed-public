@@ -70,6 +70,14 @@ internal static unsafe class RemixedEvents
         MapTavernJobData(api.MapMemory, game.Units.Jobs);
         try
         {
+            MapSkillsets(api.MapMemory, FindSkillsets(game.Image, (nint)game.Units.SkillsetAbility));
+        }
+        catch (Exception e)
+        {
+            _log.Error($"remixed events: the Depths of Murond's Learn Abilities can't find a unit's abilities ({e.Message})");
+        }
+        try
+        {
             // A unit keeps the graphic an event gives it, where the remaster would work it out again from its sprite
             // set when a box shows its face.
             UnitLooks.Install(game, game.TurnCode.Units);
@@ -306,6 +314,32 @@ internal static unsafe class RemixedEvents
             map(ps1 + Ps1JobExtraAt, Ps1JobSize - Ps1JobExtraAt, (nint)(remaster + Ps1JobExtraAt + 1));
         }
     }
+
+    /// <summary>
+    /// The PS1's skillsets (SCUS 0x80064A94, 25 bytes a skillset: three bytes of high bits, then 16 action ids and 6
+    /// R/S/M ids). The Depths of Murond's Learn Abilities (ReMixed's 0x0A3, its function 2) looks for the ability it
+    /// sells in each of the unit's jobs' skillsets there, to find the unit's learned bit for it. Unmapped, the table read
+    /// as zeros, no skillset held the ability, and the purchase did nothing (a player on 0.9.117: "purchase abilities is
+    /// not working"). The remaster keeps its generic skillsets (0x00-0xAF, ReMixed's edits applied) in the PS1's layout
+    /// at .rdata 0x67E210, which its slot lookup (0x275860) reads. ReMixed's Dark Knight's skillset, moved to the
+    /// remaster's 0xE0, has no PS1 row (0x80064A94 + 0xE0 × 25 is another table there), so it stays unmapped: none of the
+    /// abilities on sale is in it.
+    /// </summary>
+    internal const uint Ps1Skillsets = 0x80064A94;
+    internal const int SkillsetBytes = 0x19, GenericSkillsets = 0xB0;
+
+    /// <summary>The remaster's generic skillsets, from its slot lookup (<paramref name="lookup"/>, 0x275860): the high
+    /// bits' load, movzx edx, byte [rcx + r10 + table] (r10 the image's base), at +0x3F.</summary>
+    internal static nint FindSkillsets(GameImage image, nint lookup)
+    {
+        ReadOnlySpan<byte> load = [0x42, 0x0F, 0xB6, 0x94, 0x11];
+        if (!new ReadOnlySpan<byte>((void*)(lookup + 0x3F), load.Length).SequenceEqual(load))
+            throw new InvalidDataException("the skillset lookup isn't the code this DLL expects");
+        return image.ImageStart + *(int*)(lookup + 0x44);
+    }
+
+    internal static void MapSkillsets(Action<uint, int, nint> map, nint skillsets) =>
+        map(Ps1Skillsets, GenericSkillsets * SkillsetBytes, skillsets);
 
     internal const int RosterJobLevelsAt = 0x64, RemasterJobLevelsAt = 0x74, JobLevelBytes = 10;
     internal const uint Ps1JobData = 0x800610B8;

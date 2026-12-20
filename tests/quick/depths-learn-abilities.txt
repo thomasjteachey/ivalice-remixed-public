@@ -1,0 +1,57 @@
+# The Depths of Murond's Learn Abilities (a player on 0.9.117, Nexus: "Point Shop after last battle only let me recruit
+# demons: purchase abilities is not working"). ReMixed's 0x0A3 (the port's 0x1B4) finds the buyer's learned bit for the
+# ability on sale by looking it up in each of the unit's jobs' skillsets in the PS1's table (SCUS 0x80064A94), which the
+# port didn't map: the lookup read zeros, found nothing, and the purchase did nothing, no CP taken and no message
+# (RemixedEvents.MapSkillsets now maps it onto the remaster's live table). Started as depths-notices.txt starts it: no CP
+# and the first clear not counted yet (var 0x6C 0), so the award gives 200 CP. Spend CP, Improve Units 1-10, the first
+# unit (roster slot 0), Learn Abilities (its third action); the list's first entry is Shadow Stitch (0x0B6, 50 CP, in
+# the Thief's Steal, its ninth action: slot 8, the Thief's learned bit 0x008000). Bought: "Success!", 150 CP left, the bit set. Bought
+# again: "You already have this!", the CP kept. The bit is written once "Success!" is pressed away. Run with
+#   python -I tools/quick_test.py --restart --stop tests/quick/depths-learn-abilities.txt
+name The Depths' Learn Abilities buys an ability
+fast-forward off
+wait world depth=1 state=0 timeout=20
+setvar 0x6C 0
+setvar 0x2D0 1
+send trace on
+scenario 0x1B4
+wait log "step 0x13B9 op 0x10" timeout=120
+wait seconds 8
+expect var 0x7E 200
+key RETURN
+wait log "step 0x1411 op 0x10" timeout=30
+wait seconds 10
+key DOWN wait=1
+key RETURN
+wait log "step 0x15C8 op 0x10" timeout=30
+wait seconds 14
+key RETURN
+wait log "step 0x(925|1028) op 0x10" timeout=30
+wait seconds 30
+shot unit-list
+key RETURN
+wait log "step 0x468 op 0x10" timeout=30
+wait log "Learn Abilities Cancel. typed in full" timeout=30
+expect var 0x70 0x80E00000
+shot unit-actions
+show roster
+show learned 0
+key DOWN times=2 wait=0.7
+key RETURN
+wait seconds 20
+shot ability-list
+key RETURN
+wait log "Success!" timeout=30
+wait seconds 3
+shot bought
+expect var 0x7E 150
+key RETURN
+wait seconds 20
+show learned 0
+expect roster slot=0 thief_learned&0x8000=0x8000
+key RETURN
+wait log "already have this" timeout=30
+wait seconds 3
+shot already-have-it
+expect var 0x7E 150
+send trace off

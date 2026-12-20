@@ -12237,6 +12237,54 @@ internal static unsafe class SelfTest
               && ordinaryAfterGap.Place == ordinary.Place + RemixedEvents.Ps1JobExtraAt + 1
               && bard.Place == (nint)(game.Units.Jobs + 0x5B * UnitTables.JobSize)
               && darkKnight.Place == (nint)(game.Units.Jobs + 0xA0 * UnitTables.JobSize));
+        // The Depths of Murond's Learn Abilities (RemixedEvents.MapSkillsets; a player on 0.9.117: "purchase abilities
+        // is not working"). ReMixed's 0x0A3 finds the buyer's learned bit for the ability on sale with its function 2,
+        // done here as it reads, through the PS1 places: the roster unit's sprite set (+0) and gender (+4), each job's
+        // record (+0, its skillset), the skillset's row and the unit's learned bits (+0x2B, 3 bytes a job). The buyer is
+        // a generic man in roster slot 4; the ability is the Time Mage's last R/S/M one in the live table.
+        var learnUnits = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(Battle.UnitCount * Battle.UnitSize);
+        var learnRoster = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(UnitTables.RosterSlots * UnitTables.RosterSize);
+        var learnMemory = new Ps1Memory(learnUnits, learnRoster, _ => { });
+        RemixedEvents.MapTavernJobData((address, length, place) => learnMemory.Map(address, length, (byte*)place), game.Units.Jobs);
+        var skillsets = RemixedEvents.FindSkillsets(game.Image, (nint)game.Units.SkillsetAbility);
+        RemixedEvents.MapSkillsets((address, length, place) => learnMemory.Map(address, length, (byte*)place), skillsets);
+        var buyer = Ps1Memory.RosterAddress(4);
+        learnMemory.Write(buyer, 1, 0x80);
+        learnMemory.Write(buyer + 4, 1, 0x80);
+        (uint Address, int Mask) LearnedBit(uint unit, int ability)
+        {
+            for (var index = 0; index < 0x13; index++)
+            {
+                int job = index + 0x4A, gender = learnMemory.Read(unit + 4, 1), sprites = learnMemory.Read(unit, 1);
+                if (job == 0x5B && (gender & 0x80) == 0) job = 0x37;
+                else if (job == 0x5C && (gender & 0x40) == 0) job = 0x38;
+                else if (job == 0x4A && sprites < 0x80) job = sprites;
+                var row = RemixedEvents.Ps1Skillsets
+                          + (uint)(learnMemory.Read(RemixedEvents.Ps1JobData + (uint)(job * RemixedEvents.Ps1JobSize), 1)
+                                   * RemixedEvents.SkillsetBytes);
+                var high = learnMemory.Read(row, 1) << 16 | learnMemory.Read(row + 1, 1) << 8 | learnMemory.Read(row + 2, 1);
+                for (var slot = 0; slot < UnitTables.SkillsetSlots; slot++)
+                    if ((learnMemory.Read(row + 3 + (uint)slot, 1) | ((high & 0x800000 >> slot) != 0 ? 0x100 : 0)) == ability)
+                        return (unit + 0x2B + (uint)(index * 3 + slot / 8), 0x80 >> (slot & 7));
+            }
+            return (0, 0);
+        }
+        var timeMagic = game.Units.SkillsetOf(0x51);
+        var lastSlot = Enumerable.Range(16, 6).Last(slot => ((byte*)skillsets)[timeMagic * RemixedEvents.SkillsetBytes + 3 + slot] != 0);
+        var onSale = game.Units.SkillsetAbility(timeMagic, lastSlot);
+        var (bitAt, mask) = LearnedBit(buyer, onSale);
+        var expectedAt = buyer + 0x2B + (uint)(7 * 3 + lastSlot / 8);
+        var bought = false;
+        if (bitAt == expectedAt)
+        {
+            learnMemory.Write(bitAt, 1, learnMemory.Read(bitAt, 1) | mask);
+            bought = learnRoster[4 * UnitTables.RosterSize + 0x32 + 7 * 3 + lastSlot / 8] == 0x80 >> (lastSlot & 7);
+        }
+        System.Runtime.InteropServices.NativeMemory.Free(learnRoster);
+        System.Runtime.InteropServices.NativeMemory.Free(learnUnits);
+        Check($"the Depths' Learn Abilities finds ability 0x{onSale:X} (skillset 0x{timeMagic:X} slot {lastSlot}) in the Time " +
+              $"Mage's learned bits (0x{bitAt:X8} mask 0x{mask:X2}, expected 0x{expectedAt:X8}), and its bit lands in the " +
+              $"remaster's record {bought}", bitAt == expectedAt && mask == 0x80 >> (lastSlot & 7) && bought);
         return failures;
     }
 
