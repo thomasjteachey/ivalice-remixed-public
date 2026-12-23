@@ -318,7 +318,8 @@ options come back at its next check, so it's for the settings the mod keeps for 
 
 `send act SKILLSET ABILITY TARGET` makes a party unit use an ability without driving the menus: `send act 08 195
 foe` is Two Shots (skillset 0x08, ability 0x195) at the nearest foe's panel (TARGET is also `ally`, the nearest other living unit of its own team, `self`, the acting unit's
-panel, a battle unit's index, or `X,Y[,LEVEL]`; an item's ability names its item too, so `send act 06 170 self` is a
+panel, a battle unit's index, `id=0xNN` (the panel of the unit with that battle id, wherever it stands when the act is
+taken: `tests/quick/be-a-beta-drazureal-target.txt`), or `X,Y[,LEVEL]`; an item's ability names its item too, so `send act 06 170 self` is a
 Potion on the unit itself, and a Draw Out names its katana (ability − 0x26: `send act 13 04F self` is Murasame, katana 0x29; the unit needs it learned and the party a katana, `tests/quick/katana-break-dark-knight.txt`); a fifth word queues it that many times, for a turn's two actions; a last word `moved`
 marks the unit as having moved just before that act's confirm, so its mark ends the turn there and then, as after a
 move). Acts are queued (`send act clear`
@@ -423,6 +424,14 @@ A battle continued from its mid-battle save takes two cases: one saves (`--resta
 party's next turn), then `python -I tools/harness.py start --keep-saves` leaves that autosave for Continue and the
 second case presses Enter from the title into it (`tests/quick/dorter-resume-save.txt`, `dorter-resume-load.txt`: about
 five minutes for both). Give the loaded battle some 12 s before its first key.
+
+A player's own saves (a tester's `enhanced.png`, `autoenhanced.png` and `system.png` in a folder) start a run with
+`--saves FOLDER` (quick_test.py, `harness.py start`, and laptop.py, which copies the folder to the laptop): the game's
+save folder gets those files, the start saves are left alone, and the boot presses Enter only until a save is in, so
+Continue loads the newest, a mid-battle autosave included. Keep a tester's files out of the repository (the
+scratchpad, or work/). `tests/quick/be-a-beta-resume.txt` is the pattern. The harness also watches the battle's 2D draw
+list each frame (`DrawListProbe.cs`): a list that loops or runs past 20,000 nodes logs "draw list probe: the list
+..." with its nodes and the battle effects, the sign of a crash at exe+0x257F8B (a quad written to a null).
 
 A save as an older build left it: `send battlemark off` keeps no mark of a ReMixed battle (var 0x4E) for the rest of
 the run, as before 0.9.34, so the autosave a case makes then is one a tester may still have. `dorter-old-save.txt`

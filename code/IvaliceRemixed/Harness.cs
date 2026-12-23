@@ -72,6 +72,14 @@ internal static unsafe class Harness
         {
             _log.Error($"harness: act isn't available: {e.Message}");
         }
+        try
+        {
+            DrawListProbe.Install(game);
+        }
+        catch (Exception e)
+        {
+            _log.Error($"harness: the draw list probe isn't available: {e.Message}");
+        }
         new Thread(Serve) { IsBackground = true, Name = "harness" }.Start();
         // The image base too: tools/harness.py `crashes` turns a crash report's address into an RVA with it.
         _log.Info($@"harness: listening on \\.\pipe\{PipeName} (the exe at 0x{game.Image.ImageStart:X})");

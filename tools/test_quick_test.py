@@ -217,6 +217,12 @@ class RosterRecords(unittest.TestCase):
         self.assertFalse(quick_test.matches(unit, {"dark_knight_learned&0x400000": 0x400000}))
         self.assertFalse(quick_test.matches(unit, {"unlocked&0x8": 0x8}))  # a field the unit hasn't
 
+    def test_a_bang_field_wants_another_value(self):
+        unit = {"x": 8, "y": 7, "hp": 500}
+        self.assertTrue(quick_test.matches(unit, {"x": 8, "hp!": 499}))
+        self.assertFalse(quick_test.matches(unit, {"y!": 7}))
+        self.assertEqual(quick_test.fields(["y!=7"]), {"y!": 7})
+
     def test_reads_job_fields(self):
         # Lorne's record as 0x0ED leaves it: the Squire, the Chemist and the Bard open; Battle Song (the Bard's 4th), 61
         # JP of 161; an Archer's Equip Crossbow (its 3rd reaction/support/movement slot).

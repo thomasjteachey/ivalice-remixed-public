@@ -1,0 +1,17 @@
+# Be A Beta continued from a tester's mid-battle autosave (Drazureal, 2026-12-22: every mid-battle autosave of it
+# crashed, and the battle itself had crashed as the auto-played Ramza moved). Three of its units are treasure chests
+# (the chocobos Cheeto, Wasabi and Nacho); a battle continued from a save shows each unit's status again, so three
+# treasure sparkles (effect 11, kind 0x11) started at once. They share one particle list, so its particles were drawn
+# three times a frame, the frame's draw list looped and the game crashed 12 s into the load (exe+0x257F8B).
+# Patches/SharedEffects.cs starts one at a time. The save files are the tester's, kept out of the repository:
+#   python -I tools/laptop.py run --as SESSION --restart --stop --saves FOLDER tests/quick/be-a-beta-resume.txt
+# where FOLDER holds their enhanced.png, autoenhanced.png and system.png. Continue loads the autosave, the newest.
+# The party is left to the PC's auto battle, as the tester's Ramza was.
+name Be A Beta resumed from the tester's mid-battle autosave
+wait seconds 20
+expect log-count "a battle continued from a mid-battle save" 1 9
+shot loaded
+wait unit player=1 present=1 turn=1 timeout=150
+shot next-turn
+expect log-count "shared effects: effect 11 \(kind 0x11\) not started while a kind 0x11 runs" 2 20
+expect log-count "draw list probe: the list" 0 0

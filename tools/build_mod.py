@@ -4556,7 +4556,11 @@ def hold_credit_cards(code: bytes, lengths: bytes, lines: list[tuple[str, str]])
 # lands on it whatever it gives, and its 10 HP goes to whichever unit the roll makes OronJoker when it's that build.
 BETA_CAMEO = "Drazureal"
 BETA_CAMEO_ID = 0x8A  # his battle id and his fall's flag (flags 0x80-0x89 are the others')
-BETA_CAMEO_TILE = (9, 5)  # x, y: on the testers' rise (height 11) between ArmoredKori (8, 4) and OronJoker (8, 6)
+# x, y: on the testers' rise (map 64, height 11), north of OronJoker (8, 6). Only its middle column (x 8) can be
+# stood on: the tiles either side (x 7 and 9 at y 2, 4, 5, 7) are its pillars, terrain byte 6 bit 1 ("can't walk").
+# On (9, 5), one of them, he could be neither targeted nor moved, and only counters hurt him (a tester, Drazureal,
+# 2026-12-23). (8, 7) is reached on foot from (8, 8), the rise's north end; (8, 5) is shut in by the two testers.
+BETA_CAMEO_TILE = (8, 7)
 BETA_CAMEO_SET = 12  # his fall's condition set in the battle's preset; the event's var 1 when it runs
 BETA_PRESET = 0xC5  # the preset Be A Beta's opening loads (0xCE 0xC5)
 BETA_BUILDS = range(8, 16)  # OronJoker's builds' slots, battle ids 0x90-0x97
@@ -4668,6 +4672,17 @@ def beta_cast(units: bytearray) -> tuple[bytes, bytes]:
     cast = bytearray(units)
     cast[last:last + UNIT_SIZE] = cameo
     return bytes(cast), last_build
+
+
+def check_standable(number: int, tile: tuple[int, int], who: str) -> None:
+    """Exit unless the tile (x, y, lower level) of map number's default state is one a unit can stand on and the cursor
+    can select (maps.Tile.standable): a unit the build places elsewhere can't be targeted or move."""
+    import maps
+    _, _, _, tiles = maps.classic_map(EXTRACT / "fftpack" / "map", number)
+    found = next((t for t in tiles if (t.x, t.z, t.level) == (*tile, 0)), None)
+    if found is None or not found.standable:
+        sys.exit(f"{who}'s tile {tile} on map {number} isn't one a unit can stand on: "
+                 f"{found.raw.hex(' ') if found else 'off the map'}")
 
 
 def beta_alternate(units: bytes, last_build: bytes, job: int) -> bytes:
@@ -8791,6 +8806,7 @@ def write_remixed_scenarios(cfg: dict, held: dict[int, str], presets: bytes,
             if theirs == 0xC6:
                 cast, beta_last_build = beta_cast(units)
                 units[:] = cast
+                check_standable(record[2], BETA_CAMEO_TILE, BETA_CAMEO)
                 battle_ids.add(BETA_CAMEO_ID)
                 sprite_sets[BETA_CAMEO_ID] = cast[BETA_BUILDS[-1] * UNIT_SIZE]
             entry_units.setdefault(entry, bytes(units))  # as ReMixed has the entry, for a map reload (MAP_RELOAD)
@@ -12378,7 +12394,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.118"
+RELEASE_VERSION = "0.9.119"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:

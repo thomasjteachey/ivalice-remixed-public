@@ -215,7 +215,7 @@ def patch_packed_save(path: Path, patch) -> int:
 
 
 def restore_saves(location: int | None = None, new_game_plus: bool = False, cleared: str | None = None,
-                  no_saves: bool = False) -> str:
+                  no_saves: bool = False, saves_from: Path | None = None) -> str:
     """The save folder as START_SAVES has it, optionally relocated or made a New Game+ only in its disposable restored
     copy; with no_saves, its saves set aside for the run (a title with no Continue: Enter is New Game)."""
     folders = [p for p in SAVES.iterdir() if p.is_dir()] if SAVES.exists() else []
@@ -224,6 +224,16 @@ def restore_saves(location: int | None = None, new_game_plus: bool = False, clea
             raise RuntimeError(f"--location and --new-game-plus need exactly one PC test-save folder, found {len(folders)}")
         return f"saves left as they are ({len(folders)} save folders)"
     folder = folders[0]
+    if saves_from is not None:
+        # A player's own save files (a tester's enhanced.png, autoenhanced.png, system.png): the start saves are left
+        # as they are, and the game's folder gets these over them, the autosave included (Continue loads it).
+        names = [p for p in Path(saves_from).iterdir() if p.is_file() and p.suffix == ".png"]
+        if not names:
+            raise RuntimeError(f"--saves {saves_from}: no .png save files there")
+        for path in names:
+            shutil.copy2(path, folder / path.name)
+            (folder / f"{path.name}.harness-disabled").unlink(missing_ok=True)
+        return f"saves from {saves_from} ({', '.join(sorted(p.name for p in names))})"
     if not START_SAVES.exists():
         shutil.copytree(folder, START_SAVES)
         result = f"saves as they are, kept in {START_SAVES} for the next starts"
@@ -316,11 +326,16 @@ def start(args: argparse.Namespace) -> None:
     new_game_plus = getattr(args, "new_game_plus", False)
     cleared = getattr(args, "cleared", None)
     no_saves = getattr(args, "no_saves", False)
+    saves_from = getattr(args, "saves", None)
+    if saves_from is not None and (args.keep_saves or args.location is not None or new_game_plus or cleared is not None
+                                   or no_saves):
+        sys.exit("--saves takes the player's saves as they are: leave out --keep-saves, --location, --new-game-plus, "
+                 "--cleared and --no-saves")
     if args.keep_saves and (args.location is not None or new_game_plus or cleared is not None or no_saves):
         sys.exit("--location, --new-game-plus, --cleared and --no-saves need the disposable restored save; "
                  "remove --keep-saves")
     if not args.keep_saves:
-        print(restore_saves(args.location, new_game_plus, cleared, no_saves))
+        print(restore_saves(args.location, new_game_plus, cleared, no_saves, saves_from))
     if args.script:
         shutil.copy(args.script, mod / "autopilot.txt")
     else:
@@ -1437,6 +1452,11 @@ def build_parser() -> argparse.ArgumentParser:
                         "with these event variables and flags in it")
     p.add_argument("--no-saves", action="store_true",
                    help="set the restored saves aside for the run: a title with no Continue, so Enter is New Game")
+    p.add_argument("--saves", type=Path, metavar="DIR",
+                   help="a player's save files (enhanced.png, autoenhanced.png, system.png) in place of the start "
+                        "saves; Continue loads the newest, a mid-battle autosave included (use with --until-loaded)")
+    p.add_argument("--until-loaded", action="store_true",
+                   help="the boot presses Enter only until a save is in, not until the world map")
     p = sub.add_parser("send")
     p.add_argument("command", nargs="+")
     p = sub.add_parser("shot")

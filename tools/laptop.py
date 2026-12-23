@@ -190,8 +190,27 @@ def head() -> str:
         return "unknown"
 
 
-def sync(laptop: dict, request: dict) -> None:
-    """This checkout's tools, cases, start saves and built mods to the laptop, the mods installed and checked."""
+PLAYER_SAVES = "work/player-saves"
+
+
+def player_saves(rest: list[str]) -> tuple[list[str], Path | None]:
+    """quick_test's `--saves DIR` (a player's save files) as the laptop's copy's path, and DIR on this PC."""
+    rest = list(rest)
+    for i, arg in enumerate(rest):
+        if arg == "--saves" and i + 1 < len(rest):
+            folder = Path(rest[i + 1]).resolve()
+            rest[i + 1] = PLAYER_SAVES
+            return rest, folder
+        if arg.startswith("--saves="):
+            folder = Path(arg.split("=", 1)[1]).resolve()
+            rest[i] = f"--saves={PLAYER_SAVES}"
+            return rest, folder
+    return rest, None
+
+
+def sync(laptop: dict, request: dict, saves_from: Path | None = None) -> None:
+    """This checkout's tools, cases, start saves and built mods to the laptop, the mods installed and checked; with
+    saves_from, a player's save files too (to PLAYER_SAVES)."""
     for name in (MOD_ID, EIU_ID):
         if not (ROOT / "mod" / name / "ModConfig.json").is_file():
             sys.exit(f"mod/{name} isn't built: run tools/build_mod.py first (a full build)")
@@ -205,6 +224,11 @@ def sync(laptop: dict, request: dict) -> None:
         saves = ROOT / "work" / "harness" / "saves"
         if saves.is_dir():
             tar.add(saves, "work/harness/saves")
+        if saves_from is not None:
+            if not saves_from.is_dir():
+                sys.exit(f"--saves {saves_from}: no such folder")
+            for path in sorted(saves_from.glob("*.png")):
+                tar.add(path, f"{PLAYER_SAVES}/{path.name}")
         for name in (MOD_ID, EIU_ID):
             tar.add(ROOT / "mod" / name, f"mod/{name}",
                     filter=lambda info: None if "__pycache__" in info.name else info)
@@ -234,6 +258,11 @@ Copy-Mirror (Join-Path $sync 'tools') (Join-Path $root 'tools')
 Copy-Mirror (Join-Path $sync 'tests\\quick') (Join-Path $root 'tests\\quick')
 if (Test-Path (Join-Path $sync 'work\\harness\\saves')) {{
     Copy-Mirror (Join-Path $sync 'work\\harness\\saves') (Join-Path $root 'work\\harness\\saves')
+}}
+$player = Join-Path $root 'work\\player-saves'
+if (Test-Path $player) {{ Remove-Item -Recurse -Force $player }}
+if (Test-Path (Join-Path $sync 'work\\player-saves')) {{
+    Copy-Mirror (Join-Path $sync 'work\\player-saves') $player
 }}
 foreach ($id in '{MOD_ID}', '{EIU_ID}') {{ Copy-Mirror (Join-Path $sync "mod\\$id") (Join-Path $mods $id) }}
 $laptop = Join-Path $root 'work\\laptop'
@@ -339,7 +368,8 @@ def run(args: argparse.Namespace, rest: list[str]) -> int:
     started = time.time()
     code: int | None = None
     try:
-        sync(laptop, {"args": rest})
+        rest, saves_from = player_saves(rest)
+        sync(laptop, {"args": rest}, saves_from)
         print(f"running quick_test.py {' '.join(rest)} on the laptop ...", flush=True)
         code, seconds = launch(laptop, args.timeout)
         print("quick_test " + (f"ended ({code}) after {seconds:.0f} s" if code is not None

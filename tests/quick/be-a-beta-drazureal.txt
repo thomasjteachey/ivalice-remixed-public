@@ -1,5 +1,5 @@
 # Be A Beta (0x349, ReMixed's 0x0C6) with Drazureal, its seventh tester (build_mod.py BETA_CAMEO): always on the field
-# (battle id 0x8A, tile 9,5; the opening adds him right after OronJoker), his line after the opening speaker's (message 15), and his fall (condition set 12, message
+# (battle id 0x8A, tile 8,7; the opening adds him right after OronJoker), his line after the opening speaker's (message 15), and his fall (condition set 12, message
 # 16, flag 0x8A). The victory (set 2: Akashachi, 0x83, last) waits on him too: with every other tester's flag set and
 # Drazureal standing, Akashachi's fall runs set 11 (he's put back); once Drazureal is down it runs set 2.
 # The party is one unit, played by the AI. His lines are filmed (frames opening-*, fall-*): their Ids are the build's,

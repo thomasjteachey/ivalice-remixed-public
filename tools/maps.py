@@ -68,7 +68,7 @@ class ClassicPolygon:
 class Tile:
     """A battle grid tile: x, z, level (1 the upper one) and its 8 bytes (Maps/Mesh's terrain): byte 2 its height in
     steps, byte 3 bits 0-4 its slope's rise and bits 5-7 its depth (water, lava: the floor is the height, the surface
-    that many steps above it), byte 4 the slope, byte 6 bit 0 "no cursor"."""
+    that many steps above it), byte 4 the slope, byte 6 bit 0 "no cursor" and bit 1 "can't walk"."""
     x: int
     z: int
     level: int
@@ -89,6 +89,13 @@ class Tile:
     def has_panel(self) -> bool:
         """A tile the cursor can stop on (not a blank place, not "no cursor"): the game draws highlights over it."""
         return any(self.raw) and not self.raw[6] & 1
+
+    @property
+    def standable(self) -> bool:
+        """A tile a unit can stand on, be targeted on and move from: a panel without byte 6 bit 1 ("can't walk"; the
+        remaster's panel kind 1, REMASTER.md). Be A Beta's Drazureal stood on such a tile, a pillar of map 64's rise,
+        and could be neither targeted nor moved."""
+        return self.has_panel and not self.raw[6] & 2
 
 
 # Slopes (a tile's byte 4): the corners each raises by the slope's rise, (x0,z0), (x1,z0), (x1,z1), (x0,z1); north is

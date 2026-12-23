@@ -108,6 +108,15 @@ public class Startup : IMod
             }
             try
             {
+                Patches.SharedEffects.Install(game);
+                log.Info("shared effects: one battle effect at a time of the kinds sharing a particle list (treasure sparkles)");
+            }
+            catch (Exception e)
+            {
+                log.Error($"shared effects: two treasure sparkles at once can still crash a battle ({e.Message})");
+            }
+            try
+            {
                 Patches.FastForwardToggle.Install(game);
             }
             catch (Exception e)

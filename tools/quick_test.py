@@ -34,7 +34,8 @@ A battle unit matches on its listing's fields (index, id, job, team, primary, se
 live ones (turn, moved, acted, ability, charge, statuses, hp, right_hand; player and present, 1 or 0; shown, its
 sprite drawn, 1, or 0 while erased or added hidden): `wait unit player=1 present=1 turn=1 timeout=300` waits for a
 party unit's turn; `FIELD&MASK=V` compares only the
-mask's bits (`dark_knight_learned&0xA00000=0xA00000`: those two abilities learned, whatever the rest). `poke unit FIELD=VALUE... offset=0x13 hex=08` writes bytes into every matching unit (`or=`
+mask's bits (`dark_knight_learned&0xA00000=0xA00000`: those two abilities learned, whatever the rest). `FIELD!=V` wants
+another value (`wait unit battle_id=0x8a y!=7`: off row 7). `poke unit FIELD=VALUE... offset=0x13 hex=08` writes bytes into every matching unit (`or=`
 ORs them in), to set a unit up for a test: a skillset, a learned ability, a weapon. `ride [foe] [skillset=0xB0]` links the
 first party unit on the field as a rider to the next party unit (with `foe`, the first enemy) as its mount, the
 mount's primary skillset a monster's (the Chocobo's by default), as boarding would; they keep their own panels.
@@ -178,12 +179,13 @@ def fields(words: list[str]) -> dict[str, int]:
 
 
 def matches(item: dict, wanted: dict[str, int]) -> bool:
-    """Every field equal; a `field&MASK` key compares only the mask's bits (`dark_knight_learned&0xA00000=0xA00000`)."""
+    """Every field equal; a `field&MASK` key compares only the mask's bits (`dark_knight_learned&0xA00000=0xA00000`),
+    and a `field!` key (`FIELD!=V`) wants it to differ (`y!=7`: off row 7)."""
     def field(key: str) -> int | None:
-        name, _, mask = key.partition("&")
+        name, _, mask = key.rstrip("!").partition("&")
         value = item.get(name)
         return value & number(mask) if mask and value is not None else value
-    return all(field(key) == value for key, value in wanted.items())
+    return all((field(key) != value) if key.endswith("!") else (field(key) == value) for key, value in wanted.items())
 
 
 def describe(wanted: dict[str, int]) -> str:
@@ -956,21 +958,22 @@ def run_case_steps(path: Path) -> None:
 
 def start_game(location: int | None = None, boot_timeout: float = 160, new_game_plus: bool = False,
                title: bool = False, keep_saves: bool = False, cleared: str | None = None,
-               no_saves: bool = False) -> None:
+               no_saves: bool = False, saves: Path | None = None) -> None:
     """Start the hidden game from the clean save and wait for its world map; with title, leave it at the title (no
     autopilot to the world map: the title's own cases, such as tests/quick/title-plaque.txt); with keep_saves, from the
-    saves as the last run left them."""
+    saves as the last run left them; with saves, from a player's own save files (Continue loads the newest)."""
     if harness.game_running():
         if not harness.answering():
             raise CaseFailure("the game is running without the quick-test harness; stop it first")
         return
+    loaded = keep_saves or saves is not None
     args = argparse.Namespace(world=not title, script=None, timeout=120.0, keep_saves=keep_saves, location=location,
-                              new_game_plus=new_game_plus, until_loaded=keep_saves, cleared=cleared,
-                              boot=boot_timeout, no_saves=no_saves)
+                              new_game_plus=new_game_plus, until_loaded=loaded, cleared=cleared,
+                              boot=boot_timeout, no_saves=no_saves, saves=saves)
     harness.start(args)
     if title:
         return
-    if not keep_saves:
+    if not loaded:
         harness.wait_world_ready(boot_timeout)
         return
     # A save the last run made can load somewhere other than the idle world map (one made between scenarios loads
@@ -1016,6 +1019,9 @@ def main() -> int:
                         help="with --title: no saves for the run, so the title has no Continue and Enter is New Game")
     parser.add_argument("--keep-saves", action="store_true",
                         help="start from the saves as the last run left them (one it made itself loads with Continue)")
+    parser.add_argument("--saves", type=Path, metavar="DIR",
+                        help="start from a player's save files in DIR (a tester's enhanced.png, autoenhanced.png, "
+                             "system.png): Continue loads the newest, a mid-battle autosave included")
     parser.add_argument("--boot-timeout", type=float, default=160,
                         help="seconds to wait for the started game's world map (more on a busy PC)")
     parser.add_argument("--stall", type=float, default=STALL,
@@ -1065,7 +1071,8 @@ def run_each(args: argparse.Namespace) -> int:
             problem = harness.stop_game()
             if problem:
                 raise CaseFailure(f"the old game could not be stopped: {problem}")
-            start_game(location, args.boot_timeout, args.new_game_plus, args.title, cleared=args.cleared)
+            start_game(location, args.boot_timeout, args.new_game_plus, args.title, cleared=args.cleared,
+                       saves=args.saves)
             booted = time.monotonic()
             run_case(case)
             final_frame(case, "pass")
@@ -1109,7 +1116,7 @@ def run_cases(args: argparse.Namespace) -> int:
                 raise CaseFailure(f"the old game could not be stopped: {problem}")
         if args.start or args.restart:
             start_game(args.location, args.boot_timeout, args.new_game_plus, args.title, args.keep_saves, args.cleared,
-                       args.no_saves)
+                       args.no_saves, args.saves)
         elif not harness.answering():
             raise CaseFailure("no warm harness game; pass --start")
         for case in args.cases:

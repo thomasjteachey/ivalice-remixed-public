@@ -1,0 +1,43 @@
+# Be A Beta's Drazureal can be hit and can move (the tester Drazureal, 2026-12-23: on his tile, 9,5, nothing could
+# target him, he never moved, and only counters hurt him). That tile was one of the pillars beside the testers' rise on
+# map 64, terrain byte 6 bit 1 ("can't walk"); he now stands on its middle column, 8,7 (build_mod.py BETA_CAMEO_TILE,
+# checked by check_standable). Run with
+#   python -I tools/quick_test.py --restart --stop tests/quick/be-a-beta-drazureal-target.txt
+# The party is one unit, the player's (testmode record), given Black Magic with 99 MP and 999 HP; Fire's CT is 0 (the
+# ability attributes at .data 0x78B2E0, 20 bytes an ability, +12 the CT), so it lands as it's cast. While the opening
+# runs (the clock not yet going) the unit's CT (+0x41) is put at 100 and Drazureal's at 99, so the unit has the first
+# turn and he the next: else the testers could end the battle first (a first try: OronJoker downed the unit before its
+# turn). Drazureal gets 500 HP of 500. The unit's turn casts Fire at his panel (`id=0x8A`, where he stands then);
+# the act marks it as moved, so its turn ends at the facing choice, which F confirms. A second Fire is queued for its
+# next turn in case the first does nothing (his gear is random: a shield could absorb fire). Then he's been hit (HP no
+# longer 500), and on his own turn he leaves his tile (no longer on row 7).
+# Note: `send act` skips the menus, so their range check too; the tile's flags are the build's check.
+name Be A Beta: Drazureal can be hit and moves off his tile
+send testmode record
+wait world depth=1 state=0 timeout=20
+scenario 0x349
+wait log "formation: screen open" timeout=150
+wait seconds 4
+formation units=1
+wait log "condition set 0 fires" timeout=90
+expect unit battle_id=0x8a x=8 y=7
+poke unit player=1 offset=0x30 hex=E703E703
+poke unit player=1 offset=0x13 hex=0B
+poke unit player=1 offset=0x34 hex=6300
+poke unit player=1 offset=0x36 hex=6300
+poke unit player=1 offset=0x41 hex=64
+poke unit battle_id=0x8a offset=0x30 hex=F401F401
+poke unit battle_id=0x8a offset=0x41 hex=63
+send poke +0x78B42C 00
+send act 0B 10 id=0x8A moved
+send act 0B 10 id=0x8A moved
+advance opening timeout=120
+show units
+expect unit battle_id=0x8a present=1 x=8 y=7
+shot start
+wait log "harness: unit \d+ uses 0x010 \(skillset 0x0B\) at unit \d+'s panel \(8, 7" timeout=60
+wait unit battle_id=0x8a hp!=500 press=F every=3 timeout=60
+shot hit
+wait unit battle_id=0x8a y!=7 press=F every=3 timeout=120
+show units
+shot moved

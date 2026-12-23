@@ -2457,6 +2457,21 @@ In order:
 
 ## Testing
 
+- [x] Be A Beta crashed, and so did every mid-battle autosave of it (a tester, 2026-12-22: the crash came as the
+  auto-played Ramza moved). Three units were treasure chests (the chocobos), and a battle continued from a save shows
+  each unit's status again, so three chest sparkles started at once; that effect keeps its particles in one list
+  shared by every copy (with two other effect kinds), so each copy drew them all, the frame's draw list looped and
+  the game wrote past its 2 MB command buffer. Two bodies turning to chests in the same tick do the same in play.
+  Built 2026-12-23 (`Patches/SharedEffects.cs`): one effect of those kinds at a time, the others skipped. Seen on the
+  laptop with the tester's save (`tests/quick/be-a-beta-resume.txt`): two sparkles skipped, no loop, the battle on to
+  the party's turn; before, a crash 12 s into every load.
+- [x] In Be A Beta, Drazureal stood where nothing could target him and never moved; only counter-attacks hurt him
+  (the same tester's report, 2026-12-22, in the bug doc under "Be a Beta"). The mod had put him on one of the pillars
+  beside the testers' rise, a tile no unit can stand on. Built 2026-12-23: he starts on the rise's walkway instead,
+  north of OronJoker, where the party can reach him, and the build now refuses a tile no unit can stand on. Seen on
+  the laptop (`tests/quick/be-a-beta-drazureal-target.txt`, 2.5 minutes): a Fire from the party hits him on his tile,
+  and on his own turn he moves off it.
+
 - [x] No unit could master the Thief, Time Mage, Monk or Summoner, nor Ramza his own job (a tester's report,
   2026-12-03). ReMixed puts an enemy-only ability in each of those lists (Shadow Stitch, Teleport 2, Stop Bracelet,
   Non-charge, and its enemies' Ultima and All-ultima for Ramza) that nobody can buy or learn on hit. The PS1 has no

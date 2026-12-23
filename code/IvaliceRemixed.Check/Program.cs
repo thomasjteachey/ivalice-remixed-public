@@ -82,6 +82,7 @@ try
         problems += SelfTest.AbilityValidation(game, log);
         problems += SelfTest.ArrowGuardTypes(game, log);
         problems += SelfTest.HideUnlearnableSite(game, log);
+        problems += SelfTest.SharedEffectKinds(game, log);
         problems += SelfTest.MasteryCountRule(game, log);
         problems += SelfTest.SpilloverJp(game, log);
         problems += SelfTest.BraveReactionRules(game, log);
@@ -10858,6 +10859,27 @@ internal static unsafe class SelfTest
     }
 
     /// <summary>The three ability list builders skip an ability the unit can't learn (HideUnlearnable).</summary>
+    /// <summary>The effect starter SharedEffects hooks is where it was, and the ids it knows still give the kinds that
+    /// share the particle list; a running list with no shared kind gives −1.</summary>
+    public static int SharedEffectKinds(Game game, Log log)
+    {
+        var image = (byte*)game.Image.ImageStart;
+        var prefix = Convert.FromHexString(SharedEffects.StartPrefix.Replace(" ", ""));
+        var failures = 0;
+        void Check(string name, bool ok)
+        {
+            if (!ok) failures++;
+            log.Info($"self-test: one shared-particle battle effect at a time, {name}{(ok ? "" : ": WRONG")}");
+        }
+        Check("the starter 0x310B64", new ReadOnlySpan<byte>(image + SharedEffects.Start, prefix.Length).SequenceEqual(prefix));
+        Check("ids 2 and 4 kind 0x04, 11 (the treasure sparkle) kind 0x11, 5 kind 0x16",
+              SharedEffects.KindOf(image, 2) == 0x04 && SharedEffects.KindOf(image, 4) == 0x04
+              && SharedEffects.KindOf(image, 11) == 0x11 && SharedEffects.KindOf(image, 5) == 0x16
+              && !SharedEffects.SharedKinds.Contains(SharedEffects.KindOf(image, 1)));
+        Check("no effect running in the file's data", SharedEffects.RunningShared(image) == -1);
+        return failures;
+    }
+
     public static int HideUnlearnableSite(Game game, Log log)
     {
         static bool Written(nint at, byte[] code) =>
