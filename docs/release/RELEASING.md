@@ -57,24 +57,32 @@ as it starts and offers the new version (both mods' `ModConfig.json` name that s
 beside `IvaliceReMixed-<version>.zip`:
 
 - `fftivc.gameplay.ivaliceremixed.update.zip` and `fftivc.gameplay.ivaliceremixed.ReleaseMetadata.json`: Ivalice
-  ReMixed's, its version the release's tag (`v<version>`: keep that tag form).
+  ReMixed's.
 - `fftivc.utility.eventinstructionupgrade.update.zip` and `fftivc.utility.eventinstructionupgrade.ReleaseMetadata.json`:
-  the Event Instruction Upgrade's. Its version is its own, read from the metadata on the latest release, so it's
-  offered only when its `ModVersion` rises: raise that whenever a release changes the upgrade's files.
+  the Event Instruction Upgrade's. Its version is its own, so it's offered only when its `ModVersion` rises: raise
+  that whenever a release changes the upgrade's files.
+
+Reloaded-II reads each mod's version on offer from its metadata file on the latest release, not from the release's
+tag: Reloaded-II 1.31.0 takes a tag only when it is a bare version (`1.7.5`), and ours are `v0.9.120`. 0.9.120 was
+built to read the tag, so a copy of 0.9.120 is never offered an update on that Reloaded-II; 0.9.121 is the first
+that is.
 
 An update package lists every file of the mod with its hash, and Reloaded-II deletes installed files the list hasn't
 got (but `crash.txt` and a private build's `DEV-MENU`), so a file a release drops doesn't linger in players' folders.
 
 Things to keep true:
 
-- A release without the four files breaks the update for everyone on a build that looks for them (Reloaded-II sees the
-  new tag and finds no download). Publish with `tools/release_public.py` from a checkout that has this, never by hand.
+- A release without the four files isn't offered to anyone (Reloaded-II finds no version on the latest release), and
+  neither is a later one until a release has them again. Publish with `tools/release_public.py` from a checkout that
+  has this, never by hand.
 - A draft or a pre-release isn't offered. Players can't be moved back: a bad release is fixed by a higher version.
 - Nexus is unchanged: its files are still uploaded by the workflow, and a copy from Nexus updates itself the same way
   (through GitHub, not Nexus).
-- Not seen end to end yet (2026-12-24): the packages were applied with Reloaded-II's own update library (a leftover
-  file removed, `crash.txt` kept, the hashes verified), but no release carries them so far. After the first release
-  built with this, install it, wait for the next, and check Reloaded-II offers it; note the date here.
+- Seen with Reloaded-II 1.31.0's own code, not yet in its window (2026-12-24): its GitHub resolver, pointed at the
+  public repo, offered the published release to an older version and nothing to the same one, with the package's
+  download address, for both mods; and its update library applied the packages (a leftover file removed, `crash.txt`
+  kept, the hashes verified). Left to see: Reloaded-II's own window offering a release to an installed 0.9.121 or
+  later; note the date here.
 
 ## Automated Nexus upload
 

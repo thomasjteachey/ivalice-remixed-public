@@ -16,7 +16,7 @@ import update_package as up
 MOD = "fftivc.gameplay.example"
 
 
-def build(root: Path, version: str = "0.9.120+remixed.1.2.64.23", by_tag: bool = True) -> Path:
+def build(root: Path, version: str = "0.9.120+remixed.1.2.64.23") -> Path:
     """A small built mod folder."""
     folder = root / "mod" / MOD
     (folder / "FFTIVC" / "data").mkdir(parents=True)
@@ -25,7 +25,7 @@ def build(root: Path, version: str = "0.9.120+remixed.1.2.64.23", by_tag: bool =
     (folder / "ModConfig.json").write_text(json.dumps({
         "ModId": MOD, "ModName": "Example", "ModDescription": "An example.", "ModVersion": version,
         "ReleaseMetadataFileName": f"{MOD}.ReleaseMetadata.json",
-        "PluginData": up.update_source(MOD, by_tag)}), encoding="utf-8")
+        "PluginData": up.update_source(MOD)}), encoding="utf-8")
     return folder
 
 
@@ -74,7 +74,7 @@ class PackageTests(unittest.TestCase):
                 names = set(z.namelist())
                 listed = json.loads(z.read(up.PACKAGE_METADATA))
                 self.assertEqual(json.loads(z.read("ModConfig.json"))["PluginData"]["GitHubRelease"], {
-                    "UserName": "thomasjteachey", "RepositoryName": "ivalice-remixed-public", "UseReleaseTag": True,
+                    "UserName": "thomasjteachey", "RepositoryName": "ivalice-remixed-public", "UseReleaseTag": False,
                     "AssetFileName": f"{MOD}.update.zip"})
             # the mod's files at the zip's top, not in a folder, with the list among them
             self.assertEqual(names, {"ModConfig.json", "Example.dll", "FFTIVC/data/table.bin", up.PACKAGE_METADATA})
@@ -85,7 +85,7 @@ class PackageTests(unittest.TestCase):
                 "FFTIVC\\data\\table.bin": up.xxh64(bytes(range(200)))})
             self.assertEqual(json.loads(release.read_text(encoding="utf-8"))["Releases"],
                              [{"ReleaseType": 0, "FileName": archive.name, "Version": "0.9.120"}])
-            self.assertEqual(up.check(root / "update", "0.9.120", combine(root, folder, "0.9.120")), [archive, release])
+            self.assertEqual(up.check(root / "update", "0.9.120", combine(root, folder, "0.9.120"), MOD), [archive, release])
 
     def test_a_package_of_another_build_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
@@ -93,19 +93,33 @@ class PackageTests(unittest.TestCase):
             folder = build(root)
             up.write(folder, root / "update")
             with self.assertRaises(SystemExit) as wrong_version:
-                up.check(root / "update", "0.9.121", combine(root, folder, "0.9.121"))
+                up.check(root / "update", "0.9.121", combine(root, folder, "0.9.121"), MOD)
             self.assertIn("not the release's 0.9.121", str(wrong_version.exception))
             (folder / "Example.dll").write_bytes(b"newer" * 80)  # the release's zip was built after the package
             with self.assertRaises(SystemExit) as stale:
-                up.check(root / "update", "0.9.120", combine(root, folder, "0.9.120"))
+                up.check(root / "update", "0.9.120", combine(root, folder, "0.9.120"), MOD)
             self.assertIn("build the package again", str(stale.exception))
 
-    def test_a_mod_with_its_own_version_isnt_held_to_the_tag(self) -> None:
+    def test_a_mod_with_its_own_version_isnt_held_to_the_releases(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            folder = build(root, version="1.0.2", by_tag=False)
+            folder = build(root, version="1.0.2")
             written = up.write(folder, root / "update")
             self.assertEqual(up.check(root / "update", "0.9.120", combine(root, folder, "0.9.120")), written)
+
+    def test_a_source_read_from_the_tag_is_refused(self) -> None:
+        """Reloaded-II 1.31.0 finds no version in a tag like v0.9.120, so a config that says to read the tag (as
+        0.9.120's did) would never be offered an update."""
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            folder = build(root)
+            config = json.loads((folder / "ModConfig.json").read_text(encoding="utf-8"))
+            config["PluginData"]["GitHubRelease"]["UseReleaseTag"] = True
+            (folder / "ModConfig.json").write_text(json.dumps(config), encoding="utf-8")
+            up.write(folder, root / "update")
+            with self.assertRaises(SystemExit) as by_tag:
+                up.check(root / "update", "0.9.120", combine(root, folder, "0.9.120"), MOD)
+            self.assertIn("update source", str(by_tag.exception))
 
     def test_a_mod_without_the_update_source_gets_no_package(self) -> None:
         with tempfile.TemporaryDirectory() as temp:

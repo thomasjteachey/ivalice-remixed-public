@@ -7,9 +7,10 @@ Reloaded-II updates a mod from the source its ModConfig.json names under PluginD
 releases (UPDATE_SOURCE; tools/build_mod.py writes it into both mods' configs), where each release carries, beside the
 combined zip people download, for each of the two mods:
 
-- `<mod id>.ReleaseMetadata.json`: the version on offer and its file's name. Ivalice ReMixed's version is the release's
-  tag (UseReleaseTag); the Event Instruction Upgrade has its own version, so Reloaded-II reads it from this file on
-  the latest release instead.
+- `<mod id>.ReleaseMetadata.json`: the version on offer and its file's name. Reloaded-II reads it from the latest
+  release (UseReleaseTag off). Not from the release's tag: Reloaded-II 1.31.0 takes a tag only when it is a bare
+  version, and ours are `v0.9.120` (seen 2026-12-24 with its own resolver: by tag it found the FFT mod loader's 17
+  versions, tagged `1.7.5`, and none of our 111; 0.9.120 shipped that way and so can't see a later version).
 - `<mod id>.update.zip`: the mod's folder with its files at the zip's top and a `Sewer56.Update.Metadata.json` among
   them, listing every file with its hash. With that list Reloaded-II copies the new files in and deletes the installed
   ones the new version no longer has (but for KEPT), so a file a release drops doesn't stay behind and keep loading.
@@ -31,6 +32,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 UPDATE_SOURCE = ("thomasjteachey", "ivalice-remixed-public")
+RELEASE_MOD = "fftivc.gameplay.ivaliceremixed"  # the mod whose version is the release's
 PACKAGE_METADATA = "Sewer56.Update.Metadata.json"
 # Files in an installed mod's folder that an update leaves alone though the package hasn't got them (regexes on the
 # path inside the folder): the crash log the DLL writes beside itself, and a private build's developer marker.
@@ -85,11 +87,11 @@ def xxh64(data: bytes) -> int:
     return h ^ (h >> 32)
 
 
-def update_source(mod_id: str, by_tag: bool) -> dict:
-    """A mod's PluginData: its updates come from the public repo's releases. `by_tag`: its version is the release's
-    tag; otherwise the version in its release metadata on the latest release."""
+def update_source(mod_id: str) -> dict:
+    """A mod's PluginData: its updates come from the public repo's releases, the version on offer the one in its
+    release metadata on the latest release (never the tag: see above)."""
     user, repository = UPDATE_SOURCE
-    return {"GitHubRelease": {"UserName": user, "RepositoryName": repository, "UseReleaseTag": by_tag,
+    return {"GitHubRelease": {"UserName": user, "RepositoryName": repository, "UseReleaseTag": False,
                               "AssetFileName": package_name(mod_id)}}
 
 
@@ -132,9 +134,10 @@ def write(folder: Path, out: Path) -> list[Path]:
     return [archive, release]
 
 
-def check(out: Path, version: str, combined: Path) -> list[Path]:
+def check(out: Path, version: str, combined: Path, release_mod: str = RELEASE_MOD) -> list[Path]:
     """The update files in `out` for the release `version`, checked against the release's combined zip: each mod
-    folder in it has its package here, with the same files, and Ivalice ReMixed's is this version. Returns them."""
+    folder in it has its package here, with the same files, its source read the way Reloaded-II can, and
+    `release_mod`'s is this version. Returns them."""
     found = []
     with zipfile.ZipFile(combined) as whole:
         folders = sorted({name.split("/", 1)[0] for name in whole.namelist() if "/" in name})
@@ -159,8 +162,9 @@ def check(out: Path, version: str, combined: Path) -> list[Path]:
                     or listed["Version"] != mod_version \
                     or {f["RelativePath"].replace("\\", "/") for f in listed["Hashes"]["Files"]} != set(ours):
                 sys.exit(f"{release.name} and {archive.name} don't agree on {mod_id} {mod_version}")
-            by_tag = config["PluginData"]["GitHubRelease"]["UseReleaseTag"]
-            if by_tag and mod_version != version:
+            if config.get("PluginData", {}).get("GitHubRelease") != update_source(mod_id)["GitHubRelease"]:
+                sys.exit(f"{archive.name}'s ModConfig.json doesn't name the update source as update_source() has it")
+            if mod_id == release_mod and mod_version != version:
                 sys.exit(f"{archive.name} is {mod_version}, not the release's {version}")
             found += [archive, release]
     if not found:

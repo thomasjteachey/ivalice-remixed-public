@@ -12408,7 +12408,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.120"
+RELEASE_VERSION = "0.9.121"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:
@@ -12438,9 +12438,9 @@ def write_mod_config(version: str, with_code: bool) -> None:
         "ModDependencies": ["fftivc.utility.modloader"] + (["reloaded.sharedlib.hooks", EIU_ID] if with_code else []),
         "OptionalDependencies": [],
         "SupportedAppId": ["fft_classic.exe", "fft_enhanced.exe"],
-        # Reloaded-II offers a new release by itself: the public repo's releases, the version their tag
-        # (tools/update_package.py; the release carries the package it writes).
-        "PluginData": update_source(MOD_ID, by_tag=True),
+        # Reloaded-II offers a new release by itself: the public repo's releases, the version on offer read from the
+        # release metadata there (tools/update_package.py; the release carries it and the package it names).
+        "PluginData": update_source(MOD_ID),
     }
     (MOD_DIR / "ModConfig.json").write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
 
@@ -12448,12 +12448,12 @@ def write_mod_config(version: str, with_code: bool) -> None:
 def write_eiu_config() -> None:
     """The upgrade's ModConfig.json, as its repo has it, with where Reloaded-II finds its updates: the same releases
     as ReMixed's, which carry the upgrade's build too, so the two stay in step (its version is its own, not the
-    release's tag, so it's read from the upgrade's release metadata there)."""
+    release's, read from the upgrade's own release metadata there)."""
     from update_package import update_source
     config = json.loads((EIU_REPO / "mod" / "ModConfig.json").read_text(encoding="utf-8-sig"))
     if config["ModId"] != EIU_ID:
         sys.exit(f"code/eiu's ModConfig.json is {config['ModId']}'s, not the upgrade's")
-    config.setdefault("PluginData", {}).update(update_source(EIU_ID, by_tag=False))
+    config.setdefault("PluginData", {}).update(update_source(EIU_ID))
     (EIU_DIR / "ModConfig.json").write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
 
 
