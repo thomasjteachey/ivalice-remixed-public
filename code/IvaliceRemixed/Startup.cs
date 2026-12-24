@@ -111,6 +111,15 @@ public class Startup : IMod
             }
             try
             {
+                Patches.ItemLists.Install(game);
+                log.Info("item lists: checked before the party menu and the shop fill them");
+            }
+            catch (Exception e)
+            {
+                log.Error($"item lists: a save with a damaged one can still crash the party menu ({e.Message})");
+            }
+            try
+            {
                 Patches.SharedEffects.Install(game);
                 log.Info("shared effects: one battle effect at a time of the kinds sharing a particle list (treasure sparkles)");
             }

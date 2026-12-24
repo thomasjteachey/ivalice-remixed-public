@@ -581,6 +581,19 @@ Everything else ReMixed's gameplay changes is ported or settled (Done), or waits
 or the story port (below). The formulas ReMixed rewrote in place were ported on 2026-11-12 (Done; to see in a
 battle, Testing).
 
+- [x] The game crashed each time the main menu opened, from chapter 4's start (a player on Nexus, 2026-12-22, on
+  0.9.118). The save's list of the party's items had lost the mark that ends it, so the game, filling it as the menu
+  opens, ran on past it and wrote over what the menu draws with. Loaded with Continue it crashes; loaded from the load
+  screen it may not. The mod now checks the lists first and has the game make a damaged one again from the items the
+  party owns (its order is lost, no item is). The check on the exe gives the player's crash value to the digit without
+  the fix. Seen on the laptop (2026-12-24, `tests/quick/item-list-repair.txt`): the menu opens on such a list. What
+  damaged the player's list isn't known, and their save hasn't been tried. *small*
+- [x] No Lamias at END in the Deep Dungeon once Elidibus is beaten (a player on Nexus, 2026-12-20, hunting one). ReMixed
+  adds four to the last of END's four random battles, and the port left that battle as it was because its units
+  differed. It has them now; it's the only random battle ReMixed adds units to. They're rare: each shares its tile with
+  two mages and a Tiamat that come first, so it's there one time in eight, and about four in ten of those battles have
+  one. Seen on the laptop (2026-12-24, `tests/quick/end-lamia-encounter.txt`, the battle and those rolls forced): four
+  Lamias on the field, and one's turn. Not tested: inviting one. *small*
 - [x] The Depths of Murond's Save went to a black screen for good (a tester, 2026-12-04). ReMixed leaves the Depths for
   the PS1 world map's save screen, which the remaster doesn't have. The mod now opens the remaster's save screen
   there, as before 1-A's offer, and the Depths' menu comes back after it. Seen on the laptop (2026-12-09,

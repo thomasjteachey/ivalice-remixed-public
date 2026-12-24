@@ -187,6 +187,7 @@ try
         problems += SelfTest.TurnOrderRows(game, log);
         // Last: its unlock changes the remaster's unlocked-jobs routine, which JobLevelRules checks as it was.
         problems += SelfTest.JobMenuPagesRules(game, log);
+        problems += SelfTest.ItemListRules(game, log);
     }
 }
 catch (Exception e)
@@ -5782,6 +5783,80 @@ internal static unsafe class SelfTest
                  + $"0x{RemixedScenarios.EndedProgress:X} and flag 0x{RemixedScenarios.FinalSequence:X} off the Depths' postings are "
                  + $"listed and start without flag 0x{RemixedScenarios.FromTheMenu:X}, not after Continue+ or before the end"
                  + (ok ? "" : ": WRONG"));
+        return ok ? 0 : 1;
+    }
+
+    /// <summary>The party menu's crash from an item list without its 0xFF (<see cref="ItemLists"/>): the game's own fill
+    /// on the check's copy of the exe, before the hooks, writes the player's value over the draw buffers' pointer; with
+    /// them the lists are made again and the pointer stays.</summary>
+    public static int ItemListRules(Game game, Log log)
+    {
+        var start = game.Image.ImageStart;
+        const int all = 0x1874726, allSize = 262, zone = 0x18744F0, zoneEnd = 0x1874A40;
+        var inventory = (byte*)(start + 0x11A7C00);
+        var pointer = (ulong*)(start + 0x1874A18);
+        const ulong buffers = 0x7FF7C1230460, player = 0x7FF704600460;
+        const int gone = 0x103;
+        ushort[] items = [.. Enumerable.Range(1, 0xFD).Concat(Enumerable.Range(0x100, 5)).Select(i => (ushort)i)];
+        var savedInventory = new Span<byte>(inventory, ItemLists.IdEnd).ToArray();
+        var savedZone = new Span<byte>((void*)(start + zone), zoneEnd - zone).ToArray();
+        var savedKinds = new Span<byte>((void*)(start + 0x7B24B0), 0x232).ToArray();
+        void Damaged()
+        {
+            foreach (var (at, size) in ItemLists.Lists)
+            {
+                new Span<ushort>((void*)(start + at), size).Clear();
+                *(ushort*)(start + at) = ItemLists.End;
+            }
+            new Span<byte>((void*)(start + 0x1874932), 0x1874A18 - 0x1874932).Clear(); // no load screen: Continue
+            // The first item is new to the list, one in it isn't owned any more, and there's no 0xFF behind them.
+            var list = new Span<ushort>((void*)(start + all), allSize);
+            list.Clear();
+            items.AsSpan(1).CopyTo(list);
+            *pointer = buffers;
+        }
+        for (var i = 0; i < ItemLists.IdEnd; i++)
+            inventory[i] = (byte)(items.Contains((ushort)i) && i != gone ? 1 : 0);
+        // The lists' pointers by kind are stored for the exe's own base; the check's copy isn't relocated.
+        void Relocate(nint by)
+        {
+            for (var kind = 0; kind < ItemLists.Kinds; kind++)
+                ((nint*)(start + 0x67F498))[kind] += by;
+            for (var kind = 0; kind < ItemLists.Kinds - 1; kind++)
+                ((nint*)(start + 0x67FA90))[kind] += by;
+        }
+        var fill = game.Image.FindUnique(ItemLists.FillPattern);
+        Relocate(game.Image.Delta);
+        Damaged();
+        for (var kind = 0; kind < ItemLists.Kinds; kind++)
+            ((delegate* unmanaged<int, void>)fill)(kind);
+        var crash = *pointer;
+        Relocate(-game.Image.Delta);
+        var ok = crash == player;
+
+        ItemLists.Install(game);
+        Relocate(game.Image.Delta);
+        ok &= ItemLists.FillAt - start == 0x285F80 && ItemLists.FittingAt - start == 0x39684C;
+        Damaged();
+        for (var kind = 0; kind < ItemLists.Kinds; kind++)
+            ((delegate* unmanaged<int, void>)ItemLists.FillAt)(kind);
+        ok &= *pointer == buffers;
+        foreach (var (at, size) in ItemLists.Lists)
+            ok &= ItemLists.Sound(new ReadOnlySpan<ushort>((void*)(start + at), size));
+        var made = new ReadOnlySpan<ushort>((void*)(start + all), allSize);
+        var count = made.IndexOf(ItemLists.End);
+        ok &= made[..count].ToArray().Order().SequenceEqual(items.Where(i => i != gone));
+        // A sound save's lists are left as the player has them.
+        ok &= ItemLists.Repair(start).Count == 0 && made[count] == ItemLists.End;
+        ok &= !ItemLists.Sound([1, 2, 1, 0xFF]) && !ItemLists.Sound([0, 0xFF]) && !ItemLists.Sound([1, 2])
+              && ItemLists.Sound([0xFF]) && ItemLists.Sound([0x104, 3, 0xFF, 0, 0]);
+
+        Relocate(-game.Image.Delta);
+        savedInventory.CopyTo(new Span<byte>(inventory, savedInventory.Length));
+        savedZone.CopyTo(new Span<byte>((void*)(start + zone), savedZone.Length));
+        savedKinds.CopyTo(new Span<byte>((void*)(start + 0x7B24B0), savedKinds.Length));
+        log.Info($"self-test: item lists: the game's fill on one without its 0xFF makes the buffers' pointer 0x{crash:X}; "
+                 + $"checked first, it stays 0x{buffers:X} and the {count} items are listed again" + (ok ? "" : ": WRONG"));
         return ok ? 0 : 1;
     }
 

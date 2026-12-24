@@ -92,12 +92,12 @@ Written as `FFTIVC/data/enhanced/fftpack/battle_entd<1-4>_ent.bin`. ReMixed
 reorganized its battle entries: about half hold a different cast than vanilla's
 entry with the same number, tied to its own event scripts. So:
 
-- Random battles ported whole (positions, jobs, gear, levels…; unit ids stay vanilla): 230
+- Random battles ported whole (positions, jobs, gear, levels…; unit ids stay vanilla): 231
 - Other entries with an identical cast: 9, of which 1 get ReMixed's
   unit builds (8 units: job, skillsets, abilities, gear, level, Brave/Faith,
   birthday, palette, EXP, spoils; staging stays vanilla)
 - Abilities not ported because they need ReMixed's code: 0
-- Story battles, scenes and tutorials ReMixed moved or rewrote: 273; of those, 90
+- Story battles, scenes and tutorials ReMixed moved or rewrote: 272; of those, 90
   whose exact cast ReMixed moved to one other entry give their units its builds from there
   (34 units; vanilla's palette, and vanilla's job where ReMixed's is 0);
   32 story battles whose cast ReMixed changed and moved, matched by their cast's

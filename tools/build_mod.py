@@ -12037,7 +12037,10 @@ class EntdResult:
 
 
 def is_random_battle(index: int, names: Names, old_units: list[bytes], new_units: list[bytes]) -> bool:
-    """A per-map random battle: named "<map> <n>", only generic units, same characters in both."""
+    """A per-map random battle: named "<map> <n>", only generic units, same characters in both (or END_LAMIA_ENTRY,
+    which ReMixed added its Lamias to)."""
+    if index == END_LAMIA_ENTRY:
+        return True
     if not re.search(r" \d$", names.get("events", index)):
         return False
     old_sprites = sorted(x[0] for x in old_units if x[0])
@@ -12049,6 +12052,10 @@ def unit_key(unit: bytes) -> tuple[int, int, int]:
     return unit[0], unit[25], unit[26]  # sprite set, X, Y
 
 
+# END's fourth random battle: ReMixed keeps vanilla's twelve units (its Tiamats now there at random) and adds four Lamias.
+# A Lamia comes after two mages and a Tiamat on the same tile, each there one time in two, and the game leaves out a unit
+# whose tile is taken (0x271178), so each is there one time in eight. The one random battle ReMixed adds units to.
+END_LAMIA_ENTRY = 0x0B4
 STORY_ENTRIES = range(0x100, 0x200)  # battle entries of the story (the random battles and the rest come first)
 MIN_MOVED_CAST = 3  # a smaller cast could match another scene's by chance
 # From a moved entry, units take ReMixed's build without the palette: ReMixed sets palette 0 on its story units
@@ -12233,7 +12240,8 @@ def merge_entd(files: FilePair, held: dict[int, str], names: Names) -> EntdResul
             if is_random_battle(k * 128 + e, names, old_units, new_units):
                 for u, (a, b) in enumerate(zip(old_units, new_units)):
                     unit = bytearray(b)
-                    unit[32] = a[32]  # unit id: ReMixed's code numbers units its own way
+                    if a[0] or not b[0]:  # a unit ReMixed added has only its own id
+                        unit[32] = a[32]  # unit id: ReMixed's code numbers units its own way
                     for i in UNIT_RSM_FIELDS:
                         if u16(b, i) in held:
                             unit[i : i + 2] = ABILITY_RANDOM.to_bytes(2, "little")
@@ -12408,7 +12416,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.121"
+RELEASE_VERSION = "0.9.122"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:

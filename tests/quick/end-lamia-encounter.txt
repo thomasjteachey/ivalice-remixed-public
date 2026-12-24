@@ -1,0 +1,41 @@
+# END with its battles unlocked and Elidibus beaten on the disposable save, through the Deep Dungeon's own floor menu, its
+# formation roll pinned to END's fourth battle (entry 0xB4), which ReMixed adds four Lamias to (END_LAMIA_ENTRY). The
+# four Lamias come last on tiles shared with two mages and a Tiamat each, who take theirs on a roll of one in two, so
+# a Lamia is there one time in eight; those rolls are made to miss here, so that all four are.
+#   python -I tools/quick_test.py --restart --location 22 tests/quick/end-lamia-encounter.txt
+name Lamias in the fourth random battle at END
+send testmode record
+wait world depth=1 state=0 timeout=30
+setvar 0x216 1
+setvar 0x65 9
+setvar 0x95 1
+setvar 0x34F 1
+setvar 0x6E 0x42
+send stage 0 1800
+key ESCAPE
+wait world depth=2 state=1 timeout=20
+wait seconds 4
+key ESCAPE
+wait peek +0xD4C94C 04 00 00 00 press=RETURN every=2 timeout=75
+wait seconds 3
+expect peek +0x7BE60A 72 46 B1 B1 B2 B2 B3 B3 B4 B4
+expect peek +0x2715C0 0F 84 2B FF FF FF
+send poke +0x7BE60C B4 B4 B4 B4 B4 B4 B4 B4
+send poke +0x2715C0 90 90 90 90 90 90
+key DOWN times=9 wait=0.45
+shot end-selected
+key RETURN
+wait peek +0x1856930 B4 00 00 00 press=RETURN every=3 timeout=100
+send poke +0x7BE60C B1 B1 B2 B2 B3 B3 B4 B4
+expect var 0x32 0xB4
+expect var 0x33 0x72
+wait log "formation: screen open" press=RETURN every=2 timeout=90
+send poke +0x2715C0 0F 84 2B FF FF FF
+formation units=1
+wait unit job=0x97 graphic=0x97 present=1 timeout=100 press=RETURN every=2
+expect unit job=0x97 graphic=0x97 present=1 count=4
+wait seconds 8
+shot lamias
+wait unit graphic=0x97 present=1 turn=1 timeout=120
+wait seconds 3
+shot lamia-turn
