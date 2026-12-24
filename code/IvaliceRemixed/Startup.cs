@@ -25,6 +25,9 @@ public class Startup : IMod
             });
         try
         {
+            // First, so the report's log has this DLL's own lines from the start.
+            BugReport.Install(logger, log, loader.GetDirectoryForModId(modConfig.ModId),
+                              loader.GetModConfigDirectory(modConfig.ModId), () => About(loader, modConfig));
             _hooks = Hooks.From(loader);
             Tracer.Sink = TestRecorder.Note;
             // The Event Instruction Upgrade (a mod ReMixed depends on, loaded first) runs ReMixed's events.
@@ -143,6 +146,20 @@ public class Startup : IMod
         {
             log.Error($"stopped: {e}");
         }
+    }
+
+    /// <summary>A bug report's lines on the mods loaded and the game's exe (<see cref="BugReport"/>).</summary>
+    private static IEnumerable<string> About(IModLoader loader, IModConfigV1 modConfig)
+    {
+        yield return $"{modConfig.ModName} {modConfig.ModVersion}";
+        yield return $"Reloaded-II's loader {loader.GetLoaderVersion()}";
+        if (Environment.ProcessPath is { } path && File.Exists(path))
+        {
+            var exe = new FileInfo(path);
+            yield return $"the game: {exe.Name}, {exe.Length:N0} bytes, written {exe.LastWriteTimeUtc:yyyy-MM-dd HH:mm} UTC";
+        }
+        foreach (var mod in loader.GetActiveMods())
+            yield return $"mod loaded: {mod.Generic.ModId} {mod.Generic.ModVersion}";
     }
 
     // The patches change the game's own data and code, so the mod can't be suspended or unloaded.

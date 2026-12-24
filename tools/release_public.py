@@ -8,6 +8,9 @@ code/eiu gitlink and the scripts' exec bits come along unchanged) on top of the 
 its tag are pushed, by explicit refspecs. Nothing of this repo's history or tags goes there. The tree is checked first
 for the game's files (the disc, FFT_enhanced.exe, the ReMixed .ppf), which must never be public. The release is made
 as a draft, given mod/release/IvaliceReMixed-VERSION.zip, then published, so the workflow finds its file.
+With it go the two mods' update packages and release metadata from mod/steam-deck/update/ (tools/update_package.py,
+written by build_mod.py --package): the files Reloaded-II's own updates look for on the public repo's releases, checked
+first against the zip, so a release never offers a package of another build.
 The GitHub token comes from `git credential fill` and goes only into request headers.
 """
 from __future__ import annotations
@@ -19,6 +22,10 @@ import subprocess
 import sys
 import urllib.request
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import update_package
 
 ROOT = Path(__file__).resolve().parent.parent
 REPO = "thomasjteachey/ivalice-remixed-public"
@@ -77,6 +84,7 @@ def main() -> None:
     if git("status", "--porcelain", "--untracked-files=no"):
         sys.exit("commit the release first: the working tree has changes")
     notes = args.notes.read_text(encoding="utf-8").strip()
+    updates = update_package.check(ROOT / "mod" / "steam-deck" / "update", args.version, asset)
 
     tree = git("rev-parse", "HEAD^{tree}")
     check_tree(tree)
@@ -92,7 +100,8 @@ def main() -> None:
         sys.exit("the snapshot commit isn't one commit with HEAD's tree")
     print(f"snapshot {commit[:10]} on public main {parent[:10]}, tree {tree[:10]}")
     if args.dry_run:
-        print(f"dry run: would push it as main and {tag}, then release {asset.name}")
+        print(f"dry run: would push it as main and {tag}, then release {asset.name} with "
+              + ", ".join(file.name for file in updates))
         return
 
     subprocess.run(["git", "push", "--quiet", URL, f"{commit}:refs/heads/main", f"{commit}:refs/tags/{tag}"],
@@ -100,8 +109,10 @@ def main() -> None:
     key = token()
     release = api("POST", f"https://api.github.com/repos/{REPO}/releases", key,
                   {"tag_name": tag, "name": f"Ivalice ReMixed {args.version}", "body": notes, "draft": True})
-    upload = release["upload_url"].split("{")[0] + f"?name={asset.name}"
-    api("POST", upload, key, data=asset.read_bytes(), kind="application/zip")
+    for file in [asset] + updates:
+        upload = release["upload_url"].split("{")[0] + f"?name={file.name}"
+        api("POST", upload, key, data=file.read_bytes(),
+            kind="application/zip" if file.suffix == ".zip" else "application/json")
     published = api("PATCH", f"https://api.github.com/repos/{REPO}/releases/{release['id']}", key, {"draft": False})
     print(f"released {published['html_url']} (the Nexus workflow starts from it)")
 

@@ -489,6 +489,25 @@ the overlay.
 The generated scenario tables cannot be replaced safely inside a running game, and code changes cannot replace .NET
 or installed hooks in process, so both use the fast clean restart rather than a fragile hot reload.
 
+### The bug report
+
+A tester's report in one file (2026-12-24): Settings, the ReMixed tab, the Bug Report group, and its row stepped right
+("Step to save one" becomes "Saved"; "Couldn't be saved" if no folder takes it). It writes
+`IvaliceReMixed-report-<date>-<time>.zip` on the desktop (under Wine the Deck's own desktop, `Z:\home\...\Desktop`,
+not the prefix's; with neither, the mod's folder in Reloaded-II's `User/Mods`): `report.txt` (the mods loaded and their
+versions, the exe, the options in play and the mod's settings, the harness's `state` line), `log-this-session.txt`
+(every mod's log lines since the DLL started), `reloaded-logs/` (Reloaded-II's last three log files: after a crash the
+report is made in the next session, so the run before is in it), `crash.txt` if there is one, `saves/` and `settings/`
+(the mod's Config.json and the files it keeps beside it). Text files have the Windows user's name and the Steam id
+taken out of their paths. Ask a tester for this file first; it's `BugReport.cs`, and its row is one of OptionsPage's
+"action" rows.
+
+`tests/quick/bug-report.txt` covers it in about 45 seconds (seen on the laptop, 2026-12-24: the file, the row's three
+texts, the cursor staying on the row). The harness's `report` makes one as the row does and lists what the zip holds
+(an error if a part is missing), `report discard` lists the last one and deletes it, and `report fail` makes the next
+one fail. Not seen on the Deck: where the file lands under Proton is written from how Wine maps the Deck's folders,
+not from a run there.
+
 ## The PS1's ReMixed on the Deck and the PC
 
 To see what ReMixed itself does, `tools/deck/psx/` runs the PS1's ReMixed v1.2.64.23 headless on the Deck (nothing on

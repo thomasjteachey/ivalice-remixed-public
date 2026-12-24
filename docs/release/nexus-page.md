@@ -4,7 +4,7 @@ The mod's page on Nexus Mods: https://www.nexusmods.com/finalfantasytacticstheiv
 (published 2026-11-14 with 0.9.1; the Event Instruction Upgrade has its own page, mod 186). Its text, ready to paste. Nexus's
 description editor takes BBCode. ReMixed's author, Nyzer, gave his permission on 2026-11-12 ("Sure, go nuts", in reply to
 the user on Discord); the credits link ReMixed's thread on FFHacktics.
-Written for release 0.9.119 (2026-12-23); update the "What's in it" and "Not ported yet" lists from
+Written for release 0.9.120 (2026-12-24); update the "What's in it" and "Not ported yet" lists from
 [GAMEPLAY_TODO.md](../GAMEPLAY_TODO.md) for each release. Keep story spoilers off the page: no plot turns (who lives or
 dies, who turns out to be what), no endings, no late-game places or events; name characters and features, not what
 happens in them. After editing, paste the description into Nexus's editor too (Manage, Mod details, Full description):
@@ -14,7 +14,7 @@ the release workflow uploads files only, not the page text.
 
 - **Name:** Ivalice ReMixed
 - **Category:** Overhauls (or Gameplay)
-- **Version:** 0.9.119
+- **Version:** 0.9.120
 - **Language:** English
 - **Requirements** (Nexus's requirements tab):
   - FFT Mod Loader by Nenkai: https://www.nexusmods.com/finalfantasytacticstheivalicechronicles/mods/4
@@ -64,7 +64,7 @@ All credit for ReMixed's design goes to its authors (see Credits). This port is 
 
 [size=4][b]Known issues[/b][/size]
 [list]
-[*]This is a beta. The mod's code is checked against the game on every build, but far fewer of its rules have been played through, so expect bugs. Reports (with the log from Reloaded-II) are welcome.
+[*]This is a beta. The mod's code is checked against the game on every build, but far fewer of its rules have been played through, so expect bugs. Reports are welcome, with the bug report file (see Reporting a bug).
 [*]Ashley's "New Party Member" screen shows Ramza on its pedestal (her name, face and level are hers).
 [*]Saves: the mod keeps its own save folder by default (Documents/My Games/FINAL FANTASY TACTICS - Ivalice ReMixed), so the plain game's saves aren't touched and a new game is needed. Steam Cloud doesn't sync that folder. The "Separate saves" setting turns this off.
 [/list]
@@ -78,7 +78,10 @@ All credit for ReMixed's design goes to its authors (see Credits). This port is 
 [*]Optionally, set the Extra Options: right-click Ivalice ReMixed, Configure Mod.
 [*]Start the game through Reloaded-II and begin a new game.
 [/list]
-Works on the Steam Deck through Reloaded-II as well.
+Works on the Steam Deck through Reloaded-II as well. Once installed, Reloaded-II offers each new version by itself as it starts.
+
+[size=4][b]Reporting a bug[/b][/size]
+In the game's Settings, on the ReMixed tab, pick the Bug Report group and step its row: it saves one zip on the desktop (IvaliceReMixed-report and the time) with the log, your saves and your settings. Send that file with what you saw. If the game crashed, start it again and make the report then: it includes the log of the run before.
 
 [size=4][b]Uninstalling[/b][/size]
 Untick Ivalice ReMixed in Reloaded-II. Its saves stay in their own folder.
@@ -96,10 +99,10 @@ Untick Ivalice ReMixed in Reloaded-II. Its saves stay in their own folder.
 
 ## File (the upload)
 
-- **File:** `mod/release/nexus/IvaliceReMixed-0.9.119.zip`: only ReMixed's folder, cut from
-  `mod/release/IvaliceReMixed-0.9.119.zip` (the upgrade's folder goes up on its own page; never the other zips in
+- **File:** `mod/release/nexus/IvaliceReMixed-0.9.120.zip`: only ReMixed's folder, cut from
+  `mod/release/IvaliceReMixed-0.9.120.zip` (the upgrade's folder goes up on its own page; never the other zips in
   `mod/steam-deck/`, which are other people's mods)
-- **Name:** Ivalice ReMixed 0.9.119
+- **Name:** Ivalice ReMixed 0.9.120
 - **Category:** Main file
 - **Description:** Drag onto Reloaded-II with the Event Instruction Upgrade. Needs the FFT Mod Loader. Enhanced mode.
 

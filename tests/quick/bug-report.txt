@@ -1,0 +1,36 @@
+# The Bug Report (asked 2026-12-24): one zip on the desktop with the log, the saves and the settings, made from the
+# ReMixed tab of the game's Settings. Its file first, made by the harness (`send report`: an error if the zip lacks its
+# report, this session's log, Reloaded-II's logs, the saves or the settings; `report discard` deletes it, so the test
+# leaves nothing on the desktop). Then the row itself: Escape, the Options tab (E three times), Settings, the ReMixed
+# tab (E six times: the seventh), the Extra Options row stepped to Bug Report (the eighth group), and the row below it
+# stepped right: "Step to save one" becomes "Saved" and a second zip is written. Stepped left it is ready again. With
+# the next report made to fail (`report fail`), the row says "Couldn't be saved", and a step from there readies it,
+# the cursor still on the row both times.
+name Bug report
+wait world depth=1 state=0 timeout=20
+send report
+wait log bug report: saved timeout=15
+send report discard
+key ESCAPE wait=2.5
+key E times=3 wait=1.2
+key DOWN times=2 wait=0.8
+key RETURN wait=3
+key E times=6 wait=1.2
+key RIGHT times=7 wait=1
+wait log options page: showing group 8 timeout=10
+shot bug-report-group
+key DOWN wait=1
+key RIGHT wait=2
+wait log options page: BugReport stepped, now Saved timeout=10
+shot saved
+send report discard
+key LEFT wait=1.5
+wait log options page: BugReport stepped, now Ready timeout=10
+shot ready
+send report fail
+key RIGHT wait=2
+wait log options page: BugReport stepped, now Failed timeout=10
+shot failed
+key LEFT wait=2
+wait log options page: BugReport stepped, now Ready timeout=10
+shot after-failure

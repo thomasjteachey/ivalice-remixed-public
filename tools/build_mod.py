@@ -1805,6 +1805,15 @@ OPTIONS_PAGE = [
          "speed's button switches to it).\nFor every save: kept in the mod's settings.",
          [("Hold", "While held"), ("Toggle", "Press on, press off")]),
     ]),
+    # The mod's own (asked 2026-12-24): a row that is no setting but an action (OPTIONS_PAGE_ACTIONS). Stepping it has
+    # the code mod (BugReport.cs) write a zip with the log, the saves and the settings, and the row shows its state.
+    ("Bug Report", [
+        ("BugReport", "Bug Report",
+         "Saves what a bug report needs in one zip on the desktop, to send with what you saw: the log, your saves and "
+         "your settings (IvaliceReMixed-report and the time).\nWith no desktop it goes to the mod's folder in "
+         "Reloaded-II's User/Mods; the log names the file.",
+         [("Ready", "Step to save one"), ("Saved", "Saved")]),
+    ]),
     # For testers only (OPTIONS_PAGE_TESTERS): the Argath campaign (Options.ArgathCampaign), on the tab too (asked
     # 2026-12-17: "it should only be in the remixed options for testers", shown with Test mode on). Read as a new game
     # starts, so set it before New Game.
@@ -1818,6 +1827,9 @@ OPTIONS_PAGE = [
 # Options the mod keeps in its settings (Config.json) for every save rather than in the save, which the page changes
 # there.
 OPTIONS_PAGE_MOD = {"FastForward", "ArgathCampaign"}
+# Rows that act instead of holding a setting (the code mod's OptionsPage.Actions), each with the text its row shows
+# for a state none of its choices has: the action failed.
+OPTIONS_PAGE_ACTIONS = {"BugReport": "Couldn't be saved"}
 # Groups listed only while the mod's Test mode is on (the code mod's OptionsPage), for testers; they come last.
 OPTIONS_PAGE_TESTERS = {"Testing"}
 
@@ -1841,9 +1853,11 @@ def options_page(first_text: int) -> tuple[dict[int, str], dict, dict]:
     for group, options in OPTIONS_PAGE:
         listed = []
         for setting, name, description, choices in options:
-            listed.append({"setting": setting, "name": text(name), "description": text(description),
+            acts = setting in OPTIONS_PAGE_ACTIONS
+            listed.append({"action" if acts else "setting": setting, "name": text(name), "description": text(description),
                            "choices": [{"value": value, "text": text(label)} for value, label in choices]}
-                          | ({"mod": True} if setting in OPTIONS_PAGE_MOD else {}))
+                          | ({"mod": True} if setting in OPTIONS_PAGE_MOD else {})
+                          | ({"failed": text(OPTIONS_PAGE_ACTIONS[setting])} if acts else {}))
         groups.append({"name": text(group), "options": listed} | ({"testers": True} if group in OPTIONS_PAGE_TESTERS else {}))
     category = {"DLCFlags": 0, "ConfigItemIds": "[" + ",".join(map(str, OPTIONS_PAGE_SLOTS)) + "]", "NameUIId": tab}
     listing = {"category": OPTIONS_PAGE_CATEGORY, "slots": OPTIONS_PAGE_SLOTS, "menu": menu, "other": other,
@@ -12394,10 +12408,11 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.119"
+RELEASE_VERSION = "0.9.120"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:
+    from update_package import update_source
     config = {
         "ModId": MOD_ID,
         "ModName": "Ivalice ReMixed",
@@ -12423,13 +12438,23 @@ def write_mod_config(version: str, with_code: bool) -> None:
         "ModDependencies": ["fftivc.utility.modloader"] + (["reloaded.sharedlib.hooks", EIU_ID] if with_code else []),
         "OptionalDependencies": [],
         "SupportedAppId": ["fft_classic.exe", "fft_enhanced.exe"],
+        # Reloaded-II offers a new release by itself: the public repo's releases, the version their tag
+        # (tools/update_package.py; the release carries the package it writes).
+        "PluginData": update_source(MOD_ID, by_tag=True),
     }
     (MOD_DIR / "ModConfig.json").write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
 
 
 def write_eiu_config() -> None:
-    """The upgrade's ModConfig.json, as its repo has it."""
-    shutil.copy2(EIU_REPO / "mod" / "ModConfig.json", EIU_DIR / "ModConfig.json")
+    """The upgrade's ModConfig.json, as its repo has it, with where Reloaded-II finds its updates: the same releases
+    as ReMixed's, which carry the upgrade's build too, so the two stay in step (its version is its own, not the
+    release's tag, so it's read from the upgrade's release metadata there)."""
+    from update_package import update_source
+    config = json.loads((EIU_REPO / "mod" / "ModConfig.json").read_text(encoding="utf-8-sig"))
+    if config["ModId"] != EIU_ID:
+        sys.exit(f"code/eiu's ModConfig.json is {config['ModId']}'s, not the upgrade's")
+    config.setdefault("PluginData", {}).update(update_source(EIU_ID, by_tag=False))
+    (EIU_DIR / "ModConfig.json").write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
 
 
 def left_out_lines(results: list[TableResult]) -> list[str]:
@@ -12934,7 +12959,8 @@ PACKAGE_DEPENDENCIES = ("fftivc.utility.modloader", "reloaded.sharedlib.hooks", 
 
 
 def package(built: Path, reloaded_mods: str | None) -> list[Path]:
-    """One zip a mod in mod/steam-deck/, each holding the mod's folder, as Reloaded-II installs a dropped archive."""
+    """One zip a mod in mod/steam-deck/, each holding the mod's folder, as Reloaded-II installs a dropped archive; and
+    in mod/steam-deck/update/ our two mods' update packages, which Reloaded-II's updates download from a release."""
     import zipfile
 
     out = ROOT / "mod" / "steam-deck"
@@ -12954,6 +12980,10 @@ def package(built: Path, reloaded_mods: str | None) -> list[Path]:
                 if file.is_file():
                     z.write(file, Path(name) / file.relative_to(folder))
         written.append(archive)
+    # What Reloaded-II's own updates download (tools/update_package.py), for the release beside the combined zip.
+    from update_package import write as write_update
+    for folder in folders[:1 + EIU_DIR.is_dir()]:
+        written += write_update(folder, out / "update")
     return written
 
 

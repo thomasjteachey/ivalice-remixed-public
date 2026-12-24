@@ -336,6 +336,47 @@ internal static unsafe class Harness
                     : parts.Length > 1 && parts[1].Equals("auto", StringComparison.OrdinalIgnoreCase)
                         ? TestRecorder.SetMode(Options.TestModeRule.RecordAndAutoBattle)
                         : "error: testmode record|auto";
+            case "report":
+            {
+                // report: a bug report made as the ReMixed tab's row makes one (BugReport), and what its zip holds, an
+                // error if it lacks a part; report discard: what the last one holds (the row's too) and the file
+                // deleted, so a test leaves none on the desktop.
+                if (parts.Length > 1 && parts[1].Equals("fail", StringComparison.OrdinalIgnoreCase))
+                {
+                    BugReport.FailNext = true; // report fail: the next one can't be saved (what the row shows then)
+                    return "report: the next one fails";
+                }
+                var discard = parts.Length > 1 && parts[1].Equals("discard", StringComparison.OrdinalIgnoreCase);
+                if (!discard && BugReport.Make() != BugReport.Result.Saved)
+                    return "error: no report written (the log says why)";
+                var path = BugReport.LastPath;
+                if (path == null || !File.Exists(path))
+                    return "error: no report to look at";
+                var text = new StringBuilder();
+                text.AppendLine($"report: {Path.GetFileName(path)} in {BugReport.Scrub(Path.GetDirectoryName(path) + "\\", Environment.UserName)}"
+                                + (discard ? ", deleted" : ""));
+                string[] needed = ["report.txt", "log-this-session.txt", "reloaded-logs/", "saves/", "settings/"];
+                var missing = new List<string>(needed);
+                using (var zip = System.IO.Compression.ZipFile.OpenRead(path))
+                {
+                    foreach (var entry in zip.Entries)
+                        missing.RemoveAll(part => entry.FullName.StartsWith(part, StringComparison.Ordinal) && entry.Length > 0);
+                    // a folder's files as one line (the settings folder holds a file a save)
+                    foreach (var folder in zip.Entries.GroupBy(e => e.FullName.Contains('/') ? e.FullName[..(e.FullName.IndexOf('/') + 1)] : e.FullName))
+                        text.AppendLine(folder.Key.EndsWith('/')
+                            ? $"  {folder.Key} {folder.Count()} files, {folder.Sum(e => e.Length)} bytes"
+                            : $"  {folder.Key} {folder.Sum(e => e.Length)} bytes");
+                    if (zip.GetEntry("report.txt") is { } report)
+                    {
+                        using var reader = new StreamReader(report.Open());
+                        foreach (var row in reader.ReadToEnd().Split('\n').Take(14))
+                            text.AppendLine("  | " + row.TrimEnd());
+                    }
+                }
+                if (discard)
+                    File.Delete(path);
+                return missing.Count > 0 ? $"error: the report lacks {string.Join(", ", missing)}\n{text}" : text.ToString();
+            }
             case "option":
             {
                 // option NAME VALUE: one of the mod's settings for this run only (Config.json stays as it is), in the
@@ -490,7 +531,7 @@ internal static unsafe class Harness
                 return "state | peek ADDR [N] | poke ADDR HEX | var ID | setvar ID VALUE | event HEX PHASE | "
                        + "entries | dispatch KIND [STORY] [MONTH] | dispatch home | dispatch roll N | dispatchinfo | find text T | find hex H | call ADDR ARGS | "
                        + "snap ADDR N | diff [OLD NEW] | sprites | worldpad BITS [FRAMES] | code | line ID [TEXT] | testmode record|auto | "
-                       + "speed 5|3|off | option NAME VALUE | buyback ITEM AMOUNT | battlemark off|on | movefind [near | tiles | kinds ITEM TRAP] | stage [QUEST [VALUE]] | roads off|on | markers [...] | "
+                       + "speed 5|3|off | option NAME VALUE | report [discard|fail] | buyback ITEM AMOUNT | battlemark off|on | movefind [near | tiles | kinds ITEM TRAP] | stage [QUEST [VALUE]] | roads off|on | markers [...] | "
                        + "act SKILLSET ABILITY foe|ally|INDEX|X,Y[,LEVEL] [TIMES] | act clear | "
                        + "an autopilot step (key K, press B, scenario S, units, action A, ui0-2 A, pad BITS, log T, quit)";
             default:

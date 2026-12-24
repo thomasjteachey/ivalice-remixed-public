@@ -11753,6 +11753,7 @@ internal static unsafe class SelfTest
             Options.Use(current);
             File.Delete(config);
         }
+        failures += BugReportRow(page, log);
         var table = (nint)System.Runtime.InteropServices.NativeMemory.AllocZeroed((nuint)OptionsPage.ChoicesBytes);
         var texts = new List<int> { 20005, 20006, 20007 };
         OptionsPage.FillChoices(table, texts);
@@ -11761,6 +11762,93 @@ internal static unsafe class SelfTest
               read.All(r => r.Count == 3) && read.Select(r => r.Value).SequenceEqual([0, 1, 2])
               && read.Select(r => r.Text).SequenceEqual(texts) && OptionsPage.ReadChoice(table, 3).Value == -1);
         System.Runtime.InteropServices.NativeMemory.Free((void*)table);
+        return failures;
+    }
+
+    /// <summary>
+    /// The Bug Report row (BugReport, OptionsPage's action rows): the build's list has it, outside the testers' groups,
+    /// with a text for a failure; a report's zip holds its texts and files, with the user's name and the Steam id out
+    /// of the texts and the entries' names, a file that can't be read left out and named, and a file kept open for
+    /// writing (as Reloaded-II keeps its log) read all the same; and a zip that can't be written fails without a file
+    /// left behind.
+    /// </summary>
+    private static int BugReportRow(OptionsPage.Page page, Log log)
+    {
+        var failures = 0;
+        void Check(string name, bool ok)
+        {
+            if (!ok) failures++;
+            log.Info($"self-test: bug report, {name}{(ok ? "" : ": WRONG")}");
+        }
+        var rows = page.Groups.SelectMany(g => g.Options.Select(o => (Group: g, Option: o))).Where(r => r.Option.Action != null).ToArray();
+        if (rows.Length == 0)
+            log.Info("self-test: bug report, this list has no Bug Report group (one from before it; a full build adds it)");
+        else
+            Check("the tab's one action is Bug Report, for everyone, its choices Ready and Saved with a text for a failure, " +
+                  "and its state is what the row shows",
+                  rows.Length == 1 && rows[0].Option.Action == "BugReport" && !rows[0].Group.Testers && !rows[0].Option.Mod
+                  && rows[0].Option.Choices.Select(c => c.Value).SequenceEqual(new object[] { BugReport.Result.Ready, BugReport.Result.Saved })
+                  && rows[0].Option.Failed > 0
+                  && OptionsPage.Current(rows[0].Option, new Options()) == (int)BugReport.State);
+        var folder = Path.Combine(Path.GetTempPath(), "ivalice-remixed-report-check-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var save = Path.Combine(folder, "enhanced.png");
+            var open = Path.Combine(folder, "session.txt");
+            File.WriteAllBytes(save, [1, 2, 3, 250]);
+            using var held = new FileStream(open, FileMode.Create, FileAccess.Write, FileShare.Read);
+            held.Write("loaded C:\\Users\\Somebody\\Mods\n"u8);
+            held.Flush();
+            var contents = new BugReport.Contents(
+                "Ivalice ReMixed 9.9.9\nsaves in C:\\Users\\Somebody\\Documents\\My Games\\X\\Steam\\76561190000000000\\\n",
+                "12:00:00.000 [Ivalice ReMixed] options: from /home/somebody/x and C:\\Users\\SOMEBODY\\y\n",
+                [("saves/enhanced.png", save), ("reloaded-logs/session.txt", open), ("settings/gone.json", Path.Combine(folder, "gone.json"))],
+                "Somebody");
+            var zip = Path.Combine(folder, "report.zip");
+            BugReport.Write(zip, contents);
+            using (var archive = System.IO.Compression.ZipFile.OpenRead(zip))
+            {
+                string Read(string entry)
+                {
+                    using var reader = new StreamReader(archive.GetEntry(entry)!.Open());
+                    return reader.ReadToEnd();
+                }
+                var names = archive.Entries.Select(e => e.FullName).Order().ToArray();
+                Check($"a report's zip has its log, its files and report.txt ({string.Join(", ", names)})",
+                      names.SequenceEqual(["log-this-session.txt", "reloaded-logs/session.txt", "report.txt", "saves/enhanced.png"]));
+                var (report, session, kept) = (Read("report.txt"), Read("log-this-session.txt"), Read("reloaded-logs/session.txt"));
+                Check("its texts have the user's name and the Steam id out of their paths, whatever their case",
+                      !(report + session + kept).Contains("somebody", StringComparison.OrdinalIgnoreCase)
+                      && !report.Contains("76561190000000000") && report.Contains("\\Steam\\(id)\\")
+                      && session.Contains("/home/(user)/x") && session.Contains("\\Users\\(user)\\y")
+                      && kept.Contains("\\Users\\(user)\\Mods"));
+                using var bytes = new MemoryStream();
+                using (var entry = archive.GetEntry("saves/enhanced.png")!.Open())
+                    entry.CopyTo(bytes);
+                Check("a save goes in byte for byte, a file held open for writing is read all the same, and a file that " +
+                      "isn't there is left out and named in report.txt",
+                      bytes.ToArray().SequenceEqual(new byte[] { 1, 2, 3, 250 }) && report.Contains("left out:")
+                      && report.Contains("settings/gone.json") && report.Contains("saves/enhanced.png (4 bytes)"));
+            }
+            var refused = false;
+            try
+            {
+                BugReport.Write(zip, contents); // it's there already: never written over
+            }
+            catch (IOException)
+            {
+                refused = true;
+            }
+            Check("a report is never written over another", refused && new FileInfo(zip).Length > 0);
+            Check("a name alone isn't taken for the user's folder, nor a short number for a Steam id",
+                  BugReport.Scrub("Somebody's save in D:\\Games\\Steam\\1234\\x and D:\\Somebody\\y", "Somebody")
+                  == "Somebody's save in D:\\Games\\Steam\\1234\\x and D:\\Somebody\\y");
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
         return failures;
     }
 

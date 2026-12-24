@@ -20,7 +20,9 @@ FFT Mod Loader, and players get them from Nexus.
    ```bash
    python -I tools/build_mod.py --package
    ```
-   Check the output has no `WRONG`, `error` or `Traceback`.
+   Check the output has no `WRONG`, `error` or `Traceback`. It also writes `mod/steam-deck/update/`: for each of our
+   two mods the package and the release metadata that Reloaded-II's own updates download (see "Updates inside
+   Reloaded-II" below).
 3. Make `mod/release/IvaliceReMixed-<version>.zip` from the two zips of ours in `mod/steam-deck/`,
    `fftivc.gameplay.ivaliceremixed.zip` and `fftivc.utility.eventinstructionupgrade.zip` (the Event Instruction
    Upgrade, which ReMixed depends on), with both mods' folders at the zip's top: the GitHub release's file. The other
@@ -39,11 +41,40 @@ FFT Mod Loader, and players get them from Nexus.
    ```
    The public repo's history is one snapshot commit a release: the script puts HEAD's tree on top of its main and
    pushes only that commit and its tag, refusing a tree that holds the game's files (the disc, `FFT_enhanced.exe`,
-   the ReMixed `.ppf`). It makes the public release with the zip from step 3.
+   the ReMixed `.ppf`). It makes the public release with the zip from step 3 and the four update files from
+   `mod/steam-deck/update/`, after checking they are that zip's build (`python -I tools/update_package.py --check
+   <version>` runs the check alone); if it refuses, build the package again and remake the zip from it.
 7. Release the same zip on the private repo (thomasjteachey/ivalice-remixed), which holds the Nexus key: an annotated
    tag `v<version>` on its main, pushed, then a release of that tag with the zip and the notes (made as a draft, the
    zip uploaded, then published). Publishing it starts the Nexus upload below. The pages: Ivalice ReMixed https://www.nexusmods.com/finalfantasytacticstheivalicechronicles/mods/187, Event
    Instruction Upgrade https://www.nexusmods.com/finalfantasytacticstheivalicechronicles/mods/186 ([nexus-page-eiu.md](nexus-page-eiu.md)).
+
+## Updates inside Reloaded-II
+
+From the first release built with it, an installed copy updates itself: Reloaded-II checks the public repo's releases
+as it starts and offers the new version (both mods' `ModConfig.json` name that source under `PluginData`,
+`GitHubRelease`; `tools/update_package.py` has the details). Each public release therefore carries four more files
+beside `IvaliceReMixed-<version>.zip`:
+
+- `fftivc.gameplay.ivaliceremixed.update.zip` and `fftivc.gameplay.ivaliceremixed.ReleaseMetadata.json`: Ivalice
+  ReMixed's, its version the release's tag (`v<version>`: keep that tag form).
+- `fftivc.utility.eventinstructionupgrade.update.zip` and `fftivc.utility.eventinstructionupgrade.ReleaseMetadata.json`:
+  the Event Instruction Upgrade's. Its version is its own, read from the metadata on the latest release, so it's
+  offered only when its `ModVersion` rises: raise that whenever a release changes the upgrade's files.
+
+An update package lists every file of the mod with its hash, and Reloaded-II deletes installed files the list hasn't
+got (but `crash.txt` and a private build's `DEV-MENU`), so a file a release drops doesn't linger in players' folders.
+
+Things to keep true:
+
+- A release without the four files breaks the update for everyone on a build that looks for them (Reloaded-II sees the
+  new tag and finds no download). Publish with `tools/release_public.py` from a checkout that has this, never by hand.
+- A draft or a pre-release isn't offered. Players can't be moved back: a bad release is fixed by a higher version.
+- Nexus is unchanged: its files are still uploaded by the workflow, and a copy from Nexus updates itself the same way
+  (through GitHub, not Nexus).
+- Not seen end to end yet (2026-12-24): the packages were applied with Reloaded-II's own update library (a leftover
+  file removed, `crash.txt` kept, the hashes verified), but no release carries them so far. After the first release
+  built with this, install it, wait for the next, and check Reloaded-II offers it; note the date here.
 
 ## Automated Nexus upload
 

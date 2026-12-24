@@ -10,8 +10,10 @@ namespace IvaliceRemixed.Patches;
 /// Equipment; Permadeath; JP and EXP; Spellcasting; Combat Adjustments; Nemesis System) and the rows below it are that
 /// group's options, each a list of its choices; a change goes into the save in play (<see cref="SaveOptions"/>) at once.
 /// A last group, Controls, has the mod's own Fast-forward (asked 2026-11-18), kept in the mod's settings (Config.json)
-/// for every save instead (<see cref="Keep"/>). tools/build_mod.py (OPTIONS_PAGE) adds the tab's category and texts to
-/// the game's tables and lists the groups in options-page.json beside the DLL.
+/// for every save instead (<see cref="Keep"/>). Another, Bug Report (asked 2026-12-24), has a row that is no setting
+/// but an action (<see cref="Option.Action"/>): stepping it writes a report (<see cref="BugReport"/>) and the row
+/// shows how that went. tools/build_mod.py (OPTIONS_PAGE) adds the tab's category and texts to the game's tables and
+/// lists the groups in options-page.json beside the DLL.
 /// </summary>
 /// <remarks>
 /// The screen (docs/REMASTER.md, "The Options screen") lists its tabs as ConfigCategory ids (+0x5C, the count at
@@ -83,8 +85,17 @@ internal static unsafe class OptionsPage
 
     internal sealed record Choice(object? Value, int Text);
     /// <summary>An option of the page; <see cref="Mod"/>: kept in the mod's settings (Config.json) for every save, not
-    /// in the save (Controls → Fast-forward).</summary>
-    internal sealed record Option(PropertyInfo Setting, int Name, int Description, Choice[] Choices, bool Mod = false);
+    /// in the save (Controls → Fast-forward). <see cref="Action"/>: no setting but something the row does when it's
+    /// stepped (<see cref="Actions"/>); its <see cref="Setting"/> is the action's state, which the row shows as a
+    /// setting's value is shown, and <see cref="Failed"/> the text for a state none of its choices has.</summary>
+    internal sealed record Option(PropertyInfo Setting, int Name, int Description, Choice[] Choices, bool Mod = false,
+                                  string? Action = null, int Failed = 0);
+
+    /// <summary>The rows that act: an action's state (a static property, read as a setting is) and its step.</summary>
+    internal static readonly Dictionary<string, (PropertyInfo State, Action Step)> Actions = new()
+    {
+        ["BugReport"] = (typeof(BugReport).GetProperty(nameof(BugReport.State))!, () => BugReport.Step()),
+    };
     /// <summary>A group of the menu row; one for testers (<see cref="Listed"/>) is listed only with Test mode on.</summary>
     internal sealed record Group(int Name, Option[] Options, bool Testers = false);
     internal sealed record Page(int Category, int[] Slots, int MenuName, int MenuDescription, int Other, Group[] Groups);
@@ -131,9 +142,13 @@ internal static unsafe class OptionsPage
             var options = new List<Option>();
             foreach (var o in g.GetProperty("options").EnumerateArray())
             {
-                var name = o.GetProperty("setting").GetString()!;
-                var setting = typeof(Options).GetProperty(name)
-                              ?? throw new InvalidDataException($"the options page names a setting the mod hasn't: {name}");
+                var action = o.TryGetProperty("action", out var acts) ? acts.GetString() : null;
+                var name = action ?? o.GetProperty("setting").GetString()!;
+                var setting = action == null
+                    ? typeof(Options).GetProperty(name)
+                      ?? throw new InvalidDataException($"the options page names a setting the mod hasn't: {name}")
+                    : Actions.TryGetValue(action, out var known) ? known.State
+                      : throw new InvalidDataException($"the options page names an action the mod hasn't: {name}");
                 var choices = o.GetProperty("choices").EnumerateArray()
                     .Select(c => new Choice(Value(setting.PropertyType, c.GetProperty("value")), c.GetProperty("text").GetInt32()))
                     .ToArray();
@@ -141,7 +156,7 @@ internal static unsafe class OptionsPage
                     throw new InvalidDataException($"the options page's {name} has {choices.Length} choices");
                 var mod = o.TryGetProperty("mod", out var kept) && kept.GetBoolean();
                 options.Add(new Option(setting, o.GetProperty("name").GetInt32(), o.GetProperty("description").GetInt32(),
-                                       choices, mod));
+                                       choices, mod, action, action == null ? 0 : o.GetProperty("failed").GetInt32()));
             }
             var testers = g.TryGetProperty("testers", out var t) && t.GetBoolean();
             if (!testers && groups.Any(x => x.Testers))
@@ -299,6 +314,8 @@ internal static unsafe class OptionsPage
             if (at == 0 || at > group.Options.Length || screen == 0 || !Shown(screen))
                 return; // the menu row, or not from the tab
             var option = group.Options[at - 1];
+            if (option.Action != null)
+                return; // nothing to restore
             if (option.Mod)
             {
                 // kept for every save: back to its default (DefaultValue), the mod's settings with it
@@ -359,7 +376,7 @@ internal static unsafe class OptionsPage
             current = Current(option, Options.Current);
             if (current < 0)
             {
-                shown.Add(_page.Other);
+                shown.Add(option.Action != null ? option.Failed : _page.Other);
                 current = shown.Count - 1;
             }
         }
@@ -394,6 +411,18 @@ internal static unsafe class OptionsPage
             Layout();
             _buildTab(screen, *(int*)(screen + Tab)); // the group's rows, as a tab switch builds them
             _log.Info($"options page: showing group {_group + 1} of {Listed}");
+        }
+        else if (option.Action != null)
+        {
+            // Any step runs it; the row then shows the action's state, which isn't always the choice stepped to
+            // (it failed, or the step was off a failure), so then the row is shown again as it stands, without a
+            // step. (Building the tab's rows again, as for a group, shows it too but puts the cursor on the first
+            // row: seen on the laptop, 2026-12-24.)
+            Actions[option.Action].Step();
+            var now = Current(option, Options.Current);
+            _log.Info($"options page: {option.Action} stepped, now {option.Setting.GetValue(null)}");
+            if ((now < 0 ? option.Choices.Length : now) != picked)
+                Show(screen, row, 0, fast, 1, slot, at);
         }
         else if (picked < option.Choices.Length && option.Mod)
         {
@@ -456,7 +485,8 @@ internal static unsafe class OptionsPage
     internal static IEnumerable<int> Texts() =>
         new[] { _page.MenuName, _page.MenuDescription, _page.Other }
             .Concat(_page.Groups.Select(g => g.Name))
-            .Concat(_page.Groups.SelectMany(g => g.Options).SelectMany(o => o.Choices.Select(c => c.Text).Append(o.Name).Append(o.Description)));
+            .Concat(_page.Groups.SelectMany(g => g.Options).SelectMany(o => o.Choices.Select(c => c.Text).Append(o.Name).Append(o.Description)
+                                                                              .Concat(o.Action != null ? [o.Failed] : [])));
 
     /// <summary>The rows for the group shown: the menu row, then its options.</summary>
     private static void Layout()
