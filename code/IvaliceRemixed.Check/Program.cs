@@ -8794,12 +8794,27 @@ internal static unsafe class SelfTest
               set == 0x2FE && unset == 0 && plain == 0x2FD && none == 0);
         // 1-A's desert battle (0x2ED) begun again with "Change Formation and Retry" took its scene's run, with no
         // formation, and crashed (the Deck, 0.9.45): a setup with the save's variables held back is the battle's again.
-        var fromMap = RemixedScenarios.MenuBattleRun(noted: false, heldBack: false);
-        var afterScene = RemixedScenarios.MenuBattleRun(noted: true, heldBack: false);
-        var again = RemixedScenarios.MenuBattleRun(noted: false, heldBack: true);
-        Check($"its runs: from the world map {fromMap}, after its scene {afterScene}, continued or retried {again}",
+        // The game's own word for the start says it's begun again whatever is in the variables.
+        RemixedScenarios.MenuRun Run(int start, bool noted = false, bool heldBack = false) =>
+            RemixedScenarios.MenuBattleRun(noted, RemixedScenarios.BegunAgain(start), heldBack);
+        var fromMap = Run(0);
+        var afterScene = Run(0, noted: true);
+        var again = Run(0, heldBack: true);
+        var loaded = new[] { Run(1), Run(1, noted: true), Run(1, heldBack: true), Run(3), Run(4) };
+        Check($"its runs: from the world map {fromMap}, after its scene {afterScene}, with empty variables {again}, "
+              + $"continued or retried with a game's variables {string.Join(", ", loaded)}",
               fromMap == RemixedScenarios.MenuRun.Scene && afterScene == RemixedScenarios.MenuRun.AfterScene
-              && again == RemixedScenarios.MenuRun.Again);
+              && again == RemixedScenarios.MenuRun.Again && loaded.All(r => r == RemixedScenarios.MenuRun.Again)
+              && Run(2) == RemixedScenarios.MenuRun.Scene);
+        int[] events = [0x2E8, 0x2F5];
+        bool Skips(int formation, bool inTurns, int marked) => RemixedScenarios.SkipsItsScene(formation, inTurns, marked, events);
+        // A player on Nexus, 2026-12-24: 1-A's battle at Yuguewood begun with its scene skipped, no formation and no unit
+        // in the battle's turns; the game closed at exe+0x21690A.
+        var unready = new[] { Skips(0, true, 0x2E8), Skips(0, false, 0x2F5), Skips(0x2FB, false, 0x2E8) };
+        Check("a battle that would skip its scene with no formation in its record, or no unit in its turns, plays it: "
+              + $"{string.Join(", ", unready)}; one made ready, its scene's own run, or another value, isn't touched",
+              unready.All(s => s) && !Skips(0x2FB, true, 0x2E8) && !Skips(0, true, 0) && !Skips(0, false, 0)
+              && !Skips(0, true, 0x3E80180));
         return failures;
     }
 
@@ -8895,6 +8910,10 @@ internal static unsafe class SelfTest
         Check($"the setup, the world's buttons and flags, the bar's check of a rumor, its list events, "
               + $"the rumors' unread marks, the buttons held and held before: {hooks}",
               hooks == "0x2FB7C8 0x2CC980 0x2F40C4 0x2340A4 0x1D32E14 0x36F53C 0x19D548 0x11A7299 0xD4C96C 0xD4CC14");
+        var starts = $"0x{(nint)RemixedScenarios.BattleStart - game.Image.ImageStart:X} "
+                     + $"0x{RemixedScenarios.SavedVariables - game.Image.ImageStart:X}";
+        Check($"how the game starts a battle, and a mid-battle save's variables before they're put back: {starts}",
+              starts == "0x2FF9E2C 0x81A0E8");
         var world = $"0x{(nint)RemixedScenarios.WorldStart - game.Image.ImageStart:X} "
                     + $"0x{(nint)RemixedScenarios.WorldEvent - game.Image.ImageStart:X} "
                     + $"0x{(nint)RemixedScenarios.WorldMode - game.Image.ImageStart:X} "
@@ -13407,6 +13426,17 @@ internal static unsafe class SelfTest
         Check($"the preview builder (0x{JumpPreview.BuildAt - game.Image.ImageStart:X}) is hooked", JumpPreview.BuildAt != 0);
         var root = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(0x4000);
         var panel = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(0x400);
+        var rebuild = (nint)JumpPreview.Rebuild - game.Image.ImageStart;
+        var field = new byte[Battle.UnitCount * Battle.UnitSize];
+        for (var k = 0; k < Battle.UnitCount; k++)
+            field[k * Battle.UnitSize + 1] = 0xFF;
+        fixed (byte* units = field)
+        {
+            var none = JumpPreview.AnyInTurns(units);
+            units[(Battle.UnitCount - 1) * Battle.UnitSize + 1] = 0;
+            Check($"the turn order's list (rebuilt at 0x{rebuild:X}) isn't drawn with no unit in the battle's turns, and is "
+                  + "with one", rebuild == 0xD4058C && !none && JumpPreview.AnyInTurns(units));
+        }
         var savedRoot = *JumpPreview.Root;
         var savedPanel = *JumpPreview.Panel;
         var savedActing = *JumpPreview.Acting;

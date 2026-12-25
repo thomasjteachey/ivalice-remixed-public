@@ -1,0 +1,34 @@
+# A battle that comes after its scene (the build's MENU_BATTLES) begun with neither its scene nor its formation: a player on
+# Nexus, 2026-12-24, at Finnath Creek, yet with the event of 1-A's battle at Yuguewood (0x2E8): "Keep them at bay while I fulfill..." as the first line, "the battle
+# didn't come through the formation screen", then a fault at exe+0x21690A as the turn order was drawn with no unit in it.
+# Here the state is set by hand: var 0x3A left at the battle's event, and every unit out of the battle's turns (+1 0xFF)
+# before the first walk. (On 0.9.122, var 0x3A so and every +1 made 0xFF at the first line gave the player's log, line for line,
+# and the same fault.) Now the scene plays and hands on to the formation.
+name A battle begun without its scene and formation gets both
+send testmode record
+wait world depth=1 state=0 timeout=30
+setvar 0x2EC 1
+setvar 0x6E 8
+setvar 0x3A 0x2E8
+scenario 0x2E8
+wait log "scenario 0x2E8 plays its scene first, without a formation" timeout=30
+wait unit present=1 id=0 timeout=30
+poke unit present=1 offset=1 hex=FF
+wait log "scenario 0x2E8 would skip its scene and begin its battle without its formation .* no unit in the battle's turns" timeout=40
+wait log "event 744's message 7 shown" press=RETURN every=1.5 timeout=60
+wait seconds 1
+# "Let us leave them be" (back to the world map) or the fight
+key DOWN wait=0.7
+key RETURN wait=1
+wait log "scenario 0x2E8 sets its battle up after event 0x2E8's scene" press=RETURN every=1.5 timeout=60
+wait log "formation: screen open" timeout=120
+formation units=1
+wait log "event 757's message 22 shown" press=RETURN every=2 timeout=90
+wait unit player=1 present=1 turn=1 press=RETURN every=3 timeout=120
+shot turn
+# The turn order itself, with no unit in it: not drawn, where the game would close.
+poke unit present=1 offset=1 hex=FF
+send poke +0xD4058C FF FF FF FF
+wait log "turn order: no unit is in the battle's turns" timeout=20
+wait seconds 3
+send state

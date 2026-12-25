@@ -51,6 +51,8 @@ internal static unsafe class JumpPreview
     private static byte* _record;
     private static bool _shown;
     private static bool _ended;       // the preview went at the last rebuild: the list's highlight is put back after it
+    private static int* _rebuild;     // 0xD4058C: -1, the turn order rebuilds its list at its next frame
+    private static bool _emptyNoted;
     private static int _failed;
 
     // For the offline check.
@@ -63,6 +65,7 @@ internal static unsafe class JumpPreview
     internal static byte* Units => _units;
     internal static int* State => _state;
     internal static byte*** UiRoot => _uiRoot;
+    internal static int* Rebuild => _rebuild;
 
     public static void Install(Game game)
     {
@@ -108,6 +111,7 @@ internal static unsafe class JumpPreview
         var turnOrder = image.FindUnique(
             "05 00 FD FF FF A9 FF FD FF FF 75 0B 89 1D ?? ?? ?? ?? E9 ?? ?? ?? ?? 83 3D ?? ?? ?? ?? FF") - 0x76;
         Expect(turnOrder, [0x48, 0x8B, 0xC4, 0x48, 0x89, 0x58, 0x08], "the turn order");
+        _rebuild = (int*)GameImage.Rip(turnOrder + 0x76 + 23, 2, 7); // cmp dword [the list's rebuild], -1
         _highlight = (delegate* unmanaged<byte, void>)image.FindUnique(
             "40 53 48 83 EC 20 83 3D ?? ?? ?? ?? 00 0F 85 ?? ?? ?? ?? 8B 05 ?? ?? ?? ?? 83 F8 5A 0F 84 ?? ?? ?? ?? 83 F8 61");
         _original = (delegate* unmanaged<int*, byte*, byte>)game.Hooks.Hook(
@@ -192,6 +196,16 @@ internal static unsafe class JumpPreview
         return (uint)row < PanelRows && _commands[row] == Skillset ? index : -1;
     }
 
+    /// <summary>Whether any battle unit is in the battle's turns (+1, its number there, isn't 0xFF). The formation leaves
+    /// every unit out until it's confirmed, and so does the save made at it.</summary>
+    internal static bool AnyInTurns(byte* units)
+    {
+        for (var k = 0; k < Battle.UnitCount; k++)
+            if (units[k * Battle.UnitSize + 1] != 0xFF)
+                return true;
+        return false;
+    }
+
     /// <summary>Whether the battle menu's Abilities panel is open (not the top menu, which keeps its last row).</summary>
     private static bool PanelOpen()
     {
@@ -206,10 +220,21 @@ internal static unsafe class JumpPreview
     /// <summary>
     /// The turn order's frame. The preview's highlight (a frame on its row) goes when the game leaves an ability list,
     /// a way Jump doesn't take; after a frame whose rebuild ended the preview, it's put back as the game's menus do.
+    /// The game draws the list's first row without asking whether there is one: with no unit in the battle's turns it
+    /// reads unit 0x1F's and closes (a fault at exe+0x21690A, a player on Nexus, 2026-12-24: a battle begun without its
+    /// formation). Such a rebuild waits for a unit.
     /// </summary>
     [UnmanagedCallersOnly]
     private static void TurnOrder()
     {
+        if (*_rebuild == -1 && !AnyInTurns(_units))
+        {
+            if (!_emptyNoted)
+                _game.Log.Warn("turn order: no unit is in the battle's turns (every +1 is 0xFF): its list isn't drawn");
+            _emptyNoted = true;
+            return;
+        }
+        _emptyNoted = false;
         _turnOrder();
         if (!_ended)
             return;

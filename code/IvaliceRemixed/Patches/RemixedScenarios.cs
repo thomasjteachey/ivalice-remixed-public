@@ -565,6 +565,14 @@ internal static unsafe class RemixedScenarios
     // push rbx, rbp, rsi, rdi, r12-r15; sub rsp, 0x68; mov edi, 0x64 (var 100); mov ecx, edi; call (0x2FB7C8).
     internal const string SetupPattern =
         "40 53 55 56 57 41 54 41 55 41 56 41 57 48 83 EC 68 BF 64 00 00 00 8B CF E8";
+    // The battle's own run (0x210AF0), before its setup: cmp [how it starts], esi (1); jne; call 0x257354 (the mid-battle
+    // save read into the battle's block); call 0x2CE5C8 (vars 0x27, 0x32, 0x33 and the date out of it); or ebx, -1
+    // (0x210C44).
+    internal const string BattleStartPattern = "39 35 ?? ?? ?? ?? 75 0A E8 ?? ?? ?? ?? E8 ?? ?? ?? ?? 83 CB FF";
+    // The rest of that save put back after the setup (0x2CE7A8): lea rax, [the variables]; lea rcx, [the save's copy of
+    // them]; lea edx, [rsi+7]; lea ebx, [rsi+0x7F]; movups xmm0, [rcx] (0x2CE7F2).
+    internal const string SavedVariablesPattern =
+        "48 8D 05 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? 8D 56 07 8D 5E 7F 0F 10 01";
     // The event loader (0x2340A4): ... mov edi, 2; lea rbp, [the event buffer]; mov esi, ecx; mov r13d, 0x2800.
     internal const string LoadEventPattern =
         "48 83 EC 30 48 8B 05 ?? ?? ?? ?? 48 33 C4 48 89 44 24 28 BF 02 00 00 00 48 8D 2D ?? ?? ?? ?? 8B F1 41 BD 00 28 00 00";
@@ -645,6 +653,8 @@ internal static unsafe class RemixedScenarios
         Objective = (int*)GameImage.Rip(image.FindUnique(ObjectivePattern) + 7, 2, 6);
         EventReload = (short*)GameImage.Rip(image.FindUnique(EventReloadPattern) + 0x17, 3, 7);
         SetupAt = image.FindUnique(SetupPattern);
+        BattleStart = (int*)GameImage.Rip(image.FindUnique(BattleStartPattern), 2, 6);
+        SavedVariables = GameImage.Rip(image.FindUnique(SavedVariablesPattern) + 7, 3, 7);
         RumorShownAt = image.FindUnique(RumorShownPattern);
         BarListEventAt = image.FindUnique(BarListEventPattern) - 0x30;
         if (*(uint*)BarListEventAt != 0x245C8948 || (*(uint*)(BarListEventAt + 0x44) & 0xFFFFFF) != 0x158D48)
@@ -1575,6 +1585,7 @@ internal static unsafe class RemixedScenarios
             _markedPreset = -1;
             _log?.Info($"remixed scenarios: scenario 0x{now:X}'s first walk, battle-start flag "
                        + $"{Nemesis.GetVariable(BattleStartFlag)}, the mark 0x{mark:X}");
+            KeepScene(now);
             mark = Presets.ContainsKey(now) ? now : 0;
             // A battle continued with no mark: a save made before the mark was kept (0.9.33 and earlier), or the
             // game's own Retry of a battle begun on one. Its var 0x27 is the last event run in it, as ever.
@@ -2438,25 +2449,30 @@ internal static unsafe class RemixedScenarios
         if (record == null)
             return;
         var noted = Nemesis.GetVariable(0x3E);
-        var heldBack = SaveOptions.HeldBack;
-        var run = MenuBattleRun(Array.IndexOf(battle.Events, noted) >= 0, heldBack);
+        var start = BattleStart == null ? 0 : *BattleStart;
+        var run = MenuBattleRun(Array.IndexOf(battle.Events, noted) >= 0, BegunAgain(start), SaveOptions.HeldBack);
         var second = run != MenuRun.Scene;
-        LastMenuRuns.TryGetValue(scenario, out var last);
-        var group = run == MenuRun.Again && last.Group is { } kept ? kept
-            : SecondGroup(battle.Second, SecondGroupsOn ? Nemesis.GetVariable(0x36) : 0);
+        // A battle continued from its save has the save's own second group and tracks, in its copy of the variables
+        // (the live ones are the title's, or those of the game that was in play when it was loaded).
+        var continued = run == MenuRun.Again && start == StartContinued && SavedVariables != 0;
+        int Var(int id) => continued ? SaveOptions.ReadIn(SavedVariables, id) : Nemesis.GetVariable(id);
+        (ushort? Group, (byte, byte)? Music) last = default;
+        if (run == MenuRun.Again && !continued)
+            LastMenuRuns.TryGetValue(scenario, out last);
+        var group = last.Group ?? SecondGroup(battle.Second, SecondGroupsOn ? Var(0x36) : 0);
         *(ushort*)(record + 9) = second ? battle.First : (ushort)0;
         *(ushort*)(record + 0xB) = second ? group : (ushort)0;
         // Its two tracks, as the menu took them: the scene's opening leaves the battle's record in vars 0x3A-0x3C, its
         // music in var 0x3C's high bytes (the build's battle_music). The scene fades its own track out as it ends, and
         // the record has none (the scene's run plays its own), so the battle began in silence (a tester, 2026-11-22:
-        // Mount Bervenia's). The scene's run gets the record's own back. A battle begun again has no var 0x3C at its
-        // setup: it gets the tracks its run had last.
+        // Mount Bervenia's). The scene's run gets the record's own back. A battle retried has no var 0x3C at its setup:
+        // it gets the tracks its run had last.
         if (!MenuMusic.TryGetValue(scenario, out var own))
             MenuMusic[scenario] = own = (record[MusicAt], record[MusicAt + 1]);
-        var tracks = Nemesis.GetVariable(0x3C);
+        var tracks = Var(0x3C);
         var (first, battleTrack) = ((byte)(tracks >> 16), (byte)(tracks >> 24));
-        var given = run == MenuRun.AfterScene && own == (0, 0) && first != 0 && battleTrack != 0;
-        var music = given ? (first, battleTrack) : run == MenuRun.Again && last.Music is { } heard ? heard : own;
+        var given = (run == MenuRun.AfterScene || continued) && own == (0, 0) && first != 0 && battleTrack != 0;
+        var music = given ? (first, battleTrack) : last.Music ?? own;
         record[MusicAt] = music.Item1;
         record[MusicAt + 1] = music.Item2;
         if (second)
@@ -2469,30 +2485,76 @@ internal static unsafe class RemixedScenarios
         if (second)
             _log?.Info($"remixed scenarios: scenario 0x{scenario:X}'s battle plays tracks 0x{record[MusicAt]:X2} and "
                        + $"0x{record[MusicAt + 1]:X2}" + (given ? " (the scene's, var 0x3C)"
-                           : run == MenuRun.Again && last.Music != null ? " (its last run's)" : " (its record's)"));
+                           : last.Music != null ? " (its last run's)" : " (its record's)"));
         _log?.Info($"remixed scenarios: scenario 0x{scenario:X} " + run switch
         {
             MenuRun.AfterScene => $"sets its battle up after event 0x{noted:X}'s scene (formations 0x{battle.First:X}, 0x{group:X})",
             MenuRun.Again => $"sets its battle up again, continued or retried (formations 0x{battle.First:X}, 0x{group:X}; "
-                             + "its variables are put back after the setup)",
+                             + $"its variables are put back after the setup; the game's start {start})",
             _ => "plays its scene first, without a formation",
         });
     }
 
     internal enum MenuRun { Scene, AfterScene, Again }
 
-    /// <summary>Which run of a battle of <see cref="MenuBattles"/> a setup is: its battle's, after its scene noted itself
-    /// (<paramref name="noted"/>); its battle's again, for a battle continued from a save or begun again from the System
-    /// Menu ("Retry from Start of Battle", "Change Formation and Retry"), set up while the variables hold none of the
-    /// save's (<paramref name="heldBack"/>, <see cref="SaveOptions.HeldBack"/>), so with no note; else its scene's. Only a
-    /// battle is begun again or continued, never the scene that comes before it. "Change Formation and Retry" in 1-A's
-    /// desert battle (0x2ED) crashed the game (a player on the Deck, 0.9.45, 2026-11-28: a fault at exe+0x202804 as the
-    /// formation came up): the retry took the scene's run, with no formation in the record.</summary>
-    internal static MenuRun MenuBattleRun(bool noted, bool heldBack) =>
-        noted ? MenuRun.AfterScene : heldBack ? MenuRun.Again : MenuRun.Scene;
+    /// <summary>How the game starts the battle being set up ([0x2FF9E2C]): 0 anew, 1 a mid-battle save continued (the
+    /// title's Continue, or Load from the world map or a battle's System Menu), 3 "Change Formation and Retry", 4 "Retry
+    /// from Start of Battle" (2 is a return to the world map). It holds through the setup and is 0 once the battle runs.</summary>
+    internal static int* BattleStart;
+    internal const int StartContinued = 1, StartNewFormation = 3, StartFromStart = 4;
+    /// <summary>The variables in the mid-battle save just read, in its place in the battle's block (0x81A0E8), laid out as
+    /// the live ones (<see cref="SaveOptions.ReadIn"/>): the game puts them back only after the setup.</summary>
+    internal static nint SavedVariables;
+
+    /// <summary>Whether a <see cref="BattleStart"/> is a battle begun again or continued, not a new one.</summary>
+    internal static bool BegunAgain(int start) => start is StartContinued or StartNewFormation or StartFromStart;
+
+    /// <summary>Which run of a battle of <see cref="MenuBattles"/> a setup is: its battle's again, for a battle continued
+    /// from a save or begun again from the System Menu (<paramref name="begunAgain"/>, the game's own word for it,
+    /// <see cref="BegunAgain"/>; or <paramref name="heldBack"/>, no options in the variables,
+    /// <see cref="SaveOptions.HeldBack"/>), which is set up before the save's variables are put back, so with no note of
+    /// its own; its battle's, after its scene noted itself (<paramref name="noted"/>); else its scene's. Only a battle is
+    /// begun again or continued, never the scene that comes before it: the scene's run has no encounter, so no save.
+    /// "Change Formation and Retry" in 1-A's desert battle (0x2ED) crashed the game (a player on the Deck, 0.9.45,
+    /// 2026-11-28: a fault at exe+0x202804 as the formation came up): the retry took the scene's run, with no formation
+    /// in the record. That fix (0.9.47) told a battle begun again only by its empty variables; the game's own word for the
+    /// start doesn't depend on what is in them.</summary>
+    internal static MenuRun MenuBattleRun(bool noted, bool begunAgain, bool heldBack) =>
+        begunAgain || heldBack ? MenuRun.Again : noted ? MenuRun.AfterScene : MenuRun.Scene;
+
+    /// <summary>At a new battle's first walk: whether a battle of <see cref="MenuBattles"/> with var 0x3A already one of
+    /// its events (<paramref name="marked"/>), which skips its scene, was never made ready: its record has no
+    /// <paramref name="formation"/> (its scene's run), or no unit is in the battle's turns (<paramref name="inTurns"/>,
+    /// <see cref="JumpPreview.AnyInTurns"/>), which every unit is once the formation is confirmed, before the first walk.</summary>
+    internal static bool SkipsItsScene(int formation, bool inTurns, int marked, int[] events) =>
+        (formation == 0 || !inTurns) && marked != 0 && Array.IndexOf(events, marked) >= 0;
+
+    /// <summary>A battle of <see cref="MenuBattles"/> that <see cref="SkipsItsScene"/> plays its scene after all: var 0x3A
+    /// is cleared, and the scene hands on to the battle's formation as ever. A player on Nexus (2026-12-24) got there each
+    /// time they went into Finnath Creek, two days after starting chapter 4, though the event that ran is of 1-A's battle
+    /// at Yuguewood: the scene was skipped, the formation never came up, nobody of the party's was in the battle, and the
+    /// game closed as it drew the turn order with no unit in it (exe+0x21690A, <see cref="JumpPreview"/>). How the game was
+    /// brought there isn't known; the same state set by hand gives the player's log line for line and the same fault
+    /// (tests/quick/menu-battle-unready.txt).</summary>
+    private static void KeepScene(int scenario)
+    {
+        if (!MenuBattles.TryGetValue(scenario, out var battle))
+            return;
+        var record = FindRecord(scenario);
+        var marked = Nemesis.GetVariable(0x3A);
+        var inTurns = _battleUnits == null || JumpPreview.AnyInTurns(_battleUnits);
+        if (record == null || !SkipsItsScene(*(ushort*)(record + 9), inTurns, marked, battle.Events))
+            return;
+        Nemesis.SetVariable(0x3A, 0, 0);
+        _log?.Warn($"remixed scenarios: scenario 0x{scenario:X} would skip its scene and begin its battle without its "
+                   + $"formation (var 0x3A = 0x{marked:X}, formation 0x{*(ushort*)(record + 9):X} in its record, "
+                   + $"{(inTurns ? "units" : "no unit")} in the battle's turns, var 0x3E = 0x{Nemesis.GetVariable(0x3E):X}, "
+                   + $"side chapter {Nemesis.GetVariable(0x2EC)}, story 0x{Nemesis.GetVariable(StoryProgress):X}, continued "
+                   + $"{SaveFiles.ResumedBattle}): the scene plays and hands on to it");
+    }
 
     /// <summary>Each battle of <see cref="MenuBattles"/>' second group and tracks as its battle's run last had them, for
-    /// the same battle begun again (its setup has no var 0x36 or 0x3C to read).</summary>
+    /// the same battle retried (its setup has no var 0x36 or 0x3C to read).</summary>
     private static readonly Dictionary<int, (ushort? Group, (byte, byte)? Music)> LastMenuRuns = [];
 
     /// <summary>A scene of <see cref="MenuBattles"/> that noted itself (var 0x3E, <paramref name="noted"/>) and ended
