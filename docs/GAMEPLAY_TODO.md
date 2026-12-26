@@ -604,6 +604,16 @@ battle, Testing).
   two mages and a Tiamat that come first, so it's there one time in eight, and about four in ten of those battles have
   one. Seen on the laptop (2026-12-24, `tests/quick/end-lamia-encounter.txt`, the battle and those rolls forced): four
   Lamias on the field, and one's turn. Not tested: inviting one. *small*
+- [x] The boss of END, the Deep Dungeon's last floor, was a Lamia (a player on Nexus, 2026-12-26, there to learn
+  Zodiark). ReMixed gave Elidibus's old job to its Lamia and made him a job and a sprite of his own, and the port still
+  had him on the old one: a Lamia at level 75 with neither Zodiark nor a boss's immunities, so nobody could learn it
+  there. The battle has ReMixed's units now: its Zodiark, three Lamias and three Apandas. His scene draws him, not a
+  Lamia, as he changes. The build now stops if any other battle has a unit on a job ReMixed made someone else's; none
+  does. Seen on the laptop (2026-12-26, `tests/quick/end-elidibus-zodiark.txt`), beside ReMixed on the PS1: Elidibus
+  changing into the hydra, "Zodiark, Master of Rule" on his card, the Lamias and Apandas, his summon, and "Acquire
+  Zodiark?" for a unit with Summon Magic as its secondary, which has it after Yes (the test picked his action and
+  lowered his magic, as the test save's party is level 8). The scene keeps the remaster's voiced lines, so its goal
+  still says "Defeat Serpentarius!" where ReMixed's says Zodiark. Not tested: winning the battle. *small*
 - [x] The Depths of Murond's Save went to a black screen for good (a tester, 2026-12-04). ReMixed leaves the Depths for
   the PS1 world map's save screen, which the remaster doesn't have. The mod now opens the remaster's save screen
   there, as before 1-A's offer, and the Depths' menu comes back after it. Seen on the laptop (2026-12-09,

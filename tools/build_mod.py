@@ -5559,11 +5559,13 @@ REMIXED_UNIT_NAMES: list[tuple[str, int, int, int]] = []
 #   the undead Mystic and Summoner, jobs 0x46 and 0x47 with innate Undead): ReMixed made them generic Mystics and
 #   Summoners, but without its unit presets they'd lose the Undead, so they keep their jobs and take the sprite sets
 #   that are those sheets' graphics (0x76, 0x71), which the remaster draws as they are (0x278EDC).
+# - 0x97, the Hydras' sheet, is ReMixed's Lamia; its hydra is 0x5A. A monster gets the sheet by its job, so no unit names
+#   it, but Elidibus's scene at END (event 112) shows him behind his human self as AddGhostUnit 0x97.
 # Not 0x22, Mustadio's second: ReMixed's 22.SPR is vanilla's KANBA.SPR, Agrias's sheet, which its young Agrias draws
 # from, and she draws as the remaster's Agrias already (REMIXED_SPRITE_SETS).
 REMASTER_MOVED_SPRITE_SETS = {LUSO_SLOT: (0x1A, 0x1A), 0x34: (0x1E, 0x1E), 0x19: (0x29, 0x29), 0x11: (0x17, 0x17),
                               0x36: (0x81, 0x4F), 0x37: (0x80, 0x50), 0x38: (0x80, 0x55), 0x46: (0x76, None),
-                              0x47: (0x71, None)}
+                              0x47: (0x71, None), 0x97: (0x5A, None)}
 GENERIC_SPRITE_SETS = (0x80, 0x81)  # a generic's graphic comes from its job (0x278EDC)
 # Moving a unit off a slot moves it everywhere the remaster names it by sprite set, or the remaster finds ReMixed's
 # character there instead (or no one). The remaster names a sprite set in three places besides its battle data:
@@ -10260,7 +10262,8 @@ def remaster_sprite_sets(cfg: dict) -> dict[int, list[int]]:
     """The sprite sets the remaster's own battle entries (below FREE_ENTRIES, which hold ReMixed's, and its added
     entries from 0x200) use in the mod's battle data as built (the remaster's file where the mod has none): sprite set
     -> entries. A special character's sprite set is its graphic, so ReMixed's art for one that the remaster still
-    draws would show in its battles."""
+    draws would show in its battles. Not the units those entries take from ReMixed
+    (REMIXED_UNITS_IN_REMASTER_BATTLES), which are to have ReMixed's art."""
     stock = EXTRACT / "fftpack"
     built = MOD_DIR / "FFTIVC" / "data" / "enhanced" / "fftpack"
     entry_bytes = UNITS_PER_EVENT * UNIT_SIZE
@@ -10275,7 +10278,8 @@ def remaster_sprite_sets(cfg: dict) -> dict[int, list[int]]:
                 break
             for u in range(UNITS_PER_EVENT):
                 at = e * entry_bytes + u * UNIT_SIZE
-                if data[at] and entry not in used.setdefault(data[at], []):
+                if (data[at] and (entry, u) not in REMIXED_UNITS_IN_REMASTER_BATTLES
+                        and entry not in used.setdefault(data[at], [])):
                     used[data[at]].append(entry)
     return used
 
@@ -12106,7 +12110,11 @@ CHANGED_SCORE, CHANGED_GAP = 0.6, 0.2
 # ReMixed's 0x07B makes her join when the roster has no Alma (the code mod's FinalBattleAlma), and the remaster's
 # closing (event 325) shows the join screen (0x78 7). ReMixed's other Alma there (unit 9, battle id 0x90, not
 # present) is a stand-in for its own scenes, which the remaster's don't name.
-REMIXED_UNITS_IN_REMASTER_BATTLES = {(0x1B9, 2): (0x17F, 2)}
+# Elidibus at END (the remaster's 0x6F-0x71, entry 0x192; ReMixed's 0x087, its entry 0x182): vanilla's boss is job 0x97,
+# which ReMixed made its Lamia, so the port's boss was one, with neither Zodiark to learn nor a boss's immunities (a
+# player on Nexus, 2026-12-26). ReMixed's is its Zodiark, sprite set 0x5A and job 0x9B, with three of the six Apandas
+# Lamias; every unit is in vanilla's slot and place.
+REMIXED_UNITS_IN_REMASTER_BATTLES = {(0x1B9, 2): (0x17F, 2)} | {(0x192, u): (0x182, u) for u in (*range(8), 10)}
 # Flags the remaster's battle data can't take from those units (ENTD +1): taken from the roster (0x08) and written back
 # (0x01). The PS1 makes such a unit from its data when the roster hasn't the character; the remaster leaves the slot
 # empty (seen on the laptop, 2026-11-28: the final battle had no unit 2, no Alma, from a save without her). So she's
@@ -12311,8 +12319,10 @@ def merge_entd(files: FilePair, held: dict[int, str], names: Names) -> EntdResul
                 unit[ENTD_PRESET] = 0  # the remaster's battle data can't carry it (UnitPresets)
                 unit[1] &= ~WHOLE_UNIT_FLAGS_DROPPED & 0xFF
                 unit[32] = merged[at + 32]  # the remaster's events name the unit by its id
+                their_name = unit[ENTD_NAME]
+                unit[ENTD_NAME] = REMIXED_NAME_IDS.get(their_name, their_name)
                 merged[at:at + UNIT_SIZE] = unit
-                REMIXED_UNIT_NAMES.append((f"entry 0x{entry:X}", slot, unit[ENTD_NAME], unit[ENTD_NAME]))
+                REMIXED_UNIT_NAMES.append((f"entry 0x{entry:X}", slot, their_name, unit[ENTD_NAME]))
                 result.whole_units += 1
         # The remaster's units off the slots ReMixed gave someone else (REMASTER_MOVED_SPRITE_SETS); ReMixed's own
         # scenarios' units go in later (write_remixed_scenarios), on their own slots.
@@ -12362,6 +12372,66 @@ def battle_coupled(files: FilePair, merged: list[bytes]) -> tuple[set[int], set[
     remixed = [files.get(p)[1] for p in ENTD_FILES]
     (old_jobs, old_sets), (new_jobs, new_sets) = usage(merged, files.get(SCUS)[0]), usage(remixed, files.get(SCUS)[1])
     return {j for j in old_jobs - new_jobs if j < 160}, {s for s in old_sets - new_sets if s < 176}
+
+
+# Entries no battle of the port's loads, whose units on a job ReMixed made someone else's can stay as they are.
+UNPLAYED_ENTRIES = {
+    0x153: "no scenario names it (vanilla's monsters in two rows, a test)",
+    0x239: "the PSP's multiplayer missions (0x2A3-0x2A6, 0x2E3-0x2E6), which the remaster doesn't offer; ReMixed's own "
+           "version of the battle is the mod's 0x1EF",
+}
+
+
+# Its abilities are its old ones under ReMixed's numbers (its Bios), not another character's.
+SAME_JOB_NEW_NUMBERS = {0x96}  # Apanda
+
+
+def reassigned_jobs(old: bytes, new: bytes) -> set[int]:
+    """The jobs ReMixed made someone else's (SCUS, vanilla's and ReMixed's): their skillset, a special character's on
+    both, keeps under half of vanilla's abilities, as 0x97's (Elidibus's, now its Lamia's) keeps one of four. A
+    skillset that only moved to another number keeps them all. Not those the port keeps as the remaster's
+    (REMASTER_KEPT_JOBS)."""
+    def abilities(scus: bytes, skillset: int) -> set[int]:
+        row = job_command(scus[0x55294 + skillset * 25:0x55294 + (skillset + 1) * 25])
+        return {row[f"AbilityId{k}"] for k in range(1, 17)} - {0}
+    found = set()
+    for j in range(160):
+        a, b = old[0x518B8 + j * 48], new[0x518B8 + j * 48]
+        if a != b and 0 < a < 176 and 0 < b < 176:
+            theirs = abilities(old, a)
+            if 2 * len(theirs & abilities(new, b)) < len(theirs):
+                found.add(j)
+    return found - set(REMASTER_KEPT_JOBS) - SAME_JOB_NEW_NUMBERS
+
+
+def units_on_reassigned_jobs(jobs: set[int], stock: bytes, built: bytes, first_entry: int) -> list[tuple[int, int, int]]:
+    """(entry, slot, job) of the units that are on one of `jobs` in the remaster's battle data and still are in the port's
+    (from entry first_entry), but for the units taken whole from ReMixed, the entries its own scenarios' units go into
+    (FREE_ENTRIES) and the ones nothing loads."""
+    found = []
+    for at in range(0, len(built) - UNIT_SIZE + 1, UNIT_SIZE):
+        entry, slot = divmod(at // UNIT_SIZE, UNITS_PER_EVENT)
+        entry += first_entry
+        if (built[at] and built[at + ENTD_JOB] in jobs and stock[at + ENTD_JOB] == built[at + ENTD_JOB]
+                and (entry, slot) not in REMIXED_UNITS_IN_REMASTER_BATTLES
+                and entry not in FREE_ENTRIES and entry not in UNPLAYED_ENTRIES):
+            found.append((entry, slot, built[at + ENTD_JOB]))
+    return found
+
+
+def check_reassigned_jobs(cfg: dict, files: FilePair, merged: list[bytes]) -> str:
+    """Stops the build if a battle of the remaster's still has a unit on a job ReMixed made someone else's: it would
+    play as them, as Elidibus did as a Lamia until 2026-12-26. Returns a line for the report."""
+    jobs = reassigned_jobs(*files.get(SCUS))
+    stock = remaster_fftpack(cfg, ADDED_ENTRIES_FILE)
+    added = bytearray(stock)
+    move_remaster_units(added, 0x200)
+    wrong = units_on_reassigned_jobs(jobs, b"".join(files.get(p)[0] for p in ENTD_FILES), b"".join(merged), 0)
+    wrong += units_on_reassigned_jobs(jobs, stock, bytes(added), 0x200)
+    if wrong:
+        sys.exit("the remaster's units on jobs ReMixed made someone else's (REMIXED_UNITS_IN_REMASTER_BATTLES):\n  "
+                 + "\n  ".join(f"entry 0x{e:03X} unit {u}: job 0x{j:02X}" for e, u, j in wrong))
+    return "none of the remaster's units is on " + ", ".join(f"0x{j:02X}" for j in sorted(jobs))
 
 
 PORTRAIT_REASON = ("ReMixed's per-job portrait (the WLDFACE portrait its world menus show for the job) is a monster "
@@ -12416,7 +12486,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.123"
+RELEASE_VERSION = "0.9.124"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:
@@ -12732,6 +12802,7 @@ def main() -> None:
             held[a] = held_classic[a] = f"the remaster uses this slot for its own ability ({name})"
         entd = merge_entd(files, held, Names(WORK / "cache" / "fftpatcher"))
         coupled_jobs, coupled_skillsets = battle_coupled(files, entd.files)
+        print("Jobs ReMixed made someone else's: " + check_reassigned_jobs(cfg, files, entd.files))
     coupled = {"JobData": coupled_jobs, "JobCommandData": coupled_skillsets}
     coupled_reason = "the mod's battles still use it but ReMixed's don't (waits for the story port)"
     vanilla_homes = ability_homes(scus_old)

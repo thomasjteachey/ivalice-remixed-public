@@ -1,0 +1,51 @@
+# Elidibus at END (the remaster's 0x6F-0x71, battle entry 0x192) is ReMixed's Zodiark, and Zodiark is learned from him (a
+# player on Nexus, 2026-12-26: "the boss is a lamia instead"). Vanilla's boss is job 0x97, which ReMixed made its Lamia;
+# he takes ReMixed's units now (build_mod.py REMIXED_UNITS_IN_REMASTER_BATTLES): the boss sprite set 0x5A (the hydra) and
+# job 0x9B, whose Dark Cloud (0x97) has Zodiark (0x04B), and three Lamias and three Apandas with him. His scene, before
+# the fight, shows the hydra behind his human self (event 112's AddGhostUnit, 0x97 moved to 0x5A): add film=scene to the
+# wait for his cast to see it.
+# Then the learning, as in a real fight but for who picks the action: the party's one unit (index 16) gets 999 HP and
+# Summon Magic as its secondary; the boss is made the player's to command (+5 and +0x1EE, 8) with the first turn, and
+# `send act` has him cast Zodiark on that unit (CT 0: the ability attributes at .data 0x78B2E0, 20 bytes an ability, +12).
+# He pays for it with his own MP (99). His magic attack is lowered to 8: at level 75 against the test save's level 8 party
+# his Zodiark takes about 999 HP, more or less by their signs, and only a unit that lives through it learns it. The scene
+# runs at five times the speed (about two and a half minutes otherwise). The learning is Summon Magic's sixteenth
+# ability, the Summoner's learned bit 0x000100; F closes the game's help box about it (the first time in a save) and
+# says Yes to "Acquire Zodiark?".
+# Run with
+#   python -I tools/laptop.py run --as SESSION --restart --stop tests/quick/end-elidibus-zodiark.txt
+name Elidibus at END is ReMixed's Zodiark and teaches Zodiark
+send testmode record
+wait world depth=1 state=0 timeout=30
+send speed 5
+scenario 0x6F
+wait log "formation: screen open" timeout=150
+wait seconds 4
+formation units=1
+wait unit battle_id=0x80 job=0x9B timeout=60
+show units
+expect unit battle_id=0x80 sprites=0x5A job=0x9B primary=0x97
+expect unit battle_id=0x81 sprites=0x5A job=0x9B
+expect unit job=0x97 count=3
+expect unit job=0x96 count=3
+poke unit index=16 offset=0x30 hex=E703E703
+poke unit index=16 offset=0x13 hex=0D
+poke unit index=16 offset=0x41 hex=00
+poke unit battle_id=0x80 offset=0x05 or=08
+poke unit battle_id=0x80 offset=0x1EE or=08
+poke unit battle_id=0x80 offset=0x41 hex=64
+poke unit battle_id=0x80 offset=0x3F hex=08
+expect unit index=16 summoner_learned&0x100=0
+send poke +0x78B8C8 00
+send trace on
+send act 97 4B 16
+wait log "harness: unit \d+ uses 0x04B" press=RETURN every=1 timeout=100
+shot boss
+wait log "learning: unit 16 learns 0x04B through its secondary skillset 0x0D" press=F every=3 timeout=75
+send speed off
+film learned 14 every=0.7 press=F
+wait unit index=16 summoner_learned&0x100=0x100 press=F every=2 timeout=30
+send trace off
+expect unit index=16 hp=0 count=0
+shot learned-after
+show units
