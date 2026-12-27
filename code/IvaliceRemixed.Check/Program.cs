@@ -145,6 +145,7 @@ try
         problems += SelfTest.DepthsNewGamePlusRule(log);
         problems += SelfTest.EndingLeftOpenRule(log);
         problems += SelfTest.WorldRoadRules(game, log);
+        problems += SelfTest.WorldStartRules(game, log);
         problems += SelfTest.QuestMarkerRules(game, log);
         problems += SelfTest.EventUnitNumbers(game, log);
         problems += SelfTest.RemixedScenarioTables(game, log);
@@ -5476,6 +5477,43 @@ internal static unsafe class SelfTest
               $"{WorldRoads.Floor(1780, 0x34)}",
               WorldRoads.Floor(1710, 0x34) == 1770 && WorldRoads.Floor(1760, 0x34) == 1770
               && WorldRoads.Floor(1710, 0x33) == 1710 && WorldRoads.Floor(1780, 0x34) == 1780);
+        return failures;
+    }
+
+    /// <summary>
+    /// Another mod's world-map start of one of ReMixed's scenario numbers (WorldStarts): the two hooked functions and the
+    /// program's words where the game has them; Domador de Feras's 744 at Finnath Creek (40) left out, 1-A's own 744 at
+    /// the Yuguewood (31) and its first battle at Finnath kept, and the remaster's own starts and other numbers let be.
+    /// </summary>
+    public static int WorldStartRules(Game game, Log log)
+    {
+        var failures = 0;
+        void Check(string name, bool ok)
+        {
+            if (!ok) failures++;
+            log.Info($"self-test: world starts, {name}{(ok ? "" : ": WRONG")}");
+        }
+        if (WorldStarts.StartAt == 0)
+        {
+            Check("isn't installed", false);
+            return failures;
+        }
+        long Off(nint at) => at - game.Image.ImageStart;
+        Check($"an entry's start 0x{Off(WorldStarts.StartAt):X}, a place asked 0x{Off(WorldStarts.AskAt):X}, the program " +
+              $"0x{Off((nint)WorldStarts.Program):X}, its cursor 0x{Off((nint)WorldStarts.Cursor):X}, its state " +
+              $"0x{Off((nint)WorldStarts.State):X}",
+              Off(WorldStarts.StartAt) == 0x3443FC && Off(WorldStarts.AskAt) == 0x343AF8
+              && Off((nint)WorldStarts.Program) == 0xD493B0 && Off((nint)WorldStarts.Cursor) == 0xD493B8
+              && Off((nint)WorldStarts.State) == 0xD493A0);
+        var others = new[] { (40, 744), (40, 745), (40, 746), (5, 744) };
+        var ours = new[] { (31, 744), (1, 745), (27, 746), (40, 510), (5, 404), (9, 873) };
+        var stock = new[] { (40, 341), (5, 344), (40, 9999) };
+        Check($"{WorldStarts.Numbers.Count} numbers, {WorldStarts.Own.Count} starts: another mod's " +
+              $"{string.Join(", ", others.Select(s => $"{s.Item2} at {s.Item1}"))} left out; ReMixed's " +
+              $"{string.Join(", ", ours.Select(s => $"{s.Item2} at {s.Item1}"))} and the remaster's " +
+              $"{string.Join(", ", stock.Select(s => $"{s.Item2} at {s.Item1}"))} not",
+              others.All(s => WorldStarts.Foreign(s.Item1, s.Item2)) && ours.All(s => !WorldStarts.Foreign(s.Item1, s.Item2))
+              && stock.All(s => !WorldStarts.Foreign(s.Item1, s.Item2)));
         return failures;
     }
 

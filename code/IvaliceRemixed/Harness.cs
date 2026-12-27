@@ -472,6 +472,19 @@ internal static unsafe class Harness
                     return "error: roads off|on";
                 Patches.WorldRoads.Off = parts[1] == "off";
                 return $"world roads: {(Patches.WorldRoads.Off ? "the remaster's colours (a road greyed by its stage)" : "none greyed in ReMixed's own stories")}";
+            case "worldstarts":
+                // worldstarts off: a world-map row starts whatever scenario it names, as before Patches/WorldStarts.cs;
+                // worldstarts on: ReMixed's numbers only where ReMixed starts them, again.
+                if (parts.Length < 2 || (parts[1] != "off" && parts[1] != "on"))
+                    return "error: worldstarts off|on";
+                Patches.WorldStarts.Off = parts[1] == "off";
+                return $"world starts: {(Patches.WorldStarts.Off ? "any row's" : "ReMixed's numbers only where ReMixed starts them")}";
+            case "worldrow":
+                // worldrow PLACE ENTRY STEP VALUES...: a row of the world map's table made another mod's, in memory.
+                if (parts.Length < 5)
+                    return "error: worldrow PLACE ENTRY STEP VALUES...";
+                return Patches.WorldStarts.PokeRow(_game.Image.ImageStart, Number(parts[1]), Number(parts[2]), Number(parts[3]),
+                                                   [.. parts.Skip(4).Select(Number)]);
             case "markers":
             {
                 // markers off|on: no place gets ReMixed's quest marker (the remaster's markers alone), or back on (seen
@@ -531,7 +544,7 @@ internal static unsafe class Harness
                 return "state | peek ADDR [N] | poke ADDR HEX | var ID | setvar ID VALUE | event HEX PHASE | "
                        + "entries | dispatch KIND [STORY] [MONTH] | dispatch home | dispatch roll N | dispatchinfo | find text T | find hex H | call ADDR ARGS | "
                        + "snap ADDR N | diff [OLD NEW] | sprites | worldpad BITS [FRAMES] | code | line ID [TEXT] | testmode record|auto | "
-                       + "speed 5|3|off | option NAME VALUE | report [discard|fail] | buyback ITEM AMOUNT | battlemark off|on | movefind [near | tiles | kinds ITEM TRAP] | stage [QUEST [VALUE]] | roads off|on | markers [...] | "
+                       + "speed 5|3|off | option NAME VALUE | report [discard|fail] | buyback ITEM AMOUNT | battlemark off|on | movefind [near | tiles | kinds ITEM TRAP] | stage [QUEST [VALUE]] | roads off|on | worldstarts off|on | worldrow PLACE ENTRY STEP VALUES | markers [...] | "
                        + "act SKILLSET ABILITY foe|ally|INDEX|X,Y[,LEVEL] [TIMES] | act clear | "
                        + "an autopilot step (key K, press B, scenario S, units, action A, ui0-2 A, pad BITS, log T, quit)";
             default:

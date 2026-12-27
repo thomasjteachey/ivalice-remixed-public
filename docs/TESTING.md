@@ -352,7 +352,8 @@ posts a key to the game's own window; before each key in a menu, `wait world dep
 hand-off to scenario 1 taken, however long the event's closing fade runs (`tests/quick/depths-new-game-plus.txt`;
 a fixed `wait seconds` there came 5 s short).
 `shot NAME` saves `work/harness/quick/CASE/NAME.png` at that step, for checking by eye, and every case also leaves
-`pass.png` (or `fail.png`) there as it ends. Frames are evidence only: no step reads them or chooses a key by them. Put a
+`pass.png` (or `fail.png`) there as it ends; a boot that never reaches the world map is a failed case too, with
+its `fail.png` showing where it stands. Frames are evidence only: no step reads them or chooses a key by them. Put a
 `shot` where the thing checked is on screen, for example after the line the tested character speaks (`wait log
 "message (8|20) shown" press=RETURN`; the numbers are ReMixed's message ids, the second set for its other translation).
 The remaster's own scenes log no lines to wait on, so `advance world every=1.5 shots=1` frames one before each press
@@ -466,6 +467,12 @@ stage 440's two keys (100, 90) where the map keeps them. `peek` and `poke` take 
 at X, and a `+N` after the bracket adds to it. The world map's own steps (a road or place a story shows: 1-A's, by
 flags and var 0x6E) run when the map comes back from the main menu (`key ESCAPE` twice), not while it idles; its
 story events start only as the map starts or the party arrives, so a case starts the scene itself (`scenario`).
+Another mod's row in the world map's table is made in memory with `send worldrow PLACE ENTRY STEP VALUES` (the row's
+Unknown8 values), and `send worldstarts off` lets such a row start one of ReMixed's scenarios, as before
+`Patches/WorldStarts.cs`. `send poke +0x783204 05 00 00 00` sends the party to a place (here 5, Zeltennia) as picking
+it on the map does, on the map's own next idle frame; don't `call` the function that sets out (0x247E8C), which opens
+the refusal's box on the harness's thread and crashes the game:
+`tests/quick/another-mods-start.txt` (`--location 40`) is the pattern.
 `send roads off` leaves the roads and markers as the remaster has them even in a story of ReMixed's own, to show what
 the patch puts right; `roads on` ends that. ReMixed's own quests get a green pin where they can start (`Patches/QuestMarkers.cs`): `send markers off`
 and `on` switch that (seen as the map sets its places up again, from its menu), `send markers` lists the places painted

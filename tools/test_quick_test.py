@@ -199,6 +199,13 @@ class RestartEach(unittest.TestCase):
         self.assertEqual(ran, ["a.txt", "b.txt", "c.txt"])
         self.assertEqual(started, [None, 24, None])
 
+    def test_a_boot_that_never_reaches_the_world_map_is_a_failed_case(self) -> None:
+        with mock.patch.object(quick_test.harness, "game_running", return_value=False), \
+                mock.patch.object(quick_test.harness, "start"), \
+                mock.patch.object(quick_test.harness, "wait_world_ready", side_effect=RuntimeError("not idle")):
+            with self.assertRaisesRegex(quick_test.CaseFailure, "not idle"):
+                quick_test.start_game(24)
+
 
 class RosterRecords(unittest.TestCase):
     def test_reads_slots_sprites_and_name_ids(self):

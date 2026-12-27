@@ -587,10 +587,19 @@ battle, Testing).
   and then ask for the party. Now such a battle plays its scene and goes on to its formation, and an empty turn order is
   left undrawn. The same state set by hand gave the player's log line for line and the same crash on 0.9.122. Seen on the
   PC (2026-12-25, `tests/quick/menu-battle-unready.txt`; both kinds of Retry still work, `menu-battle-retry.txt`). *small*
-- [ ] How that player got there. The lines in their log are the side chapter's battle at the Yuguewood, but they were at
-  Finnath Creek, two days after starting chapter 4. Finnath Creek's own battles open as they should here, in chapter 4 and
-  in the side chapter. Nothing that changed from 0.9.118 to 0.9.122 touches these battles. Needs the player's bug report
-  (asked for on Nexus): the log now says which battle, chapter and story step it was. *small*
+- [x] How that player got there (their bug report, 2026-12-26). Another mod they run, Domador de Feras 1.0.2, adds a
+  battle of its own at Finnath Creek, on three scenario numbers this mod gave the side chapter. With both loaded its
+  battle waited at Finnath Creek once theirs was won, and that did two things: the world map refused the road on to
+  Zeltennia ("You cannot travel to the selected location at this time"), and going back in ran the side chapter's
+  Yuguewood battle with no one in it. Their save itself is sound (Finnath Creek won, Zeltennia next). Now a place starts
+  one of ReMixed's scenarios only where ReMixed has it start, so another mod's battle on the same number is left out,
+  nothing waits there and the road is open. The log names the place and the number. Seen on the laptop (2026-12-26) with
+  that mod's rows made in memory, on the test save (`tests/quick/another-mods-start.txt`) and on the player's own:
+  without the change the map's refusal and the empty battle, with it Zeltennia's scene. The mod itself wasn't at hand.
+  *small*
+- [ ] The side chapter with Domador de Feras loaded after this mod: it writes over the chapter's first battle at Finnath
+  Creek and three of its scenes (744 to 746), so the chapter can't be played with it. The mod's page should say so. Moving
+  the three to other numbers would need free ones, and saves made in the chapter carried over. *small*
 - [x] The game crashed each time the main menu opened, from chapter 4's start (a player on Nexus, 2026-12-22, on
   0.9.118). The save's list of the party's items had lost the mark that ends it, so the game, filling it as the menu
   opens, ran on past it and wrote over what the menu draws with. Loaded with Continue it crashes; loaded from the load

@@ -825,7 +825,7 @@ CODE_RULES = ["unevadable", "team-targeting", "auras", "limit-charge", "status-t
               "taken-equipment", "victory-bonus",
               "move-find", "nemesis", "separate-saves", "remixed-events", "pack-files", "remixed-sprites",
               "remixed-faces", "old-guests", "guest-lookup", "map-movements", "remixed-scenarios", "world-roads",
-              "quest-markers", "unit-presets", "story-ai", "ability-looks", "brave-story-pages", "command-panel",
+              "world-starts", "quest-markers", "unit-presets", "story-ai", "ability-looks", "brave-story-pages", "command-panel",
               "jump-preview"]
 
 
@@ -7993,6 +7993,24 @@ def write_world_starts(cfg: dict) -> str:
     return ", ".join(done)
 
 
+def own_world_starts() -> dict[str, list]:
+    """The code mod's list for Patches/WorldStarts.cs, from the table write_world_starts just built: ReMixed's scenario
+    numbers, and each place's starts of one (the remaster's own rows for a number ReMixed reuses too). Another mod's
+    row can name one of these numbers at another place (Domador de Feras's battle at Finnath Creek is 744, 1-A's
+    Yuguewood here): the code mod leaves that start out."""
+    db = sqlite3.connect(BUILD_WORK / "enhancedworldevent" / "table.sqlite")
+    rows = db.execute('select Key, Unknown8 from "EnhancedWorldEvent" where Type = 25').fetchall()
+    db.close()
+    numbers = set(REMIXED_SCENARIOS.values())
+    starts = sorted({(place, json.loads(values)[0]) for place, values in rows})
+    starts = [[place, number] for place, number in starts if number in numbers]
+    missing = [f"0x{theirs:X} at {place}" for place, _, theirs, _ in REMIXED_WORLD_STARTS
+               if [place, REMIXED_SCENARIOS[theirs]] not in starts]
+    if missing:
+        sys.exit(f"the built world-map table lacks ReMixed's own starts: {', '.join(missing)}")
+    return {"numbers": sorted(numbers), "starts": starts}
+
+
 # The Algus campaign step by step (docs/analysis/story-flow-plan.md, "The Algus campaign"), for the build's check of it
 # (check_algus_campaign): (ReMixed's event, the one after it, whether the world map comes between them: the event sets
 # the story's progress and goes back to the world map, where a start of REMIXED_WORLD_STARTS runs the next). After
@@ -12486,7 +12504,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.124"
+RELEASE_VERSION = "0.9.125"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:
@@ -12993,6 +13011,7 @@ def main() -> None:
                                                       "own-story-destinations": own_story_destinations(),
                                                       "own-story-last-progress": {
                                                           str(SIDE_CHAPTER_A_FLAG): SIDE_CHAPTER_A_LAST_PROGRESS},
+                                                      "world-starts": own_world_starts(),
                                                       "quest-markers": remixed_quest_markers(),
                                                       "story-stage-floors": [list(row) for row in STORY_STAGE_FLOORS]}}
     shipped = code is not None and bool(code_patches)

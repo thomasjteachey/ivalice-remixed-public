@@ -974,7 +974,10 @@ def start_game(location: int | None = None, boot_timeout: float = 160, new_game_
     if title:
         return
     if not loaded:
-        harness.wait_world_ready(boot_timeout)
+        try:
+            harness.wait_world_ready(boot_timeout)
+        except RuntimeError as error:  # a case's failure, so that a batch goes on and the stuck screen is kept
+            raise CaseFailure(str(error)) from error
         return
     # A save the last run made can load somewhere other than the idle world map (one made between scenarios loads
     # into the between-battles menu): the boot presses Enter only until a save is in, and only its end is waited for.
@@ -1115,8 +1118,12 @@ def run_cases(args: argparse.Namespace) -> int:
             if problem:
                 raise CaseFailure(f"the old game could not be stopped: {problem}")
         if args.start or args.restart:
-            start_game(args.location, args.boot_timeout, args.new_game_plus, args.title, args.keep_saves, args.cleared,
-                       args.no_saves, args.saves)
+            try:
+                start_game(args.location, args.boot_timeout, args.new_game_plus, args.title, args.keep_saves,
+                           args.cleared, args.no_saves, args.saves)
+            except CaseFailure:
+                final_frame(args.cases[0], "fail")  # what the boot stands at
+                raise
         elif not harness.answering():
             raise CaseFailure("no warm harness game; pass --start")
         for case in args.cases:

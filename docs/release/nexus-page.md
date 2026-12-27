@@ -4,7 +4,7 @@ The mod's page on Nexus Mods: https://www.nexusmods.com/finalfantasytacticstheiv
 (published 2026-11-14 with 0.9.1; the Event Instruction Upgrade has its own page, mod 186). Its text, ready to paste. Nexus's
 description editor takes BBCode. ReMixed's author, Nyzer, gave his permission on 2026-11-12 ("Sure, go nuts", in reply to
 the user on Discord); the credits link ReMixed's thread on FFHacktics.
-Written for release 0.9.124 (2026-12-26); update the "What's in it" and "Not ported yet" lists from
+Written for release 0.9.125 (2026-12-26); update the "What's in it" and "Not ported yet" lists from
 [GAMEPLAY_TODO.md](../GAMEPLAY_TODO.md) for each release. Keep story spoilers off the page: no plot turns (who lives or
 dies, who turns out to be what), no endings, no late-game places or events; name characters and features, not what
 happens in them. After editing, paste the description into Nexus's editor too (Manage, Mod details, Full description):
@@ -14,7 +14,7 @@ the release workflow uploads files only, not the page text.
 
 - **Name:** Ivalice ReMixed
 - **Category:** Overhauls (or Gameplay)
-- **Version:** 0.9.124
+- **Version:** 0.9.125
 - **Language:** English
 - **Requirements** (Nexus's requirements tab):
   - FFT Mod Loader by Nenkai: https://www.nexusmods.com/finalfantasytacticstheivalicechronicles/mods/4
@@ -75,6 +75,7 @@ All credit for ReMixed's design goes to its authors (see Credits). This port is 
 [*]Download the [url=https://www.nexusmods.com/finalfantasytacticstheivalicechronicles/mods/186]Event Instruction Upgrade[/url] (the port of Xifanie's PS1 event hack that ReMixed's scenes are written for) and this mod, and drag both zips onto Reloaded-II's window.
 [*]Enable the FFT Mod Loader and Ivalice ReMixed for FFT_enhanced.exe. The Event Instruction Upgrade loads with it; you don't have to tick it. If Reloaded-II asks to download a missing library (Reloaded's shared hooks), let it.
 [*]If you added Dark Knight and Onion Knight (Generic) for an earlier version, disable it in Reloaded-II: the Dark Knight's page is part of this mod now, and that mod's art replaces some of this one's.
+[*]Domador de Feras and this mod use the same numbers for some of their battles. With both on, its battle at Finnath Creek doesn't come, and it breaks part of ReMixed's first side chapter: disable it in Reloaded-II while you play ReMixed.
 [*]Optionally, set the Extra Options: right-click Ivalice ReMixed, Configure Mod.
 [*]Start the game through Reloaded-II and begin a new game.
 [/list]
@@ -99,10 +100,10 @@ Untick Ivalice ReMixed in Reloaded-II. Its saves stay in their own folder.
 
 ## File (the upload)
 
-- **File:** `mod/release/nexus/IvaliceReMixed-0.9.124.zip`: only ReMixed's folder, cut from
-  `mod/release/IvaliceReMixed-0.9.124.zip` (the upgrade's folder goes up on its own page; never the other zips in
+- **File:** `mod/release/nexus/IvaliceReMixed-0.9.125.zip`: only ReMixed's folder, cut from
+  `mod/release/IvaliceReMixed-0.9.125.zip` (the upgrade's folder goes up on its own page; never the other zips in
   `mod/steam-deck/`, which are other people's mods)
-- **Name:** Ivalice ReMixed 0.9.124
+- **Name:** Ivalice ReMixed 0.9.125
 - **Category:** Main file
 - **Description:** Drag onto Reloaded-II with the Event Instruction Upgrade. Needs the FFT Mod Loader. Enhanced mode.
 

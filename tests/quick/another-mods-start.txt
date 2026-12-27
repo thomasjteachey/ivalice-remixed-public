@@ -1,0 +1,50 @@
+# Another mod's battle at Finnath Creek on one of ReMixed's scenario numbers (Patches/WorldStarts.cs). A player on Nexus,
+# 2026-12-24 to 26, with Domador de Feras 1.0.2 beside ReMixed: that mod writes over the world map's rows 40, 1, 0 and 1
+# so that its battle, 744, waits at Finnath Creek in chapter 4; 744 is 1-A's 0x2E8 here. Finnath Creek won, the map
+# refused the road on to Zeltennia ("You cannot travel to the selected location at this time"), and going back in ran
+# 1-A's Yuguewood battle with no unit in it. The rows are made that mod's in memory (worldrow), on the test save set to the
+# player's place in the story (progress 0x2C, stage 1370, at Finnath by the road from Bervenia). First as it was
+# (worldstarts off): the start waits there and the road is refused. Then with the patch: nothing waits, 1-A's own start at
+# the Yuguewood is still found, and the party walks to Zeltennia, whose scene (344) begins. The party is sent by the map's
+# own pending destination (0x783204; the map sets out for the place there on its next idle frame), so the refusal's
+# box and the walk are the game's. Run with
+#   python -I tools/laptop.py run --as SESSION --restart --stop --location 40 tests/quick/another-mods-start.txt
+# or on a player's own save files (kept out of the repository), standing at Finnath Creek: --saves FOLDER for --location 40.
+name Another mod's battle at Finnath Creek doesn't shut the road to Zeltennia
+wait world depth=1 state=0 timeout=60
+setvar 0x6E 0x2C
+setvar 0x2EC 0
+setvar 0x205 1
+setvar 0x228 1
+setvar 0x248 1
+send stage 0 1370
+send poke +0x783208 28 00 00 00 0D 00 00 00
+send worldrow 40 1 0 44
+send worldrow 40 1 1 0
+send worldrow 40 1 2 744 1
+send worldstarts off
+expect reply 0x1 call +0x343AF8 40 8
+expect peek +0xD493CC E8 02 00 00
+send poke +0x783204 05 00 00 00
+wait seconds 3
+shot refused
+expect peek +0x783204 FF FF FF FF
+expect peek +0xD493E8 28 00 00 00
+key RETURN wait=1.5
+send worldstarts on
+expect reply 0x0 call +0x343AF8 40 8
+setvar 0x2EC 1
+setvar 0x6E 8
+expect reply 0x1 call +0x343AF8 31 8
+expect peek +0xD493CC E8 02 00 00
+setvar 0x2EC 0
+setvar 0x6E 0x2C
+send poke +0x783204 05 00 00 00
+wait seconds 1
+shot walking
+wait var 0x27 344 timeout=60
+expect peek +0xD493E8 05 00 00 00
+wait var 0x27 345 timeout=60
+wait seconds 12
+shot zeltennia
+expect log-count "world starts: another mod starts scenario 744 .* place 40," 1 1

@@ -895,6 +895,17 @@ internal static unsafe class Rules
                 game.Log.Error($"rules: the world map's grey roads not put right: {e.Message}");
             }
         }
+        if (rules.Remove("world-starts"))
+        {
+            try
+            {
+                enabled.Add(WorldStarts.Install(game, data.GetProperty("world-starts")));
+            }
+            catch (Exception e)
+            {
+                game.Log.Error($"rules: another mod's world-map starts of ReMixed's scenarios not left out: {e.Message}");
+            }
+        }
         if (rules.Remove("quest-markers"))
         {
             try
