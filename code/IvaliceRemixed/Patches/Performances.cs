@@ -40,7 +40,6 @@ internal static unsafe class Performances
     private const int RecordSize = 20, UnitRecord = 0x1A0, UnitCharge = 0x18D, UnitFull = 0x1BD, Empty = 0xFF;
     private const int Instant = 1; // the inner queue's result for an action that runs at once
     private const int TurnLoopSize = 0x96C;
-    private const int Dance = 0x17;
 
     private static Game _game = null!;
     private static bool _on;
@@ -331,8 +330,9 @@ internal static unsafe class Performances
         }
     }
 
-    /// <summary>End the party's dances when its last enemy is defeated and the battle is closing.</summary>
-    internal static void EndPartyDances(byte* units)
+    /// <summary>End the party's songs and dances once the last enemy is down and the battle is closing: by the status,
+    /// so another mod's own command for them ends too.</summary>
+    internal static void EndPartyPerformances(byte* units)
     {
         if (!_on || units == null || !Active)
             return;
@@ -340,17 +340,14 @@ internal static unsafe class Performances
         {
             var unit = units + index * Battle.UnitSize;
             if (unit[1] == Empty || (unit[Battle.UnitTeam] & 0x30) != 0
-                || (unit[Battle.UnitStatuses] & Performing) == 0)
-                continue;
-            var skillset = Ct[index] == Empty ? unit[UnitRecord + 1] : Records[index * RecordSize + 1];
-            if (skillset != Dance)
+                || (unit[Battle.UnitStatuses] & (Performing | Dead)) != Performing)
                 continue;
             Ct[index] = Empty;
             Back[index] = 0;
             if (_keep == index)
                 _keep = -1;
             TwoSpells.GameActionState(unit, 0);
-            Note($"performances: unit {index}'s dance ends at victory");
+            Note($"performances: unit {index}'s performance ends at victory");
         }
     }
 

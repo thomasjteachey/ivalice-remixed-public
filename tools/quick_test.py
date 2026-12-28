@@ -11,7 +11,8 @@ For a picture to check by eye, `shot NAME` saves the hidden window to work/harne
 every case also leaves pass.png (or fail.png) there as it ends. `expect field-visible` checks the battle renderer's
 exit flag after a midscene join, where a set flag leaves dialogue over black.
 `scenario 0x79 noted` starts a scene-first battle at its battle (its scene counted as seen). `defeat [UNIT...]`
-downs the enemies (or those units, or with `defeat job=0x29` the units that match); `expect peek +0x2FCF86C 29 00 00 00`
+downs the enemies (or those units, or with `defeat job=0x29` the units that match; `defeat but-one` leaves the nearest
+enemy at 1 HP for a real hit to end the battle); `expect peek +0x2FCF86C 29 00 00 00`
 wants those bytes at an address in the game's image; `expect reply 0x0 call +0x343AF8 9 8` wants that reply to a harness command (here: the world map's start check finds no event at Dorter); `orphan sprite job=0x29` takes that unit's sprite away from it
 (no sprite answers for the unit, as once its body has gone to a crystal); `expect roster name_id=0x76` wants exactly one roster record so, and
 `count=N` another number of them (`count=0`: a recruit turned down on its join screen isn't there).
@@ -859,6 +860,13 @@ def run_case_steps(path: Path) -> None:
             elif command == "defeat":
                 # defeat [UNIT...] or defeat FIELD=VALUE...: the enemies, those battle units, or the units that match
                 # (`defeat job=0x29`: a guest downed, whatever its place among the units).
+                # defeat but-one: the enemies but the nearest, which is left at 1 HP for a real hit to end the battle.
+                if [a.lower() for a in args] == ["but-one"]:
+                    chosen = harness.defeat(None, but_one=True)
+                    if not chosen:
+                        raise CaseFailure("defeat found no active enemy units")
+                    print(f"PASS {case}: defeated units {chosen[:-1]}, unit {chosen[-1]} at 1 HP")
+                    continue
                 if any("=" in a for a in args):
                     chosen = [u["index"] for u in find("unit", fields(args))]
                     if not chosen:

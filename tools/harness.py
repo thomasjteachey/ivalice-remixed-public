@@ -565,6 +565,7 @@ def battle_entries() -> list[dict]:
 
 
 UNIT_SIZE, UNIT_HP, UNIT_STATUS, UNIT_STATUS_COPY, DEAD = 0x200, 0x30, 0x61, 0x1EF, 0x20
+UNIT_PANEL = 0x4F  # the panel it stands on: x, then y
 # Reraise: the third status byte's 0x20, in the innate statuses (+0x57, the PS1's +0x4E), the current ones and their copy.
 UNIT_INNATE, RERAISE_BYTE, RERAISE = 0x57, 2, 0x20
 # The team bits of a unit's team byte (unit +5, the battle data's +0x18): 0 the player's side (the party 0x00-0x0B,
@@ -592,7 +593,7 @@ def peek_bytes(address: int, count: int) -> bytes:
     return bytes(out[:count])
 
 
-def defeat(units: list[int] | None) -> list[int]:
+def defeat(units: list[int] | None, but_one: bool = False) -> list[int]:
     """HP 0 and the dead status bit (+0x61 and its copy at +0x1EF) for the given units, or for the enemies, and no
     Reraise (innate or current), so they stay down. A battle's own events (ReMixed's all) run after the turn, not between
     actions, and by then a unit with Reraise was up again: Brave Story's second round, whose 0x19 wears an Angel Ring,
@@ -600,18 +601,30 @@ def defeat(units: list[int] | None) -> list[int]:
     0xFF, or a sprite drawing the unit), as the victory checks count them: a unit still to come (The Shrine Knights'
     reinforcements, brought in by their rounds' events) has neither and is left as it is. 1-A's Grogh Heights (the
     mod's 0x197) fields its chocobos with +1 0xFF from the start: until 2026-11-29 they were left up, and the battle
-    went on (batch A, the laptop)."""
+    went on (batch A, the laptop). With but_one, the one nearest the party stays up at 1 HP without Reraise, for a real
+    hit to end the battle as a player's does (`send act ... foe`, its range allowing), and comes last in the list."""
     base, listed = battle_units()
     if not base:
         raise SystemExit("no battle units (not in a battle?)")
     chosen = units or [u["index"] for u in listed
                        if u["team"] & TEAM_BITS and (u["id"] != 0xFF or u["sprite_palette"] != -1)]
+    if but_one and chosen:
+        def panel(k: int) -> bytes:
+            return peek_bytes(base + k * UNIT_SIZE + UNIT_PANEL, 2)
+
+        party = [panel(u["index"]) for u in listed if u["team"] & 0x08 and not u["team"] & TEAM_BITS and u["id"] != 0xFF]
+        near = {k: min((abs(at[0] - p[0]) + abs(at[1] - p[1]) for p in party), default=0)
+                for k, at in ((k, panel(k)) for k in chosen)}
+        chosen.sort(key=lambda k: -near[k])
     for k in chosen:
         at = base + k * UNIT_SIZE
-        status = peek_bytes(at + UNIT_STATUS, 1)[0] | DEAD
-        send(f"poke 0x{at + UNIT_HP:X} 00 00")
-        send(f"poke 0x{at + UNIT_STATUS:X} {status:02X}")
-        send(f"poke 0x{at + UNIT_STATUS_COPY:X} {status:02X}")
+        if but_one and k == chosen[-1]:
+            send(f"poke 0x{at + UNIT_HP:X} 01 00")
+        else:
+            status = peek_bytes(at + UNIT_STATUS, 1)[0] | DEAD
+            send(f"poke 0x{at + UNIT_HP:X} 00 00")
+            send(f"poke 0x{at + UNIT_STATUS:X} {status:02X}")
+            send(f"poke 0x{at + UNIT_STATUS_COPY:X} {status:02X}")
         for place in (UNIT_INNATE, UNIT_STATUS, UNIT_STATUS_COPY):
             byte = peek_bytes(at + place + RERAISE_BYTE, 1)[0]
             if byte & RERAISE:

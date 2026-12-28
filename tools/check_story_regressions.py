@@ -370,6 +370,26 @@ def check_primaries() -> str:
     return f"Primary skillsets: {dark_knights} Dark Knights, {darkness} with Darkness known in full, none singing"
 
 
+RESULTS, RESULTS_OPEN = 0x78, 2
+
+
+def check_results() -> str:
+    """Every event of ReMixed's that opens the results screen (instruction 0x78 2) is a scenario of the mod's: the code
+    mod keeps the battle's frames running under the results by that (RemixedScenarios.ResultsRunOn), so an event with a
+    number of its own could stand at "The Enemy Is Vanquished" for good."""
+    ours, opening = scenario_records(), []
+    for path in sorted(SCRIPT.glob("event*.e")):
+        code = path.read_bytes()
+        if code.startswith(MARKER) and any(op == RESULTS and params[0] == RESULTS_OPEN
+                                           for _, op, params in instructions(code[len(MARKER):])):
+            opening.append(int(path.stem.removeprefix("event")))
+    if missing := [number for number in opening if number not in ours]:
+        raise AssertionError(f"events {missing} open the results screen but aren't scenarios of the mod's")
+    if not opening:
+        raise AssertionError("no event opens the results screen")
+    return f"Results screen: {len(opening)} events open it, each a scenario of the mod's"
+
+
 BATTLE_START_FLAG, RUN_EVENT, VARIABLE_IS = 0x1FD, 0x19, 1
 
 
@@ -794,7 +814,7 @@ def check() -> list[str]:
             "Riders: the river camp's battle run seats its five, its choice keeps their team pointers, "
             "0x0FB's battle seats its three",
             check_places(), check_primaries(), check_map_reloads(), check_yardrow_battle(), check_yuguo_woods(),
-            check_battle_panels(),
+            check_battle_panels(), check_results(),
             check_lich_dialogue_layout(),
             check_extended_statuses(),
             check_bervenia(), check_continued_battles()]

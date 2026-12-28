@@ -1,0 +1,38 @@
+# 1-A's last battle (the mod's 0x34B) won by the party's own dance. The turns go on between the win and its closing
+# event, so the dance used to go off again with nobody left to hit: the closing came 23 s late and "The ability had no
+# effect!" hung behind the results, as in Shades of the Past, whose results then stood for good (a player on Nexus,
+# 2026-12-27, was stuck at "The Enemy Is Vanquished" at the end of a quest with Agrias). The performance must end with
+# the win and the results go on to the post-battle scene. Ramza dances here (his command made Dance), as the chapter's
+# Bryn does. Run with
+#   python -I tools/laptop.py run --as SESSION --restart --stop tests/quick/onea-dance-victory.txt
+name 1-A's last battle won by a dance goes on from its results
+send testmode record
+wait world depth=1 state=0 timeout=20
+setvar 0x2EC 1
+scenario 0x34B noted
+wait log "formation: screen open" press=RETURN every=2 timeout=100
+formation units=1
+wait unit player=1 present=1 turn=1 press=RETURN every=3 timeout=150
+wait peek +0x2FF9E38 00 00 00 00 timeout=60
+wait seconds 5
+key F
+wait seconds 2
+poke unit player=1 present=1 offset=0x13 hex=17
+defeat but-one
+send act 17 05E self moved
+wait log "harness: unit \d+ used 0x05E" timeout=40
+poke unit player=0 present=1 offset=0x41 hex=00
+poke unit player=1 present=1 offset=0x18D hex=01
+wait seconds 2
+key RETURN
+wait seconds 6
+shot dance-lands
+wait log "unit \d+'s performance ends at victory" press=RETURN every=3 timeout=60
+wait log "event 766's message 18 shown" press=RETURN every=2 timeout=20
+wait seconds 1.5
+key RETURN wait=1
+wait seconds 9
+shot results
+wait log "event 766 runs again, loaded afresh for its text" press=RETURN every=3 timeout=40
+wait seconds 6
+shot post-battle

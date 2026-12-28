@@ -1,0 +1,29 @@
+# 1-A's last battle (the mod's 0x34B) saved in mid-battle, continued from that save and then won: a player on Nexus
+# (2026-12-27: "whenever I try to finish the side quest with Agrias companion my game gets stuck at 'The Enemy Is
+# Vanquished' screen"). The results screen must go on to 0x119's post-battle scene and the world map. Run with
+#   python -I tools/laptop.py run --as SESSION --restart --stop tests/quick/onea-resume-last-victory.txt
+name 1-A's last battle won after a resume goes on from its results
+send testmode record
+wait world depth=1 state=0 timeout=20
+setvar 0x2EC 1
+scenario 0x34B noted
+wait log "formation: screen open" press=RETURN every=2 timeout=100
+formation units=1
+wait unit player=1 present=1 turn=1 press=RETURN every=3 timeout=150
+wait peek +0x2FF9E38 00 00 00 00 timeout=60
+wait seconds 5
+restart keep-saves
+send testmode record
+wait unit player=1 present=1 turn=1 timeout=60
+wait seconds 12
+defeat
+key DOWN wait=1.5
+key DOWN wait=1.5
+key RETURN wait=1.5
+wait seconds 3
+key RETURN wait=1.5
+wait seconds 15
+shot results
+wait log "event 766 runs again, loaded afresh for its text" press=RETURN every=3 timeout=60
+wait seconds 8
+shot post-battle

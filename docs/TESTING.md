@@ -296,7 +296,8 @@ per line: `scenario`, `setvar`, `addvar`, `send`, `advance`, `formation`, `defea
 (`addvar 0x32 5` steps a mission in rounds on to a later round's entry, whose entries are consecutive;
 `expect log-count "condition set 4 fires" 1 2` wants that many mod-log lines so far, a set fired once and not at
 every check: `tests/quick/brave-story-zalbag-rounds.txt`; a battle unit's `x` and `y`, its tile, match too)
-(`defeat job=0x29` downs the units that match instead of the enemies; `expect peek +0x2FCF86C 29 00 00 00` wants
+(`defeat job=0x29` downs the units that match instead of the enemies, and `defeat but-one` leaves the nearest enemy at
+1 HP, so that a real hit ends the battle; `expect peek +0x2FCF86C 29 00 00 00` wants
 those bytes at an address in the game's image, and `expect peek [[+0x3CC96B8]+0x24280]+0x24 02 00 00 00` at one behind
 pointers, as `send peek` takes it (the redrawn map's first animation running: `tests/quick/eagrose-gate-arrival.txt`);
 `orphan sprite job=0x29` takes a unit's sprite away from it, so no

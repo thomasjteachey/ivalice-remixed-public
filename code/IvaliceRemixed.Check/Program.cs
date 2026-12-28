@@ -146,6 +146,7 @@ try
         problems += SelfTest.EndingLeftOpenRule(log);
         problems += SelfTest.WorldRoadRules(game, log);
         problems += SelfTest.WorldStartRules(game, log);
+        problems += SelfTest.ResultsPauseRules(game, log);
         problems += SelfTest.QuestMarkerRules(game, log);
         problems += SelfTest.EventUnitNumbers(game, log);
         problems += SelfTest.RemixedScenarioTables(game, log);
@@ -4603,6 +4604,29 @@ internal static unsafe class SelfTest
             Queue(0x06, 0x170, 1);
             *simulating = 0;
             Check($"while the game simulates nothing is kept ({Performances.Kept(slot)})", !Performances.Kept(slot));
+            // A won battle (RemixedScenarios.Walk): the party's performance ends, a kept one with it, whatever its
+            // command's number; an enemy's, and a unit that isn't performing, stay.
+            bool EndsAtVictory(byte team, byte statuses, byte command)
+            {
+                Song();
+                queued[1] = command;
+                unit[Battle.UnitTeam] = team;
+                Queue(0x06, 0x170, 1); // a Potion: the song kept
+                unit[Battle.UnitStatuses] = statuses;
+                _stateCalls.Clear();
+                Performances.EndPartyPerformances(units);
+                return !Performances.Kept(slot) && _stateCalls.SequenceEqual([0]);
+            }
+            var others = Enumerable.Range(0, Battle.UnitCount).Where(k => k != slot)
+                .Select(k => (nint)(units + k * Battle.UnitSize + 1)).Select(at => (at, was: *(byte*)at)).ToArray();
+            foreach (var (at, _) in others)
+                *(byte*)at = 0xFF; // only this slot's unit in the battle
+            var ends = EndsAtVictory(0, Performances.Performing, 0x16) && EndsAtVictory(0, Performances.Performing, 0x17)
+                       && EndsAtVictory(0, Performances.Performing, 0xC0);
+            var stay = !EndsAtVictory(0x10, Performances.Performing, 0x17) && !EndsAtVictory(0, 0, 0x17);
+            foreach (var (at, was) in others)
+                *(byte*)at = was;
+            Check("a won battle ends the party's song, dance and another mod's own, and leaves an enemy's", ends && stay);
         }
         finally
         {
@@ -5514,6 +5538,43 @@ internal static unsafe class SelfTest
               $"{string.Join(", ", stock.Select(s => $"{s.Item2} at {s.Item1}"))} not",
               others.All(s => WorldStarts.Foreign(s.Item1, s.Item2)) && ours.All(s => !WorldStarts.Foreign(s.Item1, s.Item2))
               && stock.All(s => !WorldStarts.Foreign(s.Item1, s.Item2)));
+        return failures;
+    }
+
+    /// <summary>
+    /// The battle's frames under the results screen (RemixedScenarios.ResultsRunOn): the three pause checks of the
+    /// battle's frame go through the mod's; the frames run on under the results' pause (kind 5), alone or over another,
+    /// in a ReMixed scenario, and not under another pause or in one of the remaster's own.
+    /// </summary>
+    public static unsafe int ResultsPauseRules(Game game, Log log)
+    {
+        var failures = 0;
+        void Check(string name, bool ok)
+        {
+            if (!ok) failures++;
+            log.Info($"self-test: results screen, {name}{(ok ? "" : ": WRONG")}");
+        }
+        var gates = RemixedScenarios.ResultsGates;
+        Check($"the battle frame's pause checks {string.Join(", ", gates.Select(at => $"0x{at - game.Image.ImageStart:X}"))} call a stub that jumps on",
+              gates.Length == 3 && gates.All(at => *(byte*)at == 0xE8));
+        var context = stackalloc byte[0x20];
+        bool RunsOn(int depth, byte first, byte second, int running)
+        {
+            new Span<byte>(context, 0x20).Clear();
+            context[0x15] = first;
+            context[0x16] = second;
+            context[0x17] = (byte)depth;
+            return RemixedScenarios.ResultsRunOn(context, running);
+        }
+        // The scenarios' file isn't read here: 1-A's last battle (0x34B) stands for one of ReMixed's, 341 for the game's.
+        const int ours = 0x34B, stock = 341;
+        var had = RemixedScenarios.Presets.TryGetValue(ours, out var kept);
+        RemixedScenarios.Presets[ours] = 0x1FD;
+        var runsOn = RunsOn(1, 5, 0, ours) && RunsOn(2, 1, 5, ours);
+        var holds = !RunsOn(1, 1, 0, ours) && !RunsOn(2, 5, 1, ours) && !RunsOn(0, 5, 5, ours) && !RunsOn(1, 5, 0, stock);
+        if (had) RemixedScenarios.Presets[ours] = kept; else RemixedScenarios.Presets.Remove(ours);
+        Check("a ReMixed battle runs on under the results, alone or over another pause", runsOn);
+        Check("another pause, one over the results, none, and the game's own battle hold as the game has them", holds);
         return failures;
     }
 

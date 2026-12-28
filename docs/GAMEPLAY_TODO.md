@@ -5,7 +5,7 @@ is, and what it waits on. The technical details (what ReMixed's code does, where
 [MECHANICS.md](MECHANICS.md) and [REMASTER.md](REMASTER.md); data held back is in
 [the build report](generated/mod-build.md).
 
-**Progress: 91% of gameplay** (111 done, 15 open: 11 small, 4 medium, 0 large). Worked out from this list by
+**Progress: 90% of gameplay** (111 done, 17 open: 13 small, 4 medium, 0 large). Worked out from this list by
 `python -I tools/todo_progress.py`, open items weighted by size (small 1, medium 3, large 15) and done ones at 2 each,
 and updated with every change to the list. Everything outside the story and display ports is ported or settled
 (the formulas ReMixed rewrote in place were the last, 2026-11-12; ReMixed's own battles writing their units back,
@@ -600,6 +600,15 @@ battle, Testing).
 - [ ] The side chapter with Domador de Feras loaded after this mod: it writes over the chapter's first battle at Finnath
   Creek and three of its scenes (744 to 746), so the chapter can't be played with it. The mod's page should say so. Moving
   the three to other numbers would need free ones, and saves made in the chapter carried over. *small*
+- [ ] Stuck on "The Enemy Is Vanquished" at the end of "the side quest with Agrias companion" (the same player,
+  2026-12-27, each time they try). Likely cause found and fixed; waits on the player to say it's gone. Side chapter 1-A's
+  last battle, won by a dance: the turns went on after the win, so the dance went off twice more with nobody left to hit,
+  the closing came 23 seconds late, and "The ability had no effect!" hung behind the results. That is what froze Shades
+  of the Past at the same screen, and its fix (0.9.98) was for that battle alone. Now, in every ReMixed battle, the party's
+  songs and dances end with the last enemy, and the battle runs on under its results, so the title can't stand for good.
+  The freeze itself never came up in our runs: a killing blow, a dance, pausing in the closing talk and on the title, and
+  spoils past 99 of an item each went on to the next scene. If they're still stuck: which battle it was, and a new Bug
+  Report. *small*
 - [x] The game crashed each time the main menu opened, from chapter 4's start (a player on Nexus, 2026-12-22, on
   0.9.118). The save's list of the party's items had lost the mark that ends it, so the game, filling it as the menu
   opens, ran on past it and wrote over what the menu draws with. Loaded with Continue it crashes; loaded from the load

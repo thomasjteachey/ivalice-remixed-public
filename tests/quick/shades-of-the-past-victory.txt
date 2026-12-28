@@ -1,0 +1,24 @@
+# Shades of the Past (ReMixed's mission 0x0B0, the mod's 0x1F4) froze at "The Enemy Is Vanquished" until 0.9.98, whose
+# fix let the battle's frames run on under the results of that battle alone. They now do under any ReMixed battle's
+# (2026-12-27), so its victory is checked again: the results must go on to the mission's end and the world map.
+#   python -I tools/laptop.py run --as SESSION --restart --stop tests/quick/shades-of-the-past-victory.txt
+name Shades of the Past goes on from its results
+send testmode record
+wait world depth=1 state=0 timeout=20
+scenario 0x1F4 noted
+wait log "formation: screen open" press=RETURN every=2 timeout=100
+wait seconds 3
+formation units=1
+wait unit player=1 present=1 turn=1 press=RETURN every=3 timeout=120
+wait seconds 4
+defeat
+key DOWN wait=1.5
+key DOWN wait=1.5
+key RETURN wait=1.5
+wait seconds 3
+key RETURN wait=1.5
+wait log "condition set 2 fires" timeout=40
+wait seconds 14
+shot results
+advance world timeout=90
+shot world

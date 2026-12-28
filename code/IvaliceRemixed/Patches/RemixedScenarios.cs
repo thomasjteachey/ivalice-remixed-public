@@ -55,7 +55,7 @@ internal static unsafe class RemixedScenarios
     internal const string FileName = "remixed-scenarios.bin";
     internal const int ScenarioSize = 24, FormationSize = 12, FormationId = 10, ScenarioRoom = 0x377, FormationCount = 0x300;
     internal const int ConditionsKey = 0x16, SafeConditions = 0, MessageAt = 3, ChangeAt = 2, LineIdBase = 0x40000;
-    private const int ShadesOfThePast = 0x1F4, ShadesVictory = 2;
+    private const int AllEnemiesDefeated = 0x16; // a condition type
     private const byte ResultsModal = 5;
     private static delegate* unmanaged<byte*, int, byte> _modalBlocksBattle;
     private static int* _battleFrameMode;
@@ -636,7 +636,7 @@ internal static unsafe class RemixedScenarios
         (_sets, _records) = EventTables.ConditionTables(image);
         if (Nemesis.GetVariable == null)
             Nemesis.FindVariables(image);
-        HookShadesResults(image);
+        HookResults(image);
         // The walker (0x2391C4) holds the conditions pattern at +0x53: its flags at +0xF and +0x18, its state at +0x43,
         // the checker's call at +0x96, the record lengths (image-relative) at +0xA3.
         WalkAt = image.FindUnique(EventTables.ConditionsPattern) - 0x53;
@@ -1450,16 +1450,18 @@ internal static unsafe class RemixedScenarios
         var fired = WalkSets((short*)_sets, (short*)_records, _recordLengths, _check, *_walkState, remixed, remixed ? _battleUnits : null);
         if (fired != 0)
         {
-            // Shades of the Past's final victory can be selected before the turn loop dispatches a due dance.
-            // End it before it plays its animation and posts a no-effect notice over the empty field.
-            if (scenario == ShadesOfThePast && Nemesis.GetVariable(1) == ShadesVictory)
-                Performances.EndPartyDances(_battleUnits);
+            // A won battle's set fires, but the turns go on until its event begins: a party song or dance went off again
+            // each time it came round, held the closing up (23 s and two more dances in 1-A's last battle, 2026-12-27)
+            // and left "The ability had no effect!" up behind the results. So they end once no enemy is left (type
+            // 0x16: in all of ReMixed's battles that is the win).
+            if (remixed && _check(AllEnemiesDefeated, 0, 0, 0, 0) == 1)
+                Performances.EndPartyPerformances(_battleUnits);
             Rerun();
         }
         return fired;
     }
 
-    private static void HookShadesResults(GameImage image)
+    private static void HookResults(GameImage image)
     {
         // The three mode-zero modal checks in the battle frame, all calling 0xB458C.
         var frameGate = image.FindUnique("33 D2 E8 ?? ?? ?? ?? 84 C0 0F 85 ?? ?? ?? ?? 8B 0D ?? ?? ?? ?? 83 F9 30") + 2;
@@ -1478,26 +1480,36 @@ internal static unsafe class RemixedScenarios
         var stub = Stub.KeepingRegisters((nint)(delegate* unmanaged<byte*, int, byte>)&ResultsModalBlocksBattle, near: frameGate);
         foreach (var at in gates)
             TwoSpells.WriteCall(at, stub);
+        ResultsGates = gates;
     }
 
-    // The results UI pushes modal 5. When it opens in the resumed battle's mode, the normal modal check
-    // (0xB458C) stops battle frames, including the task that's waiting for the results animation to finish.
-    // Keep those frames running while the victory script owns this modal, as the game does in mode 0x34.
+    /// <summary>The battle frame's three pause checks, which go through <see cref="ResultsModalBlocksBattle"/>.</summary>
+    internal static nint[] ResultsGates = [];
+
+    // The results ("THE ENEMY IS VANQUISHED", then the spoils) hold the game's pause as its kind 5, which nothing else
+    // uses (0x142398 is its one opener). The pause check (0xB458C) lets the battle's frames run under a pause only in
+    // some of its modes (0x34, an event's, among them), and a ReMixed battle's closing waits on those frames for the
+    // results to finish (instruction 0x78 2-6). A victory whose results open in another mode stands at the title for
+    // good, as Shades of the Past did after a resume (0.9.98, whose fix was for that battle alone). A player on Nexus
+    // (2026-12-27) had the same picture at the end of a quest with Agrias. Every ReMixed battle closes the same way, so
+    // the frames run on under the results of any of ReMixed's events (see also Walk, on songs and dances at a win).
     [UnmanagedCallersOnly]
     private static byte ResultsModalBlocksBattle(byte* context, int flag)
     {
         var blocked = _modalBlocksBattle(context, flag);
-        if (blocked != 0 && flag == 0 && *RunningEvent == ShadesOfThePast && Nemesis.GetVariable(1) == ShadesVictory)
-        {
-            var depth = context[0x17];
-            if (depth is 1 or 2 && context[0x14 + depth] == ResultsModal)
-            {
-                Tracer.Line(_log, $"remixed scenarios: Shades of the Past's results keep running in battle mode 0x{*_battleFrameMode:X}");
-                return 0;
-            }
-        }
-        return blocked;
+        if (blocked == 0 || flag != 0 || RunningEvent == null || !ResultsRunOn(context, *RunningEvent))
+            return blocked;
+        if (ResultsNoted.Add(*RunningEvent))
+            _log.Info($"remixed scenarios: event {*RunningEvent}'s results keep running in battle mode 0x{*_battleFrameMode:X}");
+        return 0;
     }
+
+    private static readonly HashSet<int> ResultsNoted = [];
+
+    /// <summary>Whether the battle's frames run on: the pause on top of the game's (its depth at +0x17, each one's kind
+    /// from +0x15) is the results', and the event running is one of ReMixed's.</summary>
+    internal static bool ResultsRunOn(byte* context, int running) =>
+        context[0x17] is 1 or 2 && context[0x14 + context[0x17]] == ResultsModal && Presets.ContainsKey(running);
 
     // The event runner's Reveal (instruction 0x4D, 0x23CCB0): cmp dword [the running event], 0x20E; mov r14d, 1;
     // mov [the timer], r15w (its frames).
