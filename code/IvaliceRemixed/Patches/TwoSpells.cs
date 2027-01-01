@@ -47,10 +47,10 @@ namespace IvaliceRemixed.Patches;
 /// 0x28292A); with a full slot that's skipped, so the unit keeps Charging for its second spell. A unit that queues
 /// any other action loses its slot, as its pending charge is replaced. ReMixed copies the slot back as soon as the
 /// first action's results are done; here it's the next countdown, so two spells that finish on the same tick land
-/// a tick apart. The AI never takes a second action: each qualifying spell an AI unit with 0x1D0 casts also goes
-/// into the slot, so it lands twice; with Non-charge there's no charge to copy, so the action setup (0x282234, PS1
-/// 0x8015DC40 at 0x8017D4B8) gives the spell two strikes instead. Nothing runs while the game simulates (the AI's
-/// planning, the previews).</para>
+/// a tick apart. The AI never takes a second action: each qualifying spell an AI unit with 0x1D0 casts (a party
+/// unit on Auto-battle too, <see cref="PlayedByAi"/>) also goes into the slot, so it lands twice; with Non-charge
+/// there's no charge to copy, so the action setup (0x282234, PS1 0x8015DC40 at 0x8017D4B8) gives the spell two
+/// strikes instead. Nothing runs while the game simulates (the AI's planning, the previews).</para>
 /// </remarks>
 internal static unsafe class TwoSpells
 {
@@ -77,6 +77,7 @@ internal static unsafe class TwoSpells
 
     // The turn and the second slot, a battle unit each.
     private const int RecordSize = 20, UnitRecord = 0x1A0, UnitCharge = 0x18D, UnitActed = 0x1BA, Empty = 0xFF;
+    internal const int UnitAutoBattle = 0x1EC, AutoBattleByHand = 10; // the Auto-battle order, 0 for none
     internal const int Charging = 0x08, Performing = 0x01; // +0x61
     private const int UiRecord = 0x178;                   // the battle UI's action record
     private const int ChargeType = 0x0A;                  // the Charge skillset's type: Two Shots stays usable between
@@ -523,7 +524,12 @@ internal static unsafe class TwoSpells
     [UnmanagedCallersOnly]
     private static int PlayerActs(int index, int moved, int acted, byte* ui) => Acts(index, moved, acted, ui);
 
-    /// <summary>The player's action marked (0x310548): a first qualifying spell isn't counted as the turn's action.</summary>
+    /// <summary>
+    /// The player's action marked (0x310548): a first qualifying spell isn't counted as the turn's action. A party unit
+    /// on Auto-battle comes through here too (seen in the game, 2027-01-01), but the AI never takes a second action: its
+    /// action counts, and <see cref="AfterQueue"/> gives it the copy. Kept open, its turn went on and the AI chose
+    /// again from its whole list, where an Attack would have replaced the charge.
+    /// </summary>
     internal static int Acts(int index, int moved, int acted, byte* ui)
     {
         try
@@ -533,7 +539,7 @@ internal static unsafe class TwoSpells
                 var unit = _game.TurnCode.Units + index * Battle.UnitSize;
                 var record = ui + UiRecord;
                 var ability = *(ushort*)(record + 2);
-                if (record[0] == index && !RidingActions.IsMountSkill(record)
+                if (record[0] == index && !RidingActions.IsMountSkill(record) && !PlayedByAi(unit)
                     && OpensPair(unit, ability, Pair[index] != 0 ? *(ushort*)(unit + UnitRecord + 2) : -1))
                 {
                     if (Pair[index] == 0)
@@ -627,8 +633,8 @@ internal static unsafe class TwoSpells
                     }
                     break;
                 default:
-                    // An AI unit with 0x1D0 casts its qualifying spell twice.
-                    if ((unit[5] & 0x08) == 0 && unit[UnitCharge] is > 0 and < Empty
+                    // A unit the AI plays casts its qualifying spell (or Two Shots) twice.
+                    if (PlayedByAi(unit) && unit[UnitCharge] is > 0 and < Empty
                         && OpensPair(unit, *(ushort*)(queued + 2), -1))
                         Fill(index, new ReadOnlySpan<byte>(queued, RecordSize), unit[UnitCharge], "a copy, for the AI");
                     break;
@@ -775,9 +781,17 @@ internal static unsafe class TwoSpells
         }
     }
 
+    /// <summary>
+    /// Whether the AI plays the unit: one that isn't the player's to command (+5 &amp; 8 clear), or a party unit on
+    /// Auto-battle, which keeps that bit and has its order at +0x1EC (PS1 +0x1B8, which ReMixed tests with the bit at
+    /// 0x80156350 and 0x8015DCBC). The remaster's own test for the turn (0x30DC34) leaves order 10 to the player.
+    /// </summary>
+    internal static bool PlayedByAi(byte* unit) =>
+        (unit[5] & 0x08) == 0 || unit[UnitAutoBattle] is not (0 or AutoBattleByHand);
+
     /// <summary>An AI unit with 0x1D0 and Non-charge (+0x9B &amp; 4) casting a qualifying spell: no charge to copy, so two strikes.</summary>
     internal static bool DoubleCast(byte* unit) =>
-        (unit[5] & 0x08) == 0 && (unit[Support] & SupportBit) != 0 && (unit[Battle.UnitSupports + 3] & 0x04) != 0
+        PlayedByAi(unit) && (unit[Support] & SupportBit) != 0 && (unit[Battle.UnitSupports + 3] & 0x04) != 0
         && Qualifies(*(ushort*)(unit + UnitRecord + 2));
 
     /// <summary>
@@ -1012,7 +1026,30 @@ internal static unsafe class TwoSpells
     }
 
     [UnmanagedCallersOnly]
-    private static int Candidates(int index, int skillset, int count) => AddCandidates(index, skillset, count);
+    private static int Candidates(int index, int skillset, int count) => OnlyUse(index, AddCandidates(index, skillset, count));
+
+    /// <summary>
+    /// For test runs (<see cref="Harness"/>' <c>aiuse</c>): the ability the AI's units that have it are left with, or -1.
+    /// Its entry (the ability in the low 10 bits) is written over the unit's others, Attack included, so a test needn't
+    /// wait for the AI to prefer it; only the wait, which the game adds last, stays.
+    /// </summary>
+    internal static int AiUse { get; set; } = -1;
+
+    private static int OnlyUse(int index, int count)
+    {
+        if (AiUse < 0 || (uint)index >= Battle.UnitCount || count is <= 0 or > AiEntries)
+            return count;
+        var list = (uint*)(_aiLists + _aiSlots[index] * AiEntries * AiEntrySize);
+        for (var k = 0; k < count; k++)
+        {
+            if ((list[k] & 0x3FF) != AiUse)
+                continue;
+            new Span<uint>(list, count).Fill(list[k]);
+            Tracer.Line(_game.Log, $"harness: unit {index}'s AI has only 0x{AiUse:X3} to use ({count} entries)");
+            break;
+        }
+        return count;
+    }
 
     /// <summary>The game's candidates for a skillset, then, after the secondary's, the extra lists'.</summary>
     internal static int AddCandidates(int index, int skillset, int count)

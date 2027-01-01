@@ -404,6 +404,9 @@ HELP_MOVED = {"jobs": {DARK_KNIGHT["job"][0]: DARK_KNIGHT["job"][1], BARD["job"]
               "skillsets": {DARK_KNIGHT["skillset"][0]: DARK_KNIGHT["skillset"][1],
                             BARD["skillset"][0]: BARD["skillset"][1]}}
 HELP_KEPT = {"jobs": {0x37, 0x38} | set(REMASTER_KEPT_JOBS), "skillsets": {0x4D, 0x4E}}
+# A sentence of ours after ReMixed's text where it leaves out what a player has to do: Two Shots' "one of two attacks"
+# doesn't say the second is chosen like the first (a player on Nexus, 2026-12-31, got one shot each time).
+HELP_ADDED = {("abilities", 0x195): "Use it twice in the same turn to fire both shots."}
 
 
 def flowed(lines: list[str]) -> str:
@@ -464,6 +467,8 @@ def remixed_descriptions(help_old: bytes, help_new: bytes, two_letters: dict[int
             if not re.search("[A-Za-z]", text) or "<" in text:
                 continue  # empty or "..." (0x087, 0x088: abilities ReMixed retired), or a byte the reader doesn't know
             described = text + (f" Requires: {needs}." if needs else "")
+            if (name, k) in HELP_ADDED:
+                described += " " + HELP_ADDED[name, k]
             every[name][k] = described
             if not same_text(was, text) or not same_text(was_needs, needs):
                 changed[name][k] = described
@@ -12504,7 +12509,7 @@ def hold_custom_monster_graphics(result: TableResult, scus_old: bytes, scus_new:
 
 # The release's version: raise it for each published build (docs/release/RELEASING.md). The ReMixed version the
 # build is made from goes after it, as build metadata. The title screen's plaque shows it (write_title_screen).
-RELEASE_VERSION = "0.9.126"
+RELEASE_VERSION = "0.9.127"
 
 
 def write_mod_config(version: str, with_code: bool) -> None:

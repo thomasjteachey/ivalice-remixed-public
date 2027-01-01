@@ -36,6 +36,8 @@ namespace IvaliceRemixed;
 /// the run, so a test can play the party's own battle menus.</item>
 /// <item><c>act SKILLSET ABILITY foe|ally|INDEX|X,Y[,LEVEL]</c>: queued for the party's next turn menus, where a unit uses that
 /// ability through the game's own confirm (<see cref="BattleAct"/>), without driving the menus; <c>act clear</c>.</item>
+/// <item><c>aiuse ABILITY</c>: units the AI plays that have that ability use nothing else, so a test needn't wait for
+/// the AI to prefer it; <c>aiuse off</c>.</item>
 /// </list>
 /// </summary>
 internal static unsafe class Harness
@@ -336,6 +338,14 @@ internal static unsafe class Harness
                     : parts.Length > 1 && parts[1].Equals("auto", StringComparison.OrdinalIgnoreCase)
                         ? TestRecorder.SetMode(Options.TestModeRule.RecordAndAutoBattle)
                         : "error: testmode record|auto";
+            case "aiuse":
+                // aiuse ABILITY (hex): the units the AI plays that have the ability use nothing else; aiuse off.
+                if (parts.Length < 2)
+                    return "error: aiuse ABILITY|off";
+                Patches.TwoSpells.AiUse = parts[1].Equals("off", StringComparison.OrdinalIgnoreCase)
+                    ? -1 : Convert.ToInt32(parts[1].Replace("0x", "", StringComparison.OrdinalIgnoreCase), 16);
+                return Patches.TwoSpells.AiUse < 0 ? "the AI chooses for itself"
+                    : $"units the AI plays that have 0x{Patches.TwoSpells.AiUse:X3} use only that";
             case "report":
             {
                 // report: a bug report made as the ReMixed tab's row makes one (BugReport), and what its zip holds, an

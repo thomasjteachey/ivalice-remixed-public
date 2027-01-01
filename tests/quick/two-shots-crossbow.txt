@@ -1,0 +1,24 @@
+# Two Shots with a crossbow fires both of its shots (a player on Nexus, 2026-12-31: "he only shoots once ... tried with
+# the crossbow a bunch of times"). Run with
+#   python -I tools/quick_test.py --restart --location 24 --stop tests/quick/two-shots-crossbow.txt
+# As two-shots.txt, but as an Archer has it: Charge (0x08) as the primary skillset, no secondary, a Bow Gun (0x4D) in the
+# right hand. Both shots are used in one turn; the second waits in the mod's slot and fires after the first.
+name Two Shots fires both shots with a crossbow
+send testmode record
+wait world depth=1 state=0 timeout=20
+key RETURN
+wait log "reveal treasures: map" press=RETURN every=3 timeout=180
+formation units=1
+poke unit player=1 present=1 offset=0x12 hex=0800
+poke unit player=1 present=1 offset=0xAB or=04
+poke unit player=1 present=1 offset=0x20 hex=4D00
+send act 08 195 foe 2
+wait log "harness: unit \d+ used 0x195" timeout=240
+wait log "first spell 0x195 keeps the action" timeout=10
+wait log "harness: unit \d+ used 0x195" timeout=30
+wait log "second slot holds the second, 0x195 at CT" timeout=10
+shot queued
+wait log "keeps charging its second spell" press=F every=2 timeout=300
+wait log "second spell 0x195 takes the charge" timeout=60
+wait unit player=1 present=1 ability=0x195 charge=0xFF statuses=0 timeout=60
+shot fired

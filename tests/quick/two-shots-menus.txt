@@ -1,0 +1,53 @@
+# Two Shots picked twice through the battle menus, as a player does it (a player on Nexus, 2026-12-31: "he only shoots
+# once"): two-shots.txt and two-shots-crossbow.txt skip the menus, so they can't tell whether the second can be chosen.
+#   python -I tools/quick_test.py --restart --location 24 --stop tests/quick/two-shots-menus.txt
+# A random battle on Mandalia Plains, one party unit with Charge (0x08, "Aim") as its primary skillset and nothing else,
+# Two Shots its only learned ability there, a Bow Gun (0x4D). Keys only, and a frame after each.
+name Two Shots chosen twice through the menus
+send testmode record
+wait world depth=1 state=0 timeout=20
+key RETURN
+wait log "reveal treasures: map" press=RETURN every=3 timeout=180
+formation units=1
+poke unit player=1 present=1 offset=0x12 hex=0800
+poke unit player=1 present=1 offset=0xAB hex=040000
+poke unit player=1 present=1 offset=0x20 hex=4D00
+wait unit player=1 present=1 turn=1 timeout=240
+wait seconds 4
+shot 1-menu
+# Abilities, Aim (under Attack), Two Shots, a tile three down, target, commit.
+key DOWN wait=1
+key RETURN wait=2
+shot 2-commands
+key DOWN wait=1
+key RETURN wait=2
+shot 3-aim
+key RETURN wait=2
+key DOWN wait=0.6
+key DOWN wait=0.6
+key DOWN wait=1
+shot 4-target
+key RETURN wait=2
+key RETURN wait=1
+wait log "first spell 0x195 keeps the action" timeout=15
+wait seconds 4
+shot 5-after-first
+# The game's one-time tip ("Canceling Magicks and Aim") takes a few seconds before it lets a key close it. Then Abilities
+# again: only Aim is left, and in it Two Shots.
+wait seconds 4
+key RETURN wait=4
+shot 6-menu-again
+key RETURN wait=3
+shot 7-commands-again
+key RETURN wait=3
+shot 8-aim-again
+key RETURN wait=2
+key DOWN wait=0.6
+key DOWN wait=0.6
+key DOWN wait=1
+shot 9-target-again
+key RETURN wait=2
+key RETURN wait=1
+wait log "second slot holds the second, 0x195 at CT" timeout=15
+wait log "keeps charging its second spell" press=F every=2 timeout=60
+wait log "second spell 0x195 takes the charge" timeout=60

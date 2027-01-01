@@ -337,6 +337,9 @@ random battle, `--location 24` (Mandalia Plains) and `key RETURN` on the world m
 formation. `send randombattle MAP ENTRY` before that Enter fights the random battle on another battleground's map
 with one of its battle entries (the setup's var 0x33 and var 0x32, which the world map's encounter sets): Mount
 Bervenia's, which the chapter 1 saves can't roll, is `randombattle 75 0x25` (`tests/quick/bervenia-random-battle.txt`).
+`send aiuse 195` does the same for units the AI plays: each one that has that ability (hex) learned and in a skillset uses
+nothing else until `send aiuse off`. The game lists what a unit's AI can use when the unit is set up, not each turn, so after
+`poke unit` gives one an ability mid-battle, `send call +0x3167E4 INDEX` makes its list again (`tests/quick/two-shots-auto-battle.txt`).
 tests/quick/two-shots.txt is the whole pattern: a random battle, a unit given Two Shots by `poke unit`,
 two `act`s, and the mod's lines for both shots. tests/quick/performance-through-item.txt gives a unit Don't Move
 (`poke unit`), so each act ends its turn without the menus: a song, then a Potion on its next turn.

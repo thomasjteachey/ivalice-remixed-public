@@ -581,6 +581,16 @@ Everything else ReMixed's gameplay changes is ported or settled (Done), or waits
 or the story port (below). The formulas ReMixed rewrote in place were ported on 2026-11-12 (Done; to see in a
 battle, Testing).
 
+- [x] An Archer's Two Shots fired only once (a player on Nexus, 2026-12-31, with a crossbow, every time). Two causes that
+  fit; the player hasn't said which. The ability is used twice in a turn, and nothing said so: its help reads "one of two
+  attacks", and the game's own tip, shown right after the first shot, warns that another ability cancels it. The help now
+  ends "Use it twice in the same turn to fire both shots." And an Archer on Auto-battle didn't fire both for certain:
+  after the first shot the turn stayed open and the AI chose again from everything it has. It now fires both with the one
+  action, as in ReMixed. Seen on the laptop (2027-01-01) with a Bow Gun: both shots chosen through the menus
+  (`tests/quick/two-shots-menus.txt`), and both from Auto-battle (`two-shots-auto-battle.txt`, the AI left with Two
+  Shots alone; left to itself it preferred Attack). A Calculator on Auto-battle now casts its spells twice the same way,
+  checked offline only, not seen in a battle. The tip still shows once a save. Out in 0.9.127; waits on the player to say
+  which of the two it was. *small*
 - [x] The game closed as a battle opened with no scene and no formation (a player on Nexus, 2026-12-24, each time they
   went into Finnath Creek). The battle began with its scene skipped, its formation screen never shown and nobody taking
   turns, and the game can't draw a turn order with no one in it. This can happen to the battles that play a scene first
@@ -601,7 +611,7 @@ battle, Testing).
   Creek and three of its scenes (744 to 746), so the chapter can't be played with it. The mod's page should say so. Moving
   the three to other numbers would need free ones, and saves made in the chapter carried over. *small*
 - [ ] Stuck on "The Enemy Is Vanquished" at the end of "the side quest with Agrias companion" (the same player,
-  2026-12-27, each time they try). Likely cause found and fixed; waits on the player to say it's gone. Side chapter 1-A's
+  2026-12-27, each time they try). Likely cause found and fixed in 0.9.126; waits on the player to say it's gone. Side chapter 1-A's
   last battle, won by a dance: the turns went on after the win, so the dance went off twice more with nobody left to hit,
   the closing came 23 seconds late, and "The ability had no effect!" hung behind the results. That is what froze Shades
   of the Past at the same screen, and its fix (0.9.98) was for that battle alone. Now, in every ReMixed battle, the party's

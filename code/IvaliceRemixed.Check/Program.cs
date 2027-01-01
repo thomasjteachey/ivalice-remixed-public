@@ -9999,6 +9999,41 @@ internal static unsafe class SelfTest
             Check($"with Non-charge an AI unit's spell gets two strikes ({aiDouble}); not a player's ({playerDouble}) or without Non-charge ({chargedDouble}); the action's setup (0x{TwoSpells.SetupAt - image:X}) is hooked",
                   aiDouble && !playerDouble && !chargedDouble && TwoSpells.SetupAt != 0 && TwoSpells.Strikes == Knockback.Strikes);
 
+            // A party unit on Auto-battle keeps its control bit (+5 & 8) and has its order at +0x1EC: the AI plays it through
+            // the player's own path, so Two Shots counts as its action (no second choice) and goes into the slot, and a
+            // Non-charge spell gets two strikes. With order 10 or none the first keeps the action, as the player's does.
+            (int Acted, int Slot, bool Strikes) Ordered(byte order)
+            {
+                Fresh(false, true);
+                unit[TwoSpells.UnitAutoBattle] = order;
+                Choose(0x08, 0x195);
+                var counted = Act();
+                Commit(4);
+                var shot = Slotted();
+                Fresh(true, true);
+                unit[TwoSpells.UnitAutoBattle] = order;
+                unit[Battle.UnitSupports + 3] = 0x04;
+                Choose(0x0B, fire);
+                new Span<byte>(ui + 0x178, 20).CopyTo(new Span<byte>(queued, 20));
+                return (counted, shot, TwoSpells.DoubleCast(unit));
+            }
+            var auto = Ordered(0x0E);
+            var byHand = Ordered(TwoSpells.AutoBattleByHand);
+            var none = Ordered(0);
+            Check($"a party unit on Auto-battle takes one action, Two Shots fired twice (acted {auto.Acted}, slot 0x{auto.Slot:X3}), and doubles a Non-charge spell ({auto.Strikes}); with order 10 {byHand} or none {none} it's the player's pair",
+                  auto == (1, 0x195, true) && byHand == (0, 0, false) && none == (0, 0, false));
+
+            // Two Shots twice by a player's unit that has 0x1D0 as well (another mod can give a job that innate).
+            Fresh(true, true);
+            Choose(0x08, 0x195);
+            var innateFirst = Act();
+            Commit(4);
+            Choose(0x08, 0x195);
+            var innateSecond = Act();
+            Commit(4);
+            Check($"Two Shots with 0x1D0: the first keeps the action ({innateFirst}), the second ends it ({innateSecond}) and goes to the slot (0x{Slotted():X3})",
+                  innateFirst == 0 && innateSecond == 1 && Main() == 0x195 && Slotted() == 0x195);
+
             // Two Shots without 0x1D0: a pair of its own, but not with a spell. The first's commit uses up the move, so
             // marking the second ends the turn before its queue (0x310548), as in the game.
             Fresh(false, true);

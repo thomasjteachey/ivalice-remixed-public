@@ -1,0 +1,45 @@
+# An Archer on the game's own Auto-battle fires Two Shots twice with one action, as ReMixed's does (found on 2027-01-01
+# behind a Nexus player's "he only shoots once"). The AI plays such a unit through the player's path and it keeps its
+# control bit (+5 & 8), so the mod took its first shot for a player's: the turn stayed open and the AI chose again, and
+# only another Two Shots would have kept the first. Run with
+#   python -I tools/quick_test.py --restart --location 24 --stop tests/quick/two-shots-auto-battle.txt
+# A random battle on Mandalia Plains, one party unit with Charge (0x08) as its primary skillset, Two Shots learned and a
+# Bow Gun (0x4D), given an Auto-battle order (+0x1EC; 0x0C goes for the unit at +0x1ED, and picks another if that one
+# won't do). The AI would rather attack (turn after turn, seen 2027-01-01), so `aiuse` leaves it Two Shots alone. The foes
+# get 999 HP and Speed 1, so they outlast both shots and stand still.
+name Two Shots fires twice on Auto-battle
+send testmode record
+send aiuse 195
+wait world depth=1 state=0 timeout=20
+key RETURN
+wait log "reveal treasures: map" press=RETURN every=3 timeout=180
+formation units=1
+poke unit player=1 present=1 offset=0x12 hex=0800
+poke unit player=1 present=1 offset=0xAB or=04
+poke unit player=1 present=1 offset=0x20 hex=4D00
+poke unit player=1 present=1 offset=0x30 hex=E703E703
+poke unit player=1 present=1 offset=0x1EC hex=0C00
+poke unit player=0 present=1 offset=0x30 hex=E703E703
+poke unit player=0 present=1 offset=0x40 hex=01
+# The game lists what a unit's AI can use when the unit is set up, so the pokes come too late for it: the list is made
+# again here (0x3167E4, the battle index), with the menu waiting.
+wait seconds 2
+send call +0x3167E4 16
+wait log "harness: unit 16's AI has only 0x195 to use" timeout=10
+# The unit's first menu is up already (Status, Auto-battle, End Turn): that turn is ended, and the AI plays the next.
+wait seconds 4
+shot auto-menu
+key DOWN wait=0.7
+key DOWN wait=0.7
+key RETURN wait=2
+key F wait=1
+wait log "second slot holds a copy, for the AI, 0x195 at CT" timeout=150
+expect log-count "first spell 0x195 keeps the action" 0 0
+shot queued
+show units
+wait log "keeps charging its second spell" timeout=60
+shot first
+wait log "second spell 0x195 takes the charge" timeout=60
+wait unit player=1 present=1 ability=0x195 charge=0xFF statuses=0 timeout=60
+shot second
+send aiuse off
